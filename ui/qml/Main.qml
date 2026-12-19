@@ -2,12 +2,14 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Editor shell. Owns layout only; all application state comes from appModel.
+// Editor shell. Owns layout only; application state comes from appModel,
+// the scene from sceneModel.
 ApplicationWindow {
     id: window
 
     // Provided by C++ (raf3d::app::Application) through initial properties.
     required property AppViewModel appModel
+    required property SceneViewModel sceneModel
 
     width: 1600
     height: 900
@@ -44,6 +46,13 @@ ApplicationWindow {
         Menu {
             title: qsTr("&File")
             Action {
+                text: qsTr("&Read Active Comp")
+                shortcut: "Ctrl+R"
+                enabled: window.sceneModel.canRead
+                onTriggered: window.sceneModel.readActiveComp()
+            }
+            MenuSeparator {}
+            Action {
                 text: qsTr("E&xit")
                 shortcut: StandardKey.Quit
                 onTriggered: window.close()
@@ -72,6 +81,7 @@ ApplicationWindow {
 
     header: MainToolbar {
         appModel: window.appModel
+        sceneModel: window.sceneModel
     }
 
     footer: StatusBar {
@@ -94,6 +104,7 @@ ApplicationWindow {
         handle: SplitterHandle { vertical: false }
 
         SceneHierarchyPanel {
+            sceneModel: window.sceneModel
             SplitView.preferredWidth: Theme.sidePanelWidth
             SplitView.minimumWidth: Theme.sidePanelMinWidth
         }
@@ -105,6 +116,7 @@ ApplicationWindow {
             handle: SplitterHandle { vertical: true }
 
             ViewportPanel {
+                sceneModel: window.sceneModel
                 SplitView.fillHeight: true
                 SplitView.minimumHeight: 200
             }
@@ -116,6 +128,7 @@ ApplicationWindow {
         }
 
         InspectorPanel {
+            sceneModel: window.sceneModel
             SplitView.preferredWidth: Theme.sidePanelWidth
             SplitView.minimumWidth: Theme.sidePanelMinWidth
         }

@@ -56,6 +56,7 @@ inline constexpr std::string_view kPing = "ping";         // request, heartbeat
 inline constexpr std::string_view kEcho = "test.echo";    // request, returns params unchanged
 inline constexpr std::string_view kHostEcho = "test.hostEcho";   // request, answered on AE's main thread
 inline constexpr std::string_view kProjectInfo = "ae.getProjectInfo"; // request, AE main thread
+inline constexpr std::string_view kReadComp = "ae.readComp";  // request, AE main thread, paged
 inline constexpr std::string_view kGoodbye = "goodbye";   // event, either side, before closing
 } // namespace method
 
@@ -69,8 +70,9 @@ enum class ErrorCode {
     IdentityRejected,   // peer is not an accepted application
     UnknownMethod,
     InvalidParams,
-    HostBusy,      // After Effects did not reach the request in time (modal dialog, render)
+    HostBusy,      // After Effects' main thread did not reach the request in time (render, long script)
     HostError,     // an After Effects API call failed
+    NotFound,      // the requested item (composition, layer) does not exist
     ShuttingDown,  // the server is closing
     Timeout,       // local: no response in time (never sent on the wire)
     Disconnected,  // local: connection lost before the response (never sent)

@@ -154,6 +154,8 @@ public:
     // Lock is stored state for editing tools; SceneData itself does not block
     // writes to locked objects (host sync must still update them).
     SceneError setLocked(ObjectId id, bool locked);
+    // TypeMismatch when making a camera, light or model 2D.
+    SceneError setIs3D(ObjectId id, bool is3D);
     SceneError setLocalTransform(ObjectId id, const math::Transform &transform);
     // Sets the local transform so the world matrix becomes `world`, keeping
     // the object's pivot. Same exactness rules as ParentMode::KeepWorldTransform*.

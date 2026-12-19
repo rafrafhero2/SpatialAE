@@ -385,6 +385,20 @@ SceneError SceneData::setLocked(ObjectId id, bool locked)
     return SceneError::None;
 }
 
+SceneError SceneData::setIs3D(ObjectId id, bool is3D)
+{
+    SceneObject *obj = mutableObject(id);
+    if (!obj)
+        return SceneError::InvalidId;
+    if (!is3D && (obj->type == ObjectType::Camera || obj->type == ObjectType::Light || obj->type == ObjectType::Model))
+        return SceneError::TypeMismatch;
+    if (obj->is3D != is3D) {
+        obj->is3D = is3D;
+        touch(*obj, ChangeFlag::Dimension);
+    }
+    return SceneError::None;
+}
+
 SceneError SceneData::setLocalTransform(ObjectId id, const Transform &transform)
 {
     SceneObject *obj = mutableObject(id);
@@ -604,6 +618,9 @@ QStringList SceneData::validateIntegrity() const
         }
         if (!dataMatchesType(obj.data, obj.type))
             errors << QStringLiteral("object %1 data does not match its type").arg(id);
+        if (!obj.is3D && (obj.type == ObjectType::Camera || obj.type == ObjectType::Light ||
+                          obj.type == ObjectType::Model))
+            errors << QStringLiteral("object %1 is a %2 and must be 3D").arg(id, objectTypeName(obj.type));
         for (const QString &e : validateObjectData(obj.data))
             errors << QStringLiteral("object %1: %2").arg(id, e);
         if (!obj.transform.isValid())

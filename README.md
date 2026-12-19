@@ -63,8 +63,9 @@ cmake --install build/windows-msvc --config Release --prefix dist/RAF3D
 ## Running
 
 ```text
-RAF3D.exe [--verbose] [--log-stderr] [--log-dir <dir>] [--smoke-test]
+RAF3D.exe [--verbose] [--log-stderr] [--log-dir <dir>] [--smoke-test [--smoke-screenshot <png>]]
           [--no-ae-link] [--ae-link-test [--ae-link-soak <seconds>]]
+          [--ae-comp <file>] [--save-ae-comp <file or folder>]
 ```
 
 | Option | Effect |
@@ -76,6 +77,9 @@ RAF3D.exe [--verbose] [--log-stderr] [--log-dir <dir>] [--smoke-test]
 | `--no-ae-link` | Do not look for After Effects |
 | `--ae-link-test` | No UI: connect to a running After Effects, exchange test messages, log PASS/FAIL, exit 0 if all passed |
 | `--ae-link-soak <seconds>` | With `--ae-link-test`: keep sending requests for that long, counting disconnects and reconnects |
+| `--ae-comp <file>` | Show a composition saved with `--save-ae-comp` (offline, no After Effects needed) |
+| `--save-ae-comp <file or folder>` | Save each composition read from After Effects as JSON (in a folder: `<comp name>.json`) |
+| `--smoke-screenshot <png>` | With `--smoke-test`: save the rendered window |
 
 Logs: `%LOCALAPPDATA%\RAF3D\logs` (the 10 most recent runs are kept).
 
@@ -83,6 +87,16 @@ The app connects to After Effects when AE is running with `RAF3D_Bridge.aex`
 installed ([plugins/after-effects/README.md](plugins/after-effects/README.md)).
 The status bar shows the connection; hover it for details, click it to run a
 quick test. Protocol: [docs/ipc-protocol.md](docs/ipc-protocol.md).
+
+When it connects, RAF 3D reads the composition that is active in After Effects
+and shows it: layers in the Scene panel, their AE values in the Inspector and
+layers, cameras and lights in the viewport (2D layers, which AE composites
+flat, are drawn in their own color on the comp plane; layer content such as
+text glyphs or footage is shown as its outline, not rendered). **Read Comp** in the toolbar
+(Ctrl+R) reads it again. This is a read-only snapshot at the comp's current
+time: nothing is written to After Effects, keyframes are not imported yet, and
+moving around the viewport never changes the project. Each layer's placement is
+checked against After Effects' own matrix; the Inspector shows the result.
 Crash dumps: `%LOCALAPPDATA%\RAF3D\crashes`.
 *Help → Open Log Folder* opens the log folder from inside the app.
 

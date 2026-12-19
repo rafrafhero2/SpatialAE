@@ -35,6 +35,8 @@ target_link_libraries(raf3d_pipe
     PRIVATE raf3d::compile_options advapi32)
 
 qt_add_library(raf3d_ae_link STATIC
+    native/AeCompReader.cpp
+    native/AeCompReader.h
     native/AeLink.cpp
     native/AeLink.h
 )

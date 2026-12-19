@@ -93,6 +93,7 @@ bytes of UTF-8 JSON (one object).
 | `unknown_method`, `invalid_params` | as named |
 | `host_busy` | After Effects' main thread did not reach the request within 4 s |
 | `host_error` | an After Effects API call failed; the message names it and its `A_Err` |
+| `not_found` | the requested item does not exist: no active composition, or a comp id that is gone |
 | `shutting_down` | reserved |
 | `timeout`, `disconnected` | local only, never sent: no response in time / connection lost |
 
@@ -105,9 +106,71 @@ bytes of UTF-8 JSON (one object).
 | `test.echo` | request | server I/O thread | the params, unchanged |
 | `test.hostEcho` | request | **AE main thread** | `{"params", "mainThread": true}` |
 | `ae.getProjectInfo` | request | **AE main thread** | `{"open", "name", "path", "dirty", "itemCount", "compCount", "activeItem"}` |
+| `ae.readComp` | request | **AE main thread** | one page of a composition and its layers; see below |
 | `goodbye` | event, either side | — | `{"reason"}`; the sender then closes |
 
-`ae.getProjectInfo` is read-only. Version 1 changes nothing in the project.
+Both `ae.*` methods are read-only. Version 1 changes nothing in the project.
+
+### `ae.readComp`
+
+Params: `{"compId"?, "startIndex"?}`. `compId` 0 or absent means the active
+composition (the active item, when it is a comp); `startIndex` is the first
+layer to send (0-based, default 0).
+
+Result: `{"comp", "startIndex", "layers", "nextIndex", "readMs"}`.
+`nextIndex` is null on the last page; otherwise the client asks again with
+`compId` set to `comp.id`, so the read stays on the same comp when the user
+activates another one in between. A page ends after 384 KB of JSON or 100 ms of
+reading (at least one layer each), so one request never holds AE's main
+thread for long. Pages are separate idle-hook calls: the user can edit the comp
+between them. The client (`AeCompReader`) restarts the read when the layer
+count changes, at most 3 times; the parser (`AeCompSnapshot`) rejects
+duplicate ids, gaps and parents outside the comp. Errors: `not_found` (no
+active comp, or the comp is gone), `invalid_params`, `host_error`, `host_busy`.
+
+Everything is read at the comp's **current time**. Values are AE's, in AE units
+and axes, converted to RAF 3D only in `core/Sync/AeSceneImport`.
+
+`comp`: `id`, `name`, `width`, `height`, `pixelAspect`, `frameRate`,
+`frameDuration`, `duration`, `currentTime`, `displayStartTime`,
+`workAreaStart`, `workAreaDuration`, `backgroundColor` `[r,g,b,a]`, `flagBits`,
+`defaultCameraDistance` (AE's default camera zoom for this comp), `layerCount`.
+
+Each layer:
+
+| Field | Contents |
+| --- | --- |
+| `index`, `id` | stack position (0 = top) and `AEGP_LayerIDVal`, stable for the layer's life |
+| `name`, `sourceName` | `name` is empty when the layer shows its source name |
+| `objectType`, `objectTypeCode` | `av`, `camera`, `light`, `text`, `shape`, `3d-model`, `parametric-mesh`, `unknown`; and the SDK value |
+| `flags`, `flagBits` | `AEGP_LayerFlags` by name (`videoActive`, `locked`, `is3D`, `null`, `lookAtPointOfInterest`, `autoOrientAlongPath`, ...); unknown bits as `0x...` |
+| `parentId` | 0 = no parent |
+| `inPoint`, `duration`, `startTime`, `stretch` | comp seconds |
+| `quality`, `samplingQuality`, `label`, `transferMode` | kept, not used yet |
+| `source` | `{id, name, kind, width, height, missing, color?}`; `kind` is `composition`, `footage`, `solid`, `placeholder` or `other` |
+| `bounds` | masked content bounds `[left, top, right, bottom]` in layer pixels (not for cameras and lights) |
+| `effectCount`, `maskCount` | counts only |
+| `transform` | `anchorPoint`, `position`, `scale`, `orientation`, `rotationX/Y/Z`, `opacity` |
+| `camera` | `cameraType`, `zoom`, `depthOfField`, `focusDistance`, `aperture`, `blurLevel`, film size |
+| `light` | `lightType`, `intensity`, `color`, `coneAngle`, `coneFeather`, `castsShadows`, shadow and falloff |
+| `toWorld` | `AEGP_GetLayerToWorldXform` at the read time: 16 numbers, row-major `A_Matrix4` (row vectors) |
+| `readErrors` | non-fatal notes: a property that could not be read |
+
+For cameras and lights the `anchorPoint` stream **is the Point of Interest**
+(measured; see [coordinate-systems.md](coordinate-systems.md)).
+
+Each property: `{"streamType", "value", "keys", "varying", "expression"?,
+"preExpressionValue"?, "separated"?, "dimensions"?}`. `value` is AE's value
+**after** expressions at the read time; `preExpressionValue` is added when an
+enabled expression exists. `keys` counts keyframes (summed over separated
+dimensions; `dimensions` lists each one's keys and expression). `expression`
+is `{"text", "enabled", "truncated"?}`; text over 200 KB is cut at a UTF-8
+boundary and marked `truncated` (shown, never to be written back). A property
+the layer does not have is absent; one AE reports as not legal is null.
+
+The application keeps every layer record whole in
+`SyncInfo::preservedHostData`, so nothing AE sent is discarded. Keyframes,
+interpolation and expressions are reported but not imported as animation yet.
 
 ## Handshake and identity
 

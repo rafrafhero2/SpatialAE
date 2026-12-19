@@ -1,0 +1,90 @@
+#pragma once
+
+// What the viewport draws for a scene, as world-space vertex lists.
+//
+// Every vertex is computed from SceneData::worldMatrix, so what is drawn is
+// exactly the scene's transform, including shear from non-uniformly scaled
+// parents (which a Qt Quick 3D node hierarchy cannot represent). The renderer
+// only uploads these arrays; it holds no scene state.
+//
+// Drawn:
+//   3D layers      a quad over their content rectangle plus its outline
+//   2D layers      the same, in their own color, on the comp plane (z = 0):
+//                  AE composites them flat over the 3D scene, and that is
+//                  where its default comp view shows them
+//   nulls          three local axes
+//   cameras        a frustum to a fixed fraction of the zoom distance, an up
+//                  marker, and a line to the point of interest (two-node)
+//   lights         a marker, spot cone or direction arrow; point of interest
+//   models         a 100 px box (their geometry is not imported)
+// Not drawn: hidden objects (video switch off). Layer content (text glyphs,
+// footage pixels) is not rendered: layers show as their content rectangle.
+
+#include "Scene/SceneData.h"
+
+#include <QtCore/QSet>
+
+#include <vector>
+
+namespace raf3d::viewport {
+
+struct Rgba
+{
+    float r = 1.0f;
+    float g = 1.0f;
+    float b = 1.0f;
+    float a = 1.0f;
+};
+
+// Interleaved x, y, z, r, g, b, a per vertex.
+struct VertexList
+{
+    static constexpr int kFloatsPerVertex = 7;
+    std::vector<float> data;
+
+    void add(const math::Vec3 &p, const Rgba &c);
+    [[nodiscard]] int vertexCount() const { return static_cast<int>(data.size() / kFloatsPerVertex); }
+    [[nodiscard]] bool isEmpty() const { return data.empty(); }
+    // Axis-aligned bounds; false when empty.
+    bool bounds(math::Vec3 *min, math::Vec3 *max) const;
+};
+
+struct SceneDrawing
+{
+    VertexList lines; // line list: every two vertices form a segment
+    VertexList fills; // triangle list
+};
+
+struct DrawOptions
+{
+    QSet<scene::ObjectId> selected;
+    scene::ObjectId activeCamera; // drawn in its own color
+    // Camera frustum depth as a fraction of the camera's zoom distance.
+    double frustumFraction = 0.12;
+};
+
+// The shape of one object in its own RAF local space (before the world
+// matrix). Shared by drawing and picking so both see the same geometry.
+struct ObjectShape
+{
+    std::vector<math::Vec3> segments; // pairs
+    bool hasQuad = false;
+    math::Vec3 quad[4];               // corners, counter-clockwise
+    // Lines from the object to targets given in world space (point of interest).
+    std::vector<math::Vec3> worldSegments;
+};
+
+// False for objects the viewport does not show (hidden).
+bool isDrawn(const scene::SceneData &scene, const scene::SceneObject &object);
+// Empty when the object is not drawn or its world matrix is unusable.
+ObjectShape objectShape(const scene::SceneData &scene, const scene::SceneObject &object,
+                        const DrawOptions &options = {});
+
+SceneDrawing drawScene(const scene::SceneData &scene, const DrawOptions &options);
+
+// The composition frame (the rectangle AE's default camera sees at z = 0)
+// and a ground grid through the comp centre, in RAF world space.
+VertexList drawCompFrame(const scene::SceneSettings &settings);
+VertexList drawGrid(const scene::SceneSettings &settings, double spacing = 100.0, int halfCount = 20);
+
+} // namespace raf3d::viewport

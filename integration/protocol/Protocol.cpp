@@ -7,7 +7,7 @@ namespace raf3d::ipc {
 
 namespace {
 
-constexpr std::array<std::pair<ErrorCode, std::string_view>, 14> kErrorNames{{
+constexpr std::array<std::pair<ErrorCode, std::string_view>, 15> kErrorNames{{
     {ErrorCode::InvalidFrame, "invalid_frame"},
     {ErrorCode::InvalidJson, "invalid_json"},
     {ErrorCode::InvalidMessage, "invalid_message"},
@@ -19,6 +19,7 @@ constexpr std::array<std::pair<ErrorCode, std::string_view>, 14> kErrorNames{{
     {ErrorCode::InvalidParams, "invalid_params"},
     {ErrorCode::HostBusy, "host_busy"},
     {ErrorCode::HostError, "host_error"},
+    {ErrorCode::NotFound, "not_found"},
     {ErrorCode::ShuttingDown, "shutting_down"},
     {ErrorCode::Timeout, "timeout"},
     {ErrorCode::Disconnected, "disconnected"},

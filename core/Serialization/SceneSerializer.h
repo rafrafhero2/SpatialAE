@@ -20,7 +20,7 @@ class SceneSerializer
 public:
     // 2: channel "kind" (replaces "spatial"), static "value", expression
     //    "error" and "hostSamples". Version 1 files still load.
-    static constexpr int kFormatVersion = 2;
+    static constexpr int kFormatVersion = 3;
 
     static QJsonObject toJson(const SceneData &scene);
     static QByteArray toBytes(const SceneData &scene); // indented UTF-8 JSON

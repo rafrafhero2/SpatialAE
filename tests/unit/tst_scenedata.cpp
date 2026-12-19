@@ -523,6 +523,23 @@ private slots:
         QCOMPARE(scene.setLocalTransform(a, translated(1, 0, 0)), SceneError::None);
     }
 
+    void twoDimensionalObjects()
+    {
+        SceneData scene;
+        const ObjectId layer = scene.createObject(ObjectType::Layer, QStringLiteral("2D solid")).id;
+        const ObjectId camera = scene.createObject(ObjectType::Camera, QStringLiteral("Camera")).id;
+        QVERIFY(scene.object(layer)->is3D); // new objects are 3D
+        scene.takeChanges();
+        QCOMPARE(scene.setIs3D(layer, false), SceneError::None);
+        QVERIFY(!scene.object(layer)->is3D);
+        QCOMPARE(scene.pendingChanges().changed.value(layer), ChangeFlags(ChangeFlag::Dimension));
+        // Cameras, lights and models exist only in 3D.
+        QCOMPARE(scene.setIs3D(camera, false), SceneError::TypeMismatch);
+        QVERIFY(scene.object(camera)->is3D);
+        QCOMPARE(scene.setIs3D(ObjectId(999), false), SceneError::InvalidId);
+        QVERIFY(scene.validateIntegrity().isEmpty());
+    }
+
     void selectionModes()
     {
         SceneData scene;

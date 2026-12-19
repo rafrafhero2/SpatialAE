@@ -75,7 +75,9 @@ void buildFixture(Fixture &f)
     light.coneAngle = 45;
     light.castsShadows = true;
     QCOMPARE(s.setData(f.light, light), SceneError::None);
-    QCOMPARE(s.setData(f.solid, LayerData{1920, 1080}), SceneError::None);
+    QCOMPARE(s.setData(f.solid, LayerData{.left = -12.5, .top = 3.25, .width = 1920, .height = 1080}),
+             SceneError::None);
+    QCOMPARE(s.setIs3D(f.emptyNull, false), SceneError::None);
     QCOMPARE(s.setData(f.cube, ModelData{QStringLiteral("#Sphere")}), SceneError::None);
 
     anim::Keyframe k0;
@@ -171,6 +173,7 @@ void verifySameScene(const SceneData &a, const SceneData &b)
         QVERIFY(x.transform == y.transform); // bit-exact: JSON keeps doubles exactly
         QCOMPARE(x.visible, y.visible);
         QCOMPARE(x.locked, y.locked);
+        QCOMPARE(x.is3D, y.is3D);
         QVERIFY(x.data == y.data);
         QVERIFY(x.animation == y.animation);
         QVERIFY(x.sync == y.sync);

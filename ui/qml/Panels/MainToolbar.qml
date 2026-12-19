@@ -7,6 +7,7 @@ Rectangle {
     id: root
 
     required property AppViewModel appModel
+    required property SceneViewModel sceneModel
 
     implicitHeight: Theme.toolbarHeight
     color: Theme.panelHeader
@@ -44,7 +45,39 @@ Rectangle {
             }
         }
 
-        Item { Layout.fillWidth: true }
+        Rectangle {
+            Layout.preferredWidth: 1
+            Layout.preferredHeight: 18
+            Layout.leftMargin: Theme.spacingSm
+            Layout.rightMargin: Theme.spacingSm
+            color: Theme.divider
+        }
+
+        ToolbarButton {
+            text: root.sceneModel.reading ? qsTr("Reading…")
+                : root.sceneModel.hasScene ? qsTr("Refresh Comp") : qsTr("Read Comp")
+            enabled: root.sceneModel.canRead
+            toolTipText: root.sceneModel.canRead
+                         ? qsTr("Read the active composition from After Effects (read-only: nothing is changed in AE)")
+                         : qsTr("Connect After Effects first")
+            onClicked: root.sceneModel.readActiveComp()
+        }
+
+        Text {
+            Layout.leftMargin: Theme.spacingSm
+            Layout.fillWidth: true
+            visible: root.sceneModel.hasScene
+            text: root.sceneModel.compName + "  ·  " + root.sceneModel.compSummary
+            elide: Text.ElideRight
+            color: Theme.textSecondary
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fontSizeSm
+        }
+
+        Item {
+            Layout.fillWidth: true
+            visible: !root.sceneModel.hasScene
+        }
 
         Text {
             text: root.appModel.buildConfiguration

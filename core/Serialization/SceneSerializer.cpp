@@ -124,7 +124,10 @@ QJsonArray writeAnimation(const AnimationContainer &animation)
 QJsonObject writeData(const ObjectData &data)
 {
     if (const auto *layer = std::get_if<LayerData>(&data)) {
-        return {{QStringLiteral("width"), layer->width}, {QStringLiteral("height"), layer->height}};
+        return {{QStringLiteral("left"), layer->left},
+                {QStringLiteral("top"), layer->top},
+                {QStringLiteral("width"), layer->width},
+                {QStringLiteral("height"), layer->height}};
     }
     if (const auto *model = std::get_if<ModelData>(&data))
         return {{QStringLiteral("mesh"), model->mesh}};
@@ -478,6 +481,8 @@ ObjectData readData(Reader &r, ObjectType type, const QJsonObject &o, const QStr
         return std::monostate{};
     case ObjectType::Layer: {
         LayerData d;
+        d.left = r.number(o, QStringLiteral("left"), path, d.left);
+        d.top = r.number(o, QStringLiteral("top"), path, d.top);
         d.width = r.number(o, QStringLiteral("width"), path, d.width);
         d.height = r.number(o, QStringLiteral("height"), path, d.height);
         return d;
@@ -580,6 +585,7 @@ QJsonObject SceneSerializer::toJson(const SceneData &scene)
             {QStringLiteral("name"), o.name},
             {QStringLiteral("visible"), o.visible},
             {QStringLiteral("locked"), o.locked},
+            {QStringLiteral("is3D"), o.is3D},
             {QStringLiteral("revision"), QString::number(o.revision)},
             {QStringLiteral("transform"), writeTransform(o.transform)},
             {QStringLiteral("sync"), writeSync(o.sync)},
@@ -660,6 +666,7 @@ bool SceneSerializer::fromJson(const QJsonObject &json, SceneData *target, QStri
         obj.name = r.string(o, QStringLiteral("name"), p);
         obj.visible = r.boolean(o, QStringLiteral("visible"), p, true);
         obj.locked = r.boolean(o, QStringLiteral("locked"), p, false);
+        obj.is3D = r.boolean(o, QStringLiteral("is3D"), p, true);
         obj.revision = o.contains(QStringLiteral("revision"))
                            ? r.bigInteger(o, QStringLiteral("revision"), p)
                            : 1;

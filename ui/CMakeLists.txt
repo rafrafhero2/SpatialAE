@@ -41,20 +41,30 @@ qt_add_qml_module(raf3d_ui
     SOURCES
         ViewModels/AppViewModel.cpp
         ViewModels/AppViewModel.h
+        ViewModels/SceneTreeModel.cpp
+        ViewModels/SceneTreeModel.h
+        ViewModels/SceneViewModel.cpp
+        ViewModels/SceneViewModel.h
+        ViewModels/ViewportController.cpp
+        ViewModels/ViewportController.h
+        Viewport/DrawingGeometry.cpp
+        Viewport/DrawingGeometry.h
 )
 
 target_include_directories(raf3d_ui
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
     # Generated type registrations include view-model headers by file name.
-    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/ViewModels")
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/ViewModels" "${CMAKE_CURRENT_SOURCE_DIR}/Viewport")
 
 target_link_libraries(raf3d_ui
     PUBLIC
         raf3d::core
         raf3d::ae_link
+        raf3d::viewport
         Qt6::Gui
         Qt6::Qml
         Qt6::Quick
+        Qt6::Quick3D
     PRIVATE
         raf3d::compile_options
 )

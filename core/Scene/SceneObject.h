@@ -26,6 +26,10 @@ struct SceneObject
     math::Transform transform; // local: relative to the parent
     bool visible = true;
     bool locked = false;
+    // False for an AE 2D layer: composited in comp space, not placed in the
+    // 3D scene (its transform still applies to 3D children; Z values are
+    // ignored). Cameras, lights and models are always 3D.
+    bool is3D = true;
     // Matches `type`: monostate for Null, LayerData for Layer, and so on.
     ObjectData data;
     anim::AnimationContainer animation;

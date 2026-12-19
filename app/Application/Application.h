@@ -12,6 +12,7 @@ class ErrorReporter;
 }
 namespace raf3d::ui {
 class AppViewModel;
+class SceneViewModel;
 }
 namespace raf3d::ae {
 class AeLink;
@@ -41,6 +42,7 @@ private:
     int exec(int &argc, char **argv);
     void initializeDiagnostics();
     bool loadUserInterface();
+    bool loadAeCompFile(const QString &path);
     int runSmokeTest();
 
     CommandLineResult m_commandLine;
@@ -48,6 +50,7 @@ private:
     std::unique_ptr<diagnostics::ErrorReporter> m_errorReporter;
     std::unique_ptr<ae::AeLink> m_aeLink;
     std::unique_ptr<ui::AppViewModel> m_appViewModel;
+    std::unique_ptr<ui::SceneViewModel> m_sceneViewModel;
     std::unique_ptr<QQmlApplicationEngine> m_engine;
     int m_qmlWarningCount = 0;
 };

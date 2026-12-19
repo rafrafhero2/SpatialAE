@@ -40,9 +40,15 @@ struct SceneSettings
     bool operator==(const SceneSettings &) const = default;
 };
 
+// The rectangle a planar layer's content occupies, in the layer's own
+// pixels (AE layer space: +Y down, origin at the source's top-left corner).
+// Footage, solids and precomps start at (0, 0) with the source size; text
+// and shape layers can start anywhere.
 struct LayerData
 {
-    double width = 100.0; // layer source size in pixels
+    double left = 0.0;
+    double top = 0.0;
+    double width = 100.0;
     double height = 100.0;
     bool operator==(const LayerData &) const = default;
 };
@@ -83,6 +89,7 @@ enum class LightType {
     Spot,
     Point,
     Ambient,
+    Environment, // AE 24+: image-based light; the environment image is a host reference
 };
 
 QString lightTypeName(LightType type);

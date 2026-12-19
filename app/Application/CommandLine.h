@@ -22,6 +22,14 @@ struct CommandLineOptions
     bool aeLinkTest = false;
     // With aeLinkTest: keep sending for this many seconds afterwards.
     int aeLinkSoakSeconds = 0;
+    // Show this saved composition (ae.readComp data as JSON) at startup:
+    // offline inspection and UI tests without After Effects.
+    QString aeCompFile;
+    // Save every composition read from After Effects to this file (to
+    // capture test fixtures from real projects).
+    QString saveAeCompFile;
+    // With smokeTest: save the rendered window to this PNG before exiting.
+    QString smokeScreenshot;
 };
 
 struct CommandLineResult

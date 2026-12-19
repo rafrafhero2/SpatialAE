@@ -40,11 +40,12 @@ constexpr std::array<std::pair<ObjectType, const char *>, 5> kObjectTypes{{
     {ObjectType::Light, "light"},
 }};
 
-constexpr std::array<std::pair<LightType, const char *>, 4> kLightTypes{{
+constexpr std::array<std::pair<LightType, const char *>, 5> kLightTypes{{
     {LightType::Parallel, "parallel"},
     {LightType::Spot, "spot"},
     {LightType::Point, "point"},
     {LightType::Ambient, "ambient"},
+    {LightType::Environment, "environment"},
 }};
 
 constexpr std::array<std::pair<SyncStatus, const char *>, 4> kSyncStatuses{{
@@ -150,6 +151,8 @@ QStringList validateObjectData(const ObjectData &data)
     if (const auto *layer = std::get_if<LayerData>(&data)) {
         if (!finitePositive(layer->width) || !finitePositive(layer->height))
             errors << QStringLiteral("layer size must be positive");
+        if (!std::isfinite(layer->left) || !std::isfinite(layer->top))
+            errors << QStringLiteral("layer content origin is not finite");
     } else if (const auto *model = std::get_if<ModelData>(&data)) {
         if (model->mesh.isEmpty())
             errors << QStringLiteral("model has no mesh reference");

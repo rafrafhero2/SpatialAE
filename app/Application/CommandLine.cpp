@@ -30,13 +30,23 @@ struct ParserOptions
         QStringList{QStringLiteral("ae-link-soak")},
         QStringLiteral("With --ae-link-test: keep sending for <seconds> (to test reconnection)."),
         QStringLiteral("seconds")};
+    QCommandLineOption aeComp{QStringList{QStringLiteral("ae-comp")},
+                              QStringLiteral("Show a composition saved with --save-ae-comp."),
+                              QStringLiteral("file")};
+    QCommandLineOption saveAeComp{QStringList{QStringLiteral("save-ae-comp")},
+                                  QStringLiteral("Save each composition read from After Effects to <file> (or, for a folder, to <name>.json in it)."),
+                                  QStringLiteral("file")};
+    QCommandLineOption smokeScreenshot{QStringList{QStringLiteral("smoke-screenshot")},
+                                       QStringLiteral("With --smoke-test: save the rendered window to <png>."),
+                                       QStringLiteral("png")};
 };
 
 void configure(QCommandLineParser &parser, const ParserOptions &o)
 {
     parser.setApplicationDescription(
         QStringLiteral("RAF 3D - native 3D editor for After Effects workflows"));
-    parser.addOptions({o.verbose, o.logStderr, o.smokeTest, o.logDir, o.noAeLink, o.aeLinkTest, o.aeLinkSoak});
+    parser.addOptions({o.verbose, o.logStderr, o.smokeTest, o.logDir, o.noAeLink, o.aeLinkTest, o.aeLinkSoak,
+                       o.aeComp, o.saveAeComp, o.smokeScreenshot});
 }
 
 } // namespace
@@ -67,6 +77,9 @@ CommandLineResult parseCommandLine(const QStringList &arguments)
     result.options.logDirectory = parser.value(o.logDir);
     result.options.noAeLink = parser.isSet(o.noAeLink);
     result.options.aeLinkTest = parser.isSet(o.aeLinkTest);
+    result.options.aeCompFile = parser.value(o.aeComp);
+    result.options.saveAeCompFile = parser.value(o.saveAeComp);
+    result.options.smokeScreenshot = parser.value(o.smokeScreenshot);
     if (parser.isSet(o.aeLinkSoak)) {
         bool ok = false;
         result.options.aeLinkSoakSeconds = parser.value(o.aeLinkSoak).toInt(&ok);

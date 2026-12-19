@@ -7,15 +7,23 @@
 #include "Diagnostics/ErrorReporter.h"
 #include "Diagnostics/Logging.h"
 #include "ViewModels/AppViewModel.h"
+#include "ViewModels/SceneViewModel.h"
+#include "ViewModels/ViewportController.h"
 #include "raf3d/BuildInfo.h"
 
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QEventLoop>
+#include <QtCore/QFile>
+#include <QtCore/QFileInfo>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
+#include <QtCore/QSaveFile>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QSysInfo>
 #include <QtCore/QTimer>
 #include <QtGui/QGuiApplication>
+#include <QtGui/QImage>
 #include <QtQml/QQmlApplicationEngine>
 #include <QtQuick/QQuickWindow>
 #include <QtQuickControls2/QQuickStyle>
@@ -114,6 +122,7 @@ Application::~Application()
 {
     // Explicit teardown order (see header).
     m_engine.reset();
+    m_sceneViewModel.reset();
     m_appViewModel.reset();
     // Says goodbye to After Effects and joins the link's I/O thread.
     m_aeLink.reset();
@@ -198,6 +207,35 @@ int Application::exec(int &argc, char **argv)
     m_appViewModel = std::make_unique<ui::AppViewModel>(
         *m_errorReporter, m_aeLink.get(), Logging::currentLogFilePath(),
         /*diagnosticsEnabled=*/!isReleaseBuild || m_commandLine.options.verbose);
+    m_sceneViewModel = std::make_unique<ui::SceneViewModel>(
+        m_aeLink.get(), [this](const QString &status) { m_appViewModel->setStatusMessage(status); });
+    if (!m_commandLine.options.saveAeCompFile.isEmpty()) {
+        const QString path = m_commandLine.options.saveAeCompFile;
+        m_sceneViewModel->setRawCompSink([this, path](const QJsonObject &data) {
+            // A folder: one file per comp, named after it.
+            QString target = path;
+            if (QFileInfo(path).isDir()) {
+                QString name = data.value(QStringLiteral("comp")).toObject().value(QStringLiteral("name")).toString();
+                for (QChar &ch : name) {
+                    if (!ch.isLetterOrNumber() && ch != QLatin1Char('-') && ch != QLatin1Char('_'))
+                        ch = QLatin1Char('-');
+                }
+                target = QDir(path).filePath((name.isEmpty() ? QStringLiteral("comp") : name) + QStringLiteral(".json"));
+            }
+            QSaveFile file(target);
+            if (!file.open(QIODevice::WriteOnly) ||
+                file.write(QJsonDocument(data).toJson(QJsonDocument::Indented)) < 0 || !file.commit()) {
+                m_errorReporter->report(Severity::Warning, QStringLiteral("Scene"),
+                                        QStringLiteral("Could not save the composition to %1").arg(target),
+                                        file.errorString());
+            } else {
+                qCInfo(lcApp).noquote() << "Saved the composition read from After Effects to" << target;
+            }
+        });
+    }
+    if (!m_commandLine.options.aeCompFile.isEmpty() && !loadAeCompFile(m_commandLine.options.aeCompFile) &&
+        m_commandLine.options.smokeTest)
+        return EXIT_FAILURE;
 
     if (!loadUserInterface())
         return EXIT_FAILURE;
@@ -238,8 +276,8 @@ bool Application::loadUserInterface()
                      });
 
     // The C++ -> QML contract: Main.qml declares `required property AppViewModel appModel`.
-    m_engine->setInitialProperties(
-        {{QStringLiteral("appModel"), QVariant::fromValue(m_appViewModel.get())}});
+    m_engine->setInitialProperties({{QStringLiteral("appModel"), QVariant::fromValue(m_appViewModel.get())},
+                                    {QStringLiteral("sceneModel"), QVariant::fromValue(m_sceneViewModel.get())}});
     m_engine->loadFromModule("RAF3D.UI", "Main");
 
     if (creationFailed || m_engine->rootObjects().isEmpty()) {
@@ -249,6 +287,31 @@ bool Application::loadUserInterface()
     }
 
     qCInfo(lcUi) << "User interface loaded in" << timer.elapsed() << "ms";
+    return true;
+}
+
+bool Application::loadAeCompFile(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        m_errorReporter->report(Severity::Error, QStringLiteral("Scene"),
+                                QStringLiteral("Could not open the composition file %1").arg(path), file.errorString());
+        return false;
+    }
+    QJsonParseError error{};
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &error);
+    if (!doc.isObject()) {
+        m_errorReporter->report(Severity::Error, QStringLiteral("Scene"),
+                                QStringLiteral("%1 is not a saved composition").arg(path), error.errorString());
+        return false;
+    }
+    if (!m_sceneViewModel->loadAeComp(doc.object())) {
+        m_errorReporter->report(Severity::Error, QStringLiteral("Scene"),
+                                QStringLiteral("Could not show the composition in %1").arg(path),
+                                m_sceneViewModel->readStatus());
+        return false;
+    }
+    qCInfo(lcApp).noquote() << "Showing the composition saved in" << path;
     return true;
 }
 
@@ -271,6 +334,46 @@ int Application::runSmokeTest()
     if (!window->isVisible())
         window->show();
     loop.exec();
+
+    // With a composition loaded (--ae-comp): select every object, pick at
+    // the view centre, frame, look through the camera, and render again.
+    if (frameRendered && m_sceneViewModel->hasScene()) {
+        ui::SceneViewModel &scene = *m_sceneViewModel;
+        ui::ViewportController &view = *scene.view();
+        for (const scene::ObjectId id : scene.scene().depthFirstOrder()) {
+            scene.select(static_cast<qint64>(id.value));
+            view.frameSelection();
+        }
+        view.resetToComp();
+        const QVector3D eye = view.position();
+        scene.pick(eye, eye + view.rotation().rotatedVector(QVector3D(0, 0, -1)));
+        const bool lookedThrough = view.lookThroughCamera();
+        // Final state, for --smoke-screenshot: an angled view of the whole
+        // comp with the first layer selected.
+        scene.select(0);
+        view.resetToComp();
+        view.orbit(-100, -40);
+        view.frameSelection();
+        const QList<scene::ObjectId> order = scene.scene().depthFirstOrder();
+        scene.select(order.isEmpty() ? 0 : static_cast<qint64>(order.first().value));
+        frameRendered = false;
+        QObject::connect(window, &QQuickWindow::frameSwapped, &loop, [&] {
+            frameRendered = true;
+            loop.quit();
+        });
+        QTimer::singleShot(kSmokeTestFrameTimeoutMs, &loop, &QEventLoop::quit);
+        window->update();
+        loop.exec();
+        qCInfo(lcApp).nospace() << "Smoke test scene: objects=" << scene.objectCount()
+                                << " warnings=" << scene.warningCount() << " lookedThrough=" << lookedThrough;
+    }
+
+    if (frameRendered && !m_commandLine.options.smokeScreenshot.isEmpty()) {
+        const QImage image = window->grabWindow();
+        if (image.isNull() || !image.save(m_commandLine.options.smokeScreenshot))
+            qCWarning(lcApp).noquote() << "Smoke test: could not save the screenshot to"
+                                       << m_commandLine.options.smokeScreenshot;
+    }
 
     // Let queued error reports reach the view model.
     QCoreApplication::processEvents();

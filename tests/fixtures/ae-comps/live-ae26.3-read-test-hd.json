@@ -1,0 +1,2447 @@
+{
+    "comp": {
+        "backgroundColor": [
+            0.0784313725490196,
+            0.0784313725490196,
+            0.10196078431372549,
+            1
+        ],
+        "currentTime": 0,
+        "defaultCameraDistance": 2666.6666666,
+        "displayStartTime": 0,
+        "duration": 10,
+        "flagBits": 0,
+        "frameDuration": 0.04,
+        "frameRate": 25,
+        "height": 1080,
+        "id": 2,
+        "layerCount": 17,
+        "name": "Read Test HD",
+        "pixelAspect": 1,
+        "width": 1920,
+        "workAreaDuration": 10,
+        "workAreaStart": 0
+    },
+    "elapsedMs": 3,
+    "layers": [
+        {
+            "camera": {
+                "aperture": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 25.30933633295838,
+                    "varying": false
+                },
+                "blurLevel": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 100,
+                    "varying": false
+                },
+                "cameraType": "perspective",
+                "depthOfField": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 1,
+                    "varying": false
+                },
+                "filmSize": 102.0472440944882,
+                "filmSizeUnits": "horizontal",
+                "focusDistance": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 2100,
+                    "varying": false
+                },
+                "zoom": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 2000,
+                    "varying": false
+                }
+            },
+            "duration": 10,
+            "effectCount": 0,
+            "flagBits": 10241,
+            "flags": [
+                "videoActive",
+                "is3D",
+                "lookAtPointOfInterest"
+            ],
+            "id": 42,
+            "inPoint": 0,
+            "index": 0,
+            "label": 4,
+            "maskCount": 0,
+            "name": "Camera Two-Node",
+            "objectType": "camera",
+            "objectTypeCode": 2,
+            "parentId": 0,
+            "quality": 0,
+            "readErrors": [
+                "S().layers->AEGP_GetLayerSamplingQuality(layer, &sampling) failed (A_Err 1)"
+            ],
+            "sourceName": "",
+            "startTime": 0,
+            "stretch": 1,
+            "toWorld": [
+                0.9670134065574071,
+                0,
+                0.2547254827029267,
+                0,
+                0.04149342789178104,
+                0.9866434618436674,
+                -0.1575213466262058,
+                0,
+                -0.25132323207381485,
+                0.16289468745525038,
+                0.9540974550950378,
+                0,
+                1500,
+                250,
+                -1900,
+                1
+            ],
+            "transferMode": {
+                "flags": 0,
+                "mode": 0,
+                "trackMatte": 0
+            },
+            "transform": {
+                "anchorPoint": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        960,
+                        600,
+                        150
+                    ],
+                    "varying": false
+                },
+                "opacity": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 100,
+                    "varying": false
+                },
+                "orientation": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        0,
+                        0,
+                        0
+                    ],
+                    "varying": false
+                },
+                "position": {
+                    "keys": 0,
+                    "separated": false,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        1500,
+                        250,
+                        -1900
+                    ],
+                    "varying": false
+                },
+                "rotationX": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationY": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationZ": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "scale": {
+                    "keys": 0,
+                    "streamType": "3d",
+                    "value": [
+                        100,
+                        100,
+                        100
+                    ],
+                    "varying": false
+                }
+            }
+        },
+        {
+            "camera": {
+                "aperture": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 25.30933633295838,
+                    "varying": false
+                },
+                "blurLevel": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 100,
+                    "varying": false
+                },
+                "cameraType": "perspective",
+                "depthOfField": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "filmSize": 102.0472440944882,
+                "filmSizeUnits": "horizontal",
+                "focusDistance": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 2666.6666666,
+                    "varying": false
+                },
+                "zoom": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 2666.6666666,
+                    "varying": false
+                }
+            },
+            "duration": 10,
+            "effectCount": 0,
+            "flagBits": 2049,
+            "flags": [
+                "videoActive",
+                "is3D"
+            ],
+            "id": 41,
+            "inPoint": 0,
+            "index": 1,
+            "label": 4,
+            "maskCount": 0,
+            "name": "Camera One-Node",
+            "objectType": "camera",
+            "objectTypeCode": 2,
+            "parentId": 0,
+            "quality": 0,
+            "readErrors": [
+                "S().layers->AEGP_GetLayerSamplingQuality(layer, &sampling) failed (A_Err 1)"
+            ],
+            "sourceName": "",
+            "startTime": 0,
+            "stretch": 1,
+            "toWorld": [
+                0.9384048047077379,
+                0.08190496952959343,
+                -0.3356903312098646,
+                0,
+                -0.04917971188326852,
+                0.9932693643335306,
+                0.10486813536791133,
+                0,
+                0.3420201433256686,
+                -0.08189960831908934,
+                0.936116806662859,
+                0,
+                300,
+                400,
+                -1800,
+                1
+            ],
+            "transferMode": {
+                "flags": 0,
+                "mode": 0,
+                "trackMatte": 0
+            },
+            "transform": {
+                "anchorPoint": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        960,
+                        540,
+                        0
+                    ],
+                    "varying": false
+                },
+                "opacity": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 100,
+                    "varying": false
+                },
+                "orientation": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        5,
+                        20,
+                        0
+                    ],
+                    "varying": false
+                },
+                "position": {
+                    "keys": 0,
+                    "separated": false,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        300,
+                        400,
+                        -1800
+                    ],
+                    "varying": false
+                },
+                "rotationX": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationY": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationZ": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 3,
+                    "varying": false
+                },
+                "scale": {
+                    "keys": 0,
+                    "streamType": "3d",
+                    "value": [
+                        100,
+                        100,
+                        100
+                    ],
+                    "varying": false
+                }
+            }
+        },
+        {
+            "duration": 10,
+            "effectCount": 0,
+            "flagBits": 10241,
+            "flags": [
+                "videoActive",
+                "is3D",
+                "lookAtPointOfInterest"
+            ],
+            "id": 40,
+            "inPoint": 0,
+            "index": 2,
+            "label": 6,
+            "light": {
+                "castsShadows": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "color": {
+                    "keys": 0,
+                    "streamType": "color",
+                    "value": [
+                        1,
+                        0.8500000238418579,
+                        0.699999988079071,
+                        1
+                    ],
+                    "varying": false
+                },
+                "coneAngle": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 70,
+                    "varying": false
+                },
+                "coneFeather": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 50,
+                    "varying": false
+                },
+                "falloffDistance": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 500,
+                    "varying": false
+                },
+                "falloffStart": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 500,
+                    "varying": false
+                },
+                "falloffType": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 1,
+                    "varying": false
+                },
+                "intensity": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 100,
+                    "varying": false
+                },
+                "lightType": "spot",
+                "shadowDarkness": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 100,
+                    "varying": false
+                },
+                "shadowDiffusion": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                }
+            },
+            "maskCount": 0,
+            "name": "Key Light",
+            "objectType": "light",
+            "objectTypeCode": 1,
+            "parentId": 0,
+            "quality": 0,
+            "readErrors": [
+                "S().layers->AEGP_GetLayerSamplingQuality(layer, &sampling) failed (A_Err 1)"
+            ],
+            "sourceName": "",
+            "startTime": 0,
+            "stretch": 1,
+            "toWorld": [
+                0.8911631156014922,
+                0,
+                -0.4536830406698506,
+                0,
+                -0.17033139736335068,
+                0.9268461322242894,
+                -0.33457953053515305,
+                0,
+                0.42049437150060603,
+                0.3754414031255411,
+                0.8259710868761904,
+                0,
+                400,
+                100,
+                -900,
+                1
+            ],
+            "transferMode": {
+                "flags": 0,
+                "mode": 0,
+                "trackMatte": 0
+            },
+            "transform": {
+                "anchorPoint": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        960,
+                        600,
+                        200
+                    ],
+                    "varying": false
+                },
+                "opacity": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 100,
+                    "varying": false
+                },
+                "orientation": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        0,
+                        0,
+                        0
+                    ],
+                    "varying": false
+                },
+                "position": {
+                    "keys": 0,
+                    "separated": false,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        400,
+                        100,
+                        -900
+                    ],
+                    "varying": false
+                },
+                "rotationX": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationY": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationZ": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "scale": {
+                    "keys": 0,
+                    "streamType": "3d",
+                    "value": [
+                        100,
+                        100,
+                        100
+                    ],
+                    "varying": false
+                }
+            }
+        },
+        {
+            "duration": 10,
+            "effectCount": 0,
+            "flagBits": 10241,
+            "flags": [
+                "videoActive",
+                "is3D",
+                "lookAtPointOfInterest"
+            ],
+            "id": 39,
+            "inPoint": 0,
+            "index": 3,
+            "label": 6,
+            "light": {
+                "castsShadows": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "color": {
+                    "keys": 0,
+                    "streamType": "color",
+                    "value": [
+                        1,
+                        1,
+                        1,
+                        1
+                    ],
+                    "varying": false
+                },
+                "coneAngle": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 90,
+                    "varying": false
+                },
+                "coneFeather": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 50,
+                    "varying": false
+                },
+                "falloffDistance": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 500,
+                    "varying": false
+                },
+                "falloffStart": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 500,
+                    "varying": false
+                },
+                "falloffType": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 1,
+                    "varying": false
+                },
+                "intensity": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 40,
+                    "varying": false
+                },
+                "lightType": "point",
+                "shadowDarkness": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 100,
+                    "varying": false
+                },
+                "shadowDiffusion": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                }
+            },
+            "maskCount": 0,
+            "name": "Fill Light",
+            "objectType": "light",
+            "objectTypeCode": 1,
+            "parentId": 0,
+            "quality": 0,
+            "readErrors": [
+                "S().layers->AEGP_GetLayerSamplingQuality(layer, &sampling) failed (A_Err 1)"
+            ],
+            "sourceName": "",
+            "startTime": 0,
+            "stretch": 1,
+            "toWorld": [
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                1500,
+                200,
+                -700,
+                1
+            ],
+            "transferMode": {
+                "flags": 0,
+                "mode": 0,
+                "trackMatte": 0
+            },
+            "transform": {
+                "anchorPoint": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        960,
+                        540,
+                        0
+                    ],
+                    "varying": false
+                },
+                "opacity": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 100,
+                    "varying": false
+                },
+                "orientation": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        0,
+                        0,
+                        0
+                    ],
+                    "varying": false
+                },
+                "position": {
+                    "keys": 0,
+                    "separated": false,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        1500,
+                        200,
+                        -700
+                    ],
+                    "varying": false
+                },
+                "rotationX": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationY": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationZ": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "scale": {
+                    "keys": 0,
+                    "streamType": "3d",
+                    "value": [
+                        100,
+                        100,
+                        100
+                    ],
+                    "varying": false
+                }
+            }
+        },
+        {
+            "bounds": [
+                0,
+                0,
+                120,
+                120
+            ],
+            "duration": 10,
+            "effectCount": 0,
+            "flagBits": 2055,
+            "flags": [
+                "videoActive",
+                "audioActive",
+                "effectsActive",
+                "is3D"
+            ],
+            "id": 38,
+            "inPoint": 0,
+            "index": 4,
+            "label": 1,
+            "maskCount": 0,
+            "name": "",
+            "objectType": "av",
+            "objectTypeCode": 0,
+            "parentId": 36,
+            "quality": 2,
+            "samplingQuality": 0,
+            "source": {
+                "color": [
+                    0.949999988079071,
+                    0.6000000238418579,
+                    0.5,
+                    1
+                ],
+                "height": 120,
+                "id": 37,
+                "kind": "solid",
+                "missing": false,
+                "name": "Card A Child",
+                "width": 120
+            },
+            "sourceName": "Card A Child",
+            "startTime": 0,
+            "stretch": 1,
+            "toWorld": [
+                1.1388100970681223,
+                0.6165252265138659,
+                -0.7569730562495076,
+                0,
+                -0.19399167382901755,
+                0.5466618100980316,
+                0.15338870840241095,
+                0,
+                0.5648625214636227,
+                -0.030926821866216286,
+                0.8246052774115706,
+                0,
+                481.4630139897008,
+                259.98536967031555,
+                378.9206119657161,
+                1
+            ],
+            "transferMode": {
+                "flags": 0,
+                "mode": 2,
+                "trackMatte": 0
+            },
+            "transform": {
+                "anchorPoint": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        60,
+                        60,
+                        0
+                    ],
+                    "varying": false
+                },
+                "opacity": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 100,
+                    "varying": false
+                },
+                "orientation": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        10,
+                        0,
+                        30
+                    ],
+                    "varying": false
+                },
+                "position": {
+                    "keys": 0,
+                    "separated": false,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        250,
+                        -80,
+                        -50
+                    ],
+                    "varying": false
+                },
+                "rotationX": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationY": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationZ": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "scale": {
+                    "keys": 0,
+                    "streamType": "3d",
+                    "value": [
+                        150,
+                        60,
+                        100
+                    ],
+                    "varying": false
+                }
+            }
+        },
+        {
+            "bounds": [
+                0,
+                0,
+                500,
+                300
+            ],
+            "duration": 10,
+            "effectCount": 0,
+            "flagBits": 2055,
+            "flags": [
+                "videoActive",
+                "audioActive",
+                "effectsActive",
+                "is3D"
+            ],
+            "id": 36,
+            "inPoint": 0,
+            "index": 5,
+            "label": 1,
+            "maskCount": 0,
+            "name": "",
+            "objectType": "av",
+            "objectTypeCode": 0,
+            "parentId": 32,
+            "quality": 2,
+            "samplingQuality": 0,
+            "source": {
+                "color": [
+                    0.8500000238418579,
+                    0.25,
+                    0.20000000298023224,
+                    1
+                ],
+                "height": 300,
+                "id": 35,
+                "kind": "solid",
+                "missing": false,
+                "name": "Card A",
+                "width": 500
+            },
+            "sourceName": "Card A",
+            "startTime": 0,
+            "stretch": 1,
+            "toWorld": [
+                0.8191520442889922,
+                -0.09960050292505095,
+                -0.5648625214636227,
+                0,
+                -3.7470027081099033e-16,
+                0.9848077530122084,
+                -0.17364817766693055,
+                0,
+                0.5735764363510453,
+                0.14224425972292443,
+                0.8067072841115991,
+                0,
+                362.04293012935125,
+                440.57355082541505,
+                510.36469145302146,
+                1
+            ],
+            "transferMode": {
+                "flags": 0,
+                "mode": 2,
+                "trackMatte": 0
+            },
+            "transform": {
+                "anchorPoint": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        250,
+                        150,
+                        0
+                    ],
+                    "varying": false
+                },
+                "opacity": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 100,
+                    "varying": false
+                },
+                "orientation": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        358.1830670670386,
+                        340.0793356409291,
+                        354.68089666165326
+                    ],
+                    "varying": false
+                },
+                "position": {
+                    "keys": 0,
+                    "separated": false,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        -350,
+                        0,
+                        0
+                    ],
+                    "varying": false
+                },
+                "rotationX": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": -10,
+                    "varying": false
+                },
+                "rotationY": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 35,
+                    "varying": false
+                },
+                "rotationZ": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "scale": {
+                    "keys": 0,
+                    "streamType": "3d",
+                    "value": [
+                        83.33333333333334,
+                        83.33333333333334,
+                        83.33333333333331
+                    ],
+                    "varying": false
+                }
+            }
+        },
+        {
+            "bounds": [
+                0,
+                0,
+                400,
+                250
+            ],
+            "duration": 10,
+            "effectCount": 0,
+            "flagBits": 2055,
+            "flags": [
+                "videoActive",
+                "audioActive",
+                "effectsActive",
+                "is3D"
+            ],
+            "id": 34,
+            "inPoint": 0,
+            "index": 6,
+            "label": 1,
+            "maskCount": 0,
+            "name": "",
+            "objectType": "av",
+            "objectTypeCode": 0,
+            "parentId": 32,
+            "quality": 2,
+            "samplingQuality": 0,
+            "source": {
+                "color": [
+                    0.20000000298023224,
+                    0.5,
+                    0.8999999761581421,
+                    1
+                ],
+                "height": 250,
+                "id": 33,
+                "kind": "solid",
+                "missing": false,
+                "name": "Card B",
+                "width": 400
+            },
+            "sourceName": "Card B",
+            "startTime": 0,
+            "stretch": 1,
+            "toWorld": [
+                0.9063077870366497,
+                4.996003610813204e-16,
+                0.42261826174070033,
+                0,
+                -4.905591759178568e-16,
+                1.0000000000000004,
+                -1.3794349195980042e-16,
+                0,
+                -0.42261826174070016,
+                -6.938893903907228e-17,
+                0.9063077870366495,
+                0,
+                742.7099810891834,
+                285.2262652137667,
+                320.14163427119905,
+                1
+            ],
+            "transferMode": {
+                "flags": 0,
+                "mode": 2,
+                "trackMatte": 0
+            },
+            "transform": {
+                "anchorPoint": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        200,
+                        125,
+                        0
+                    ],
+                    "varying": false
+                },
+                "opacity": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 100,
+                    "varying": false
+                },
+                "orientation": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        358.1830670670386,
+                        340.0793356409291,
+                        354.68089666165326
+                    ],
+                    "varying": false
+                },
+                "position": {
+                    "dimensions": [
+                        {
+                            "keys": 2
+                        },
+                        {
+                            "keys": 0
+                        },
+                        {
+                            "keys": 0
+                        }
+                    ],
+                    "keys": 2,
+                    "separated": true,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        -100,
+                        -150,
+                        150
+                    ],
+                    "varying": true
+                },
+                "rotationX": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationY": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": -25,
+                    "varying": false
+                },
+                "rotationZ": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "scale": {
+                    "keys": 0,
+                    "streamType": "3d",
+                    "value": [
+                        83.33333333333334,
+                        83.33333333333334,
+                        83.33333333333331
+                    ],
+                    "varying": false
+                }
+            }
+        },
+        {
+            "bounds": [
+                0,
+                0,
+                100,
+                100
+            ],
+            "duration": 10,
+            "effectCount": 0,
+            "flagBits": 67591,
+            "flags": [
+                "videoActive",
+                "audioActive",
+                "effectsActive",
+                "is3D",
+                "null"
+            ],
+            "id": 32,
+            "inPoint": 0,
+            "index": 7,
+            "label": 1,
+            "maskCount": 0,
+            "name": "Rig",
+            "objectType": "av",
+            "objectTypeCode": 0,
+            "parentId": 0,
+            "quality": 2,
+            "samplingQuality": 0,
+            "source": {
+                "color": [
+                    1,
+                    1,
+                    1,
+                    1
+                ],
+                "height": 100,
+                "id": 31,
+                "kind": "solid",
+                "missing": false,
+                "name": "Null 2",
+                "width": 100
+            },
+            "sourceName": "Null 2",
+            "startTime": 0,
+            "stretch": 1,
+            "toWorld": [
+                1.123340167995431,
+                0.10458689129718982,
+                -0.40886238410593206,
+                0,
+                -0.0982795299829072,
+                1.1954336377100947,
+                0.03577082355145099,
+                0,
+                0.41042417199080244,
+                0,
+                1.1276311449430902,
+                0,
+                960,
+                600,
+                200,
+                1
+            ],
+            "transferMode": {
+                "flags": 0,
+                "mode": 2,
+                "trackMatte": 0
+            },
+            "transform": {
+                "anchorPoint": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        0,
+                        0,
+                        0
+                    ],
+                    "varying": false
+                },
+                "opacity": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "orientation": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        0,
+                        20,
+                        0
+                    ],
+                    "varying": false
+                },
+                "position": {
+                    "keys": 0,
+                    "separated": false,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        960,
+                        600,
+                        200
+                    ],
+                    "varying": false
+                },
+                "rotationX": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationY": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationZ": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 5,
+                    "varying": false
+                },
+                "scale": {
+                    "keys": 0,
+                    "streamType": "3d",
+                    "value": [
+                        120,
+                        120,
+                        120
+                    ],
+                    "varying": false
+                }
+            }
+        },
+        {
+            "bounds": [
+                0,
+                0,
+                150,
+                150
+            ],
+            "duration": 10,
+            "effectCount": 0,
+            "flagBits": 2055,
+            "flags": [
+                "videoActive",
+                "audioActive",
+                "effectsActive",
+                "is3D"
+            ],
+            "id": 30,
+            "inPoint": 0,
+            "index": 8,
+            "label": 1,
+            "maskCount": 0,
+            "name": "",
+            "objectType": "av",
+            "objectTypeCode": 0,
+            "parentId": 0,
+            "quality": 2,
+            "samplingQuality": 0,
+            "source": {
+                "color": [
+                    0.30000001192092896,
+                    0.8999999761581421,
+                    0.8999999761581421,
+                    1
+                ],
+                "height": 150,
+                "id": 29,
+                "kind": "solid",
+                "missing": false,
+                "name": "Wiggler",
+                "width": 150
+            },
+            "sourceName": "Wiggler",
+            "startTime": 0,
+            "stretch": 1,
+            "toWorld": [
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                325,
+                275,
+                100,
+                1
+            ],
+            "transferMode": {
+                "flags": 0,
+                "mode": 2,
+                "trackMatte": 0
+            },
+            "transform": {
+                "anchorPoint": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        75,
+                        75,
+                        0
+                    ],
+                    "varying": false
+                },
+                "opacity": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 100,
+                    "varying": false
+                },
+                "orientation": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        0,
+                        0,
+                        0
+                    ],
+                    "varying": false
+                },
+                "position": {
+                    "expression": {
+                        "enabled": true,
+                        "text": "value + [100 * Math.sin(time * 3), 50, -20 * time]"
+                    },
+                    "keys": 0,
+                    "preExpressionValue": [
+                        400,
+                        300,
+                        100
+                    ],
+                    "separated": false,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        400,
+                        350,
+                        100
+                    ],
+                    "varying": true
+                },
+                "rotationX": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationY": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationZ": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "scale": {
+                    "keys": 0,
+                    "streamType": "3d",
+                    "value": [
+                        100,
+                        100,
+                        100
+                    ],
+                    "varying": false
+                }
+            }
+        },
+        {
+            "bounds": [
+                0,
+                0,
+                120,
+                80
+            ],
+            "duration": 10,
+            "effectCount": 0,
+            "flagBits": 2311,
+            "flags": [
+                "videoActive",
+                "audioActive",
+                "effectsActive",
+                "autoOrientAlongPath",
+                "is3D"
+            ],
+            "id": 28,
+            "inPoint": 0,
+            "index": 9,
+            "label": 1,
+            "maskCount": 0,
+            "name": "",
+            "objectType": "av",
+            "objectTypeCode": 0,
+            "parentId": 0,
+            "quality": 2,
+            "samplingQuality": 0,
+            "source": {
+                "color": [
+                    0.8999999761581421,
+                    0.8999999761581421,
+                    0.30000001192092896,
+                    1
+                ],
+                "height": 80,
+                "id": 27,
+                "kind": "solid",
+                "missing": false,
+                "name": "Flyer",
+                "width": 120
+            },
+            "sourceName": "Flyer",
+            "startTime": 0,
+            "stretch": 1,
+            "toWorld": [
+                -0.37139067635264067,
+                0,
+                -0.9284766908858446,
+                0,
+                0.274509888345784,
+                0.9552944114735296,
+                -0.10980395533781181,
+                0,
+                0.886968593986683,
+                -0.29565619798584125,
+                -0.3547874375930519,
+                0,
+                211.3030450473271,
+                761.7882235410589,
+                60.10075966666315,
+                1
+            ],
+            "transferMode": {
+                "flags": 0,
+                "mode": 2,
+                "trackMatte": 0
+            },
+            "transform": {
+                "anchorPoint": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        60,
+                        40,
+                        0
+                    ],
+                    "varying": false
+                },
+                "opacity": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 100,
+                    "varying": false
+                },
+                "orientation": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        0,
+                        0,
+                        0
+                    ],
+                    "varying": false
+                },
+                "position": {
+                    "keys": 2,
+                    "separated": false,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        200,
+                        800,
+                        0
+                    ],
+                    "varying": true
+                },
+                "rotationX": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationY": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationZ": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "scale": {
+                    "keys": 0,
+                    "streamType": "3d",
+                    "value": [
+                        100,
+                        100,
+                        100
+                    ],
+                    "varying": false
+                }
+            }
+        },
+        {
+            "bounds": [
+                0,
+                0,
+                100,
+                100
+            ],
+            "duration": 10,
+            "effectCount": 0,
+            "flagBits": 2055,
+            "flags": [
+                "videoActive",
+                "audioActive",
+                "effectsActive",
+                "is3D"
+            ],
+            "id": 26,
+            "inPoint": 0,
+            "index": 10,
+            "label": 1,
+            "maskCount": 0,
+            "name": "",
+            "objectType": "av",
+            "objectTypeCode": 0,
+            "parentId": 24,
+            "quality": 2,
+            "samplingQuality": 0,
+            "source": {
+                "color": [
+                    0.6000000238418579,
+                    0.30000001192092896,
+                    0.8999999761581421,
+                    1
+                ],
+                "height": 100,
+                "id": 25,
+                "kind": "solid",
+                "missing": false,
+                "name": "Sheared",
+                "width": 100
+            },
+            "sourceName": "Sheared",
+            "startTime": 0,
+            "stretch": 1,
+            "toWorld": [
+                0.8660254037844386,
+                0.16666666666666663,
+                0,
+                0,
+                -1.4999999999999998,
+                0.8660254037844387,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                1531.698729810778,
+                248.36539647744473,
+                0,
+                1
+            ],
+            "transferMode": {
+                "flags": 0,
+                "mode": 2,
+                "trackMatte": 0
+            },
+            "transform": {
+                "anchorPoint": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        50,
+                        50,
+                        0
+                    ],
+                    "varying": false
+                },
+                "opacity": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 100,
+                    "varying": false
+                },
+                "orientation": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        0,
+                        0,
+                        0
+                    ],
+                    "varying": false
+                },
+                "position": {
+                    "keys": 0,
+                    "separated": false,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        0,
+                        0,
+                        0
+                    ],
+                    "varying": false
+                },
+                "rotationX": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationY": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationZ": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 30,
+                    "varying": false
+                },
+                "scale": {
+                    "keys": 0,
+                    "streamType": "3d",
+                    "value": [
+                        33.33333333333333,
+                        100,
+                        100
+                    ],
+                    "varying": false
+                }
+            }
+        },
+        {
+            "bounds": [
+                0,
+                0,
+                100,
+                100
+            ],
+            "duration": 10,
+            "effectCount": 0,
+            "flagBits": 67591,
+            "flags": [
+                "videoActive",
+                "audioActive",
+                "effectsActive",
+                "is3D",
+                "null"
+            ],
+            "id": 24,
+            "inPoint": 0,
+            "index": 11,
+            "label": 1,
+            "maskCount": 0,
+            "name": "Squash Parent",
+            "objectType": "av",
+            "objectTypeCode": 0,
+            "parentId": 0,
+            "quality": 2,
+            "samplingQuality": 0,
+            "source": {
+                "color": [
+                    1,
+                    1,
+                    1,
+                    1
+                ],
+                "height": 100,
+                "id": 23,
+                "kind": "solid",
+                "missing": false,
+                "name": "Null 1",
+                "width": 100
+            },
+            "sourceName": "Null 1",
+            "startTime": 0,
+            "stretch": 1,
+            "toWorld": [
+                3,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                1500,
+                300,
+                0,
+                1
+            ],
+            "transferMode": {
+                "flags": 0,
+                "mode": 2,
+                "trackMatte": 0
+            },
+            "transform": {
+                "anchorPoint": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        0,
+                        0,
+                        0
+                    ],
+                    "varying": false
+                },
+                "opacity": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "orientation": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        0,
+                        0,
+                        0
+                    ],
+                    "varying": false
+                },
+                "position": {
+                    "keys": 0,
+                    "separated": false,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        1500,
+                        300,
+                        0
+                    ],
+                    "varying": false
+                },
+                "rotationX": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationY": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationZ": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "scale": {
+                    "keys": 0,
+                    "streamType": "3d",
+                    "value": [
+                        300,
+                        100,
+                        100
+                    ],
+                    "varying": false
+                }
+            }
+        },
+        {
+            "bounds": [
+                -645.2054443359375,
+                -246.97293090820312,
+                650.2430419921875,
+                32.705078125
+            ],
+            "duration": 10,
+            "effectCount": 0,
+            "flagBits": 135,
+            "flags": [
+                "videoActive",
+                "audioActive",
+                "effectsActive",
+                "collapse"
+            ],
+            "id": 22,
+            "inPoint": 0,
+            "index": 12,
+            "label": 1,
+            "maskCount": 0,
+            "name": "Title",
+            "objectType": "text",
+            "objectTypeCode": 3,
+            "parentId": 0,
+            "quality": 2,
+            "samplingQuality": 0,
+            "sourceName": "",
+            "startTime": 0,
+            "stretch": 1,
+            "toWorld": [
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                960,
+                140,
+                0,
+                1
+            ],
+            "transferMode": {
+                "flags": 0,
+                "mode": 2,
+                "trackMatte": 0
+            },
+            "transform": {
+                "anchorPoint": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        0,
+                        0,
+                        0
+                    ],
+                    "varying": false
+                },
+                "opacity": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 100,
+                    "varying": false
+                },
+                "orientation": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        0,
+                        0,
+                        0
+                    ],
+                    "varying": false
+                },
+                "position": {
+                    "keys": 0,
+                    "separated": false,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        960,
+                        140,
+                        0
+                    ],
+                    "varying": false
+                },
+                "rotationX": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationY": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationZ": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "scale": {
+                    "keys": 0,
+                    "streamType": "3d",
+                    "value": [
+                        100,
+                        100,
+                        100
+                    ],
+                    "varying": false
+                }
+            }
+        },
+        {
+            "bounds": [
+                -60,
+                -30,
+                60,
+                30
+            ],
+            "duration": 10,
+            "effectCount": 0,
+            "flagBits": 135,
+            "flags": [
+                "videoActive",
+                "audioActive",
+                "effectsActive",
+                "collapse"
+            ],
+            "id": 21,
+            "inPoint": 0,
+            "index": 13,
+            "label": 8,
+            "maskCount": 0,
+            "name": "Badge",
+            "objectType": "shape",
+            "objectTypeCode": 4,
+            "parentId": 20,
+            "quality": 2,
+            "samplingQuality": 0,
+            "sourceName": "",
+            "startTime": 0,
+            "stretch": 1,
+            "toWorld": [
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                1664.6446609406726,
+                838.7627564304205,
+                0,
+                1
+            ],
+            "transferMode": {
+                "flags": 0,
+                "mode": 2,
+                "trackMatte": 0
+            },
+            "transform": {
+                "anchorPoint": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        0,
+                        0,
+                        0
+                    ],
+                    "varying": false
+                },
+                "opacity": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 100,
+                    "varying": false
+                },
+                "orientation": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        0,
+                        0,
+                        0
+                    ],
+                    "varying": false
+                },
+                "position": {
+                    "keys": 0,
+                    "separated": false,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        50,
+                        50,
+                        0
+                    ],
+                    "varying": false
+                },
+                "rotationX": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationY": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationZ": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": -14.999999999999998,
+                    "varying": false
+                },
+                "scale": {
+                    "keys": 0,
+                    "streamType": "3d",
+                    "value": [
+                        100,
+                        100,
+                        100
+                    ],
+                    "varying": false
+                }
+            }
+        },
+        {
+            "bounds": [
+                0,
+                0,
+                200,
+                200
+            ],
+            "duration": 10,
+            "effectCount": 0,
+            "flagBits": 7,
+            "flags": [
+                "videoActive",
+                "audioActive",
+                "effectsActive"
+            ],
+            "id": 20,
+            "inPoint": 0,
+            "index": 14,
+            "label": 1,
+            "maskCount": 0,
+            "name": "",
+            "objectType": "av",
+            "objectTypeCode": 0,
+            "parentId": 0,
+            "quality": 2,
+            "samplingQuality": 0,
+            "source": {
+                "color": [
+                    0.8999999761581421,
+                    0.699999988079071,
+                    0.20000000298023224,
+                    1
+                ],
+                "height": 200,
+                "id": 19,
+                "kind": "solid",
+                "missing": false,
+                "name": "Badge Holder",
+                "width": 200
+            },
+            "sourceName": "Badge Holder",
+            "startTime": 0,
+            "stretch": 1,
+            "toWorld": [
+                0.9659258262890683,
+                0.25881904510252074,
+                0,
+                0,
+                -0.25881904510252074,
+                0.9659258262890683,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                1629.2893218813451,
+                777.5255128608411,
+                0,
+                1
+            ],
+            "transferMode": {
+                "flags": 0,
+                "mode": 2,
+                "trackMatte": 0
+            },
+            "transform": {
+                "anchorPoint": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        100,
+                        100,
+                        0
+                    ],
+                    "varying": false
+                },
+                "opacity": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 100,
+                    "varying": false
+                },
+                "orientation": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        0,
+                        0,
+                        0
+                    ],
+                    "varying": false
+                },
+                "position": {
+                    "keys": 0,
+                    "separated": false,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        1700,
+                        900,
+                        0
+                    ],
+                    "varying": false
+                },
+                "rotationX": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationY": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationZ": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 15,
+                    "varying": false
+                },
+                "scale": {
+                    "keys": 0,
+                    "streamType": "3d",
+                    "value": [
+                        100,
+                        100,
+                        100
+                    ],
+                    "varying": false
+                }
+            }
+        },
+        {
+            "bounds": [
+                0,
+                0,
+                300,
+                300
+            ],
+            "duration": 10,
+            "effectCount": 0,
+            "flagBits": 2054,
+            "flags": [
+                "audioActive",
+                "effectsActive",
+                "is3D"
+            ],
+            "id": 18,
+            "inPoint": 0,
+            "index": 15,
+            "label": 1,
+            "maskCount": 0,
+            "name": "",
+            "objectType": "av",
+            "objectTypeCode": 0,
+            "parentId": 0,
+            "quality": 2,
+            "samplingQuality": 0,
+            "source": {
+                "color": [
+                    1,
+                    0,
+                    1,
+                    1
+                ],
+                "height": 300,
+                "id": 17,
+                "kind": "solid",
+                "missing": false,
+                "name": "Hidden",
+                "width": 300
+            },
+            "sourceName": "Hidden",
+            "startTime": 0,
+            "stretch": 1,
+            "toWorld": [
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                810,
+                390,
+                400,
+                1
+            ],
+            "transferMode": {
+                "flags": 0,
+                "mode": 2,
+                "trackMatte": 0
+            },
+            "transform": {
+                "anchorPoint": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        150,
+                        150,
+                        0
+                    ],
+                    "varying": false
+                },
+                "opacity": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 100,
+                    "varying": false
+                },
+                "orientation": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        0,
+                        0,
+                        0
+                    ],
+                    "varying": false
+                },
+                "position": {
+                    "keys": 0,
+                    "separated": false,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        960,
+                        540,
+                        400
+                    ],
+                    "varying": false
+                },
+                "rotationX": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationY": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationZ": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "scale": {
+                    "keys": 0,
+                    "streamType": "3d",
+                    "value": [
+                        100,
+                        100,
+                        100
+                    ],
+                    "varying": false
+                }
+            }
+        },
+        {
+            "bounds": [
+                0,
+                0,
+                1920,
+                1080
+            ],
+            "duration": 10,
+            "effectCount": 0,
+            "flagBits": 39,
+            "flags": [
+                "videoActive",
+                "audioActive",
+                "effectsActive",
+                "locked"
+            ],
+            "id": 16,
+            "inPoint": 0,
+            "index": 16,
+            "label": 1,
+            "maskCount": 0,
+            "name": "",
+            "objectType": "av",
+            "objectTypeCode": 0,
+            "parentId": 0,
+            "quality": 2,
+            "samplingQuality": 0,
+            "source": {
+                "color": [
+                    0.11999999731779099,
+                    0.11999999731779099,
+                    0.14000000059604645,
+                    1
+                ],
+                "height": 1080,
+                "id": 15,
+                "kind": "solid",
+                "missing": false,
+                "name": "Background",
+                "width": 1920
+            },
+            "sourceName": "Background",
+            "startTime": 0,
+            "stretch": 1,
+            "toWorld": [
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1
+            ],
+            "transferMode": {
+                "flags": 0,
+                "mode": 2,
+                "trackMatte": 0
+            },
+            "transform": {
+                "anchorPoint": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        960,
+                        540,
+                        0
+                    ],
+                    "varying": false
+                },
+                "opacity": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 100,
+                    "varying": false
+                },
+                "orientation": {
+                    "keys": 0,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        0,
+                        0,
+                        0
+                    ],
+                    "varying": false
+                },
+                "position": {
+                    "keys": 0,
+                    "separated": false,
+                    "streamType": "3d-spatial",
+                    "value": [
+                        960,
+                        540,
+                        0
+                    ],
+                    "varying": false
+                },
+                "rotationX": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationY": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "rotationZ": {
+                    "keys": 0,
+                    "streamType": "1d",
+                    "value": 0,
+                    "varying": false
+                },
+                "scale": {
+                    "keys": 0,
+                    "streamType": "3d",
+                    "value": [
+                        100,
+                        100,
+                        100
+                    ],
+                    "varying": false
+                }
+            }
+        }
+    ],
+    "pages": 1,
+    "readMs": 1.3738
+}

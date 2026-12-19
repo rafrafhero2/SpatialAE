@@ -17,6 +17,7 @@ enum class ChangeFlag : quint32 {
     Data = 1u << 5, // camera / light / layer / model data
     Animation = 1u << 6,
     Sync = 1u << 7,
+    Dimension = 1u << 8, // 2D / 3D
 };
 Q_DECLARE_FLAGS(ChangeFlags, ChangeFlag)
 Q_DECLARE_OPERATORS_FOR_FLAGS(ChangeFlags)

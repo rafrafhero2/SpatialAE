@@ -54,12 +54,18 @@ in Qt Gui (which `core` must not link) and are single precision.
 | `parent`, `children` | hierarchy; child order is meaningful (AE layer order) |
 | `transform` | local transform relative to the parent |
 | `visible`, `locked` | stored state. Lock is for editing tools; SceneData does not block writes (host sync must update locked AE layers) |
+| `is3D` | false for an AE 2D layer: composited flat, not placed in the 3D scene (its Z values are ignored). Cameras, lights and models are always 3D (`setIs3D` refuses them) |
 | `data` | per-type data, must match `type` (`LayerData`, `ModelData`, `CameraData`, `LightData`) |
 | `animation` | `AnimationContainer` |
 | `sync` | `SyncInfo` |
 | `revision` | bumped on every edit except sync bookkeeping |
 
 Selection is scene-level, ordered, last entry = primary.
+
+`LayerData` is the rectangle a planar layer's content occupies, in its own
+pixels (AE layer space, +Y down): `left`, `top`, `width`, `height`. Footage,
+solids and precomps start at (0, 0) with the source size; text and shape layers
+use their content bounds, which can start anywhere.
 
 Camera and light data use After Effects semantics (camera Zoom in pixels,
 two-node point of interest, light intensity in percent, cone angle and
@@ -113,18 +119,18 @@ Sampling, time conversion and the measured AE interpolation rules are in
 they are never discarded. Setting `SyncInfo` does not count as a local edit.
 The rules for using these fields belong to the sync layer (Milestones 3–4).
 
-## File format (`raf3d.scene`, version 2)
+## File format (`raf3d.scene`, version 3)
 
 ```json
 {
   "format": "raf3d.scene",
-  "version": 2,
+  "version": 3,
   "nextId": 8,
   "settings": { "name": "", "width": 1920, "height": 1080, "pixelAspect": 1,
                 "frameRate": 30, "duration": 10, "hostCompId": 0 },
   "objects": [
     { "id": 1, "parent": 0, "type": "camera", "name": "Camera 1",
-      "visible": true, "locked": false, "revision": "3",
+      "visible": true, "locked": false, "is3D": true, "revision": "3",
       "transform": { "position": [0,0,0], "rotation": [1,0,0,0],
                      "scale": [1,1,1], "pivot": [0,0,0] },
       "data": { "twoNode": true, "zoom": 2666.7, "pointOfInterest": [0,0,0],
@@ -164,8 +170,11 @@ Version history:
 - **1:** the first format.
 - **2:** channel `kind` replaces the `spatial` flag, and channels gain an
   optional static `value` plus expression `error` and `hostSamples`.
+- **3:** objects gain `is3D`; layer data gains `left` and `top`; light type
+  `environment` (AE's image-based light).
 
-Version 1 files still load: `spatial: true` becomes kind `spatial`.
+Older files still load: `spatial: true` becomes kind `spatial`; absent `is3D`
+is true and absent `left` / `top` are 0, which is what version 1 and 2 meant.
 
 ## Tests
 

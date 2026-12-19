@@ -1,9 +1,9 @@
 // RAF 3D Bridge: the After Effects side of the RAF 3D <-> After Effects link.
 //
 // An AEGP that serves the named pipe the RAF 3D application connects to
-// (docs/ipc-protocol.md). This first version carries the connection itself:
-// handshake, identity checks, heartbeats, test messages and one read-only
-// query (ae.getProjectInfo). It does not change the project.
+// (docs/ipc-protocol.md): handshake, identity checks, heartbeats, test
+// messages and read-only queries (ae.getProjectInfo, ae.readComp in
+// CompReader.cpp). It does not change the project.
 //
 // Threading (docs/ae-sdk.md):
 // - The pipe runs on its own I/O thread (raf3d::ipc::win::PipeServer). That
@@ -17,24 +17,21 @@
 // previous session's log is kept as ae-bridge.previous.log. A session that
 // ends without "bridge stopped" ended without the death hook (crash or kill).
 
-#include "AEConfig.h"
-#include "entry.h"
-
-#include "AE_GeneralPlug.h"
-#include "SPBasic.h"
+#include "BridgeCommon.h"
+#include "CompReader.h"
 
 #include "PipeServer.h"
 #include "raf3d/BuildInfo.h"
 
 #include <windows.h>
 
-#include <cstdarg>
-#include <cstdio>
 #include <memory>
-#include <mutex>
 #include <string>
+#include <vector>
 
 extern "C" DllExport AEGP_PluginInitFuncPrototype EntryPointFunc;
+
+using namespace raf3d::bridge;
 
 namespace {
 
@@ -44,20 +41,11 @@ namespace ipc = raf3d::ipc;
 namespace pipe = raf3d::ipc::win;
 
 // ---------------------------------------------------------------------------
-// State. Suites and SDK handles: main thread only.
+// State. Suites (g_suites) and SDK handles: main thread only.
 // ---------------------------------------------------------------------------
 
 SPBasicSuite *g_basic = nullptr;
-AEGP_PluginID g_id = 0;
 DWORD g_mainThread = 0;
-
-const AEGP_RegisterSuite5 *g_register = nullptr;
-const AEGP_UtilitySuite6 *g_util = nullptr;
-const AEGP_MemorySuite1 *g_memory = nullptr;
-const AEGP_ProjSuite6 *g_proj = nullptr;
-const AEGP_ItemSuite9 *g_items = nullptr;
-const AEGP_CompSuite12 *g_comps = nullptr;
-const AEGP_LayerSuite9 *g_layers = nullptr;
 
 // Fetched on the main thread; called from the I/O thread (documented as thread-safe).
 A_Err (*g_causeIdle)(void) = nullptr;
@@ -67,110 +55,71 @@ unsigned long long g_hostRequests = 0;
 unsigned long long g_hostErrors = 0;
 
 // ---------------------------------------------------------------------------
-// Logging (any thread)
+// Suites (main thread)
 // ---------------------------------------------------------------------------
 
-std::mutex g_logMutex;
-std::wstring g_logPath;
-
-void logLine(const std::string &line)
+struct SuiteEntry
 {
-    std::lock_guard lock(g_logMutex);
-    if (g_logPath.empty())
-        return;
-    FILE *file = nullptr;
-    if (_wfopen_s(&file, g_logPath.c_str(), L"a") != 0 || !file)
-        return;
-    SYSTEMTIME t;
-    GetLocalTime(&t);
-    std::fprintf(file, "%02u:%02u:%02u.%03u [%5lu] %s\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds,
-                 GetCurrentThreadId(), line.c_str());
-    std::fclose(file);
-}
-
-std::string format(const char *fmt, ...)
-{
-    char buffer[1024];
-    va_list args;
-    va_start(args, fmt);
-    std::vsnprintf(buffer, sizeof buffer, fmt, args);
-    va_end(args);
-    return buffer;
-}
-
-void openLog()
-{
-    wchar_t temp[MAX_PATH + 1] = {};
-    const DWORD n = GetTempPathW(MAX_PATH + 1, temp);
-    std::wstring dir = (n > 0 && n <= MAX_PATH) ? std::wstring(temp, n) : std::wstring(L".\\");
-    dir += L"RAF3D";
-    CreateDirectoryW(dir.c_str(), nullptr);
-    std::lock_guard lock(g_logMutex);
-    g_logPath = dir + L"\\ae-bridge.log";
-    MoveFileExW(g_logPath.c_str(), (dir + L"\\ae-bridge.previous.log").c_str(), MOVEFILE_REPLACE_EXISTING);
-}
-
-// ---------------------------------------------------------------------------
-// Helpers (main thread)
-// ---------------------------------------------------------------------------
+    const void **suite;
+    const char *name;
+    int version;
+    bool required; // the bridge cannot work without it
+};
 
 template <typename T>
-bool acquire(const char *name, int version, const T *&suite)
+const void **slot(const T *&suite)
 {
-    const void *p = nullptr;
-    const SPErr err = g_basic->AcquireSuite(name, version, &p);
-    suite = err == kSPNoError ? static_cast<const T *>(p) : nullptr;
-    if (!suite)
-        logLine(format("required suite %s version %d is missing (error %ld)", name, version, static_cast<long>(err)));
-    return suite != nullptr;
+    return reinterpret_cast<const void **>(&suite);
+}
+
+std::vector<SuiteEntry> suiteTable()
+{
+    Suites &s = g_suites;
+    return {
+        {slot(s.reg), kAEGPRegisterSuite, kAEGPRegisterSuiteVersion5, true},
+        {slot(s.util), kAEGPUtilitySuite, kAEGPUtilitySuiteVersion6, true},
+        {slot(s.memory), kAEGPMemorySuite, kAEGPMemorySuiteVersion1, true},
+        {slot(s.proj), kAEGPProjSuite, kAEGPProjSuiteVersion6, true},
+        {slot(s.items), kAEGPItemSuite, kAEGPItemSuiteVersion9, true},
+        {slot(s.comps), kAEGPCompSuite, kAEGPCompSuiteVersion12, true},
+        {slot(s.layers), kAEGPLayerSuite, kAEGPLayerSuiteVersion9, true},
+        // Needed by ae.readComp only; without them that request fails, the link still works.
+        {slot(s.streams), kAEGPStreamSuite, kAEGPStreamSuiteVersion6, false},
+        {slot(s.dynamic), kAEGPDynamicStreamSuite, kAEGPDynamicStreamSuiteVersion4, false},
+        {slot(s.keys), kAEGPKeyframeSuite, kAEGPKeyframeSuiteVersion5, false},
+        {slot(s.cameras), kAEGPCameraSuite, kAEGPCameraSuiteVersion2, false},
+        {slot(s.lights), kAEGPLightSuite, kAEGPLightSuiteVersion3, false},
+        {slot(s.footage), kAEGPFootageSuite, kAEGPFootageSuiteVersion5, false},
+        {slot(s.effects), kAEGPEffectSuite, kAEGPEffectSuiteVersion5, false},
+        {slot(s.masks), kAEGPMaskSuite, kAEGPMaskSuiteVersion6, false},
+    };
+}
+
+// False when a required suite is missing (each missing suite is logged).
+bool acquireSuites()
+{
+    bool ok = true;
+    for (const SuiteEntry &e : suiteTable()) {
+        const void *p = nullptr;
+        const SPErr err = g_basic->AcquireSuite(e.name, e.version, &p);
+        *e.suite = err == kSPNoError ? p : nullptr;
+        if (!*e.suite) {
+            logLine(format("%s suite %s version %d is missing (error %ld)", e.required ? "required" : "optional",
+                           e.name, e.version, static_cast<long>(err)));
+            ok = ok && !e.required;
+        }
+    }
+    return ok;
 }
 
 void releaseSuites()
 {
-    struct Entry
-    {
-        const void *&suite;
-        const char *name;
-        int version;
-    };
-    const Entry entries[] = {
-        {reinterpret_cast<const void *&>(g_register), kAEGPRegisterSuite, kAEGPRegisterSuiteVersion5},
-        {reinterpret_cast<const void *&>(g_util), kAEGPUtilitySuite, kAEGPUtilitySuiteVersion6},
-        {reinterpret_cast<const void *&>(g_memory), kAEGPMemorySuite, kAEGPMemorySuiteVersion1},
-        {reinterpret_cast<const void *&>(g_proj), kAEGPProjSuite, kAEGPProjSuiteVersion6},
-        {reinterpret_cast<const void *&>(g_items), kAEGPItemSuite, kAEGPItemSuiteVersion9},
-        {reinterpret_cast<const void *&>(g_comps), kAEGPCompSuite, kAEGPCompSuiteVersion12},
-        {reinterpret_cast<const void *&>(g_layers), kAEGPLayerSuite, kAEGPLayerSuiteVersion9},
-    };
-    for (const Entry &e : entries) {
-        if (e.suite) {
+    for (const SuiteEntry &e : suiteTable()) {
+        if (*e.suite) {
             g_basic->ReleaseSuite(e.name, e.version);
-            e.suite = nullptr;
+            *e.suite = nullptr;
         }
     }
-}
-
-std::string utf8(const A_UTF16Char *text)
-{
-    if (!text)
-        return {};
-    const auto *w = reinterpret_cast<const wchar_t *>(text);
-    return pipe::toUtf8(std::wstring(w));
-}
-
-// Reads and frees a UTF-16 memory handle.
-std::string takeString(AEGP_MemHandle handle)
-{
-    std::string out;
-    if (!handle)
-        return out;
-    void *ptr = nullptr;
-    if (g_memory->AEGP_LockMemHandle(handle, &ptr) == A_Err_NONE && ptr) {
-        out = utf8(static_cast<const A_UTF16Char *>(ptr));
-        g_memory->AEGP_UnlockMemHandle(handle);
-    }
-    g_memory->AEGP_FreeMemHandle(handle);
-    return out;
 }
 
 // File version of the host executable, e.g. "26.3.0.25".
@@ -192,24 +141,6 @@ std::string hostVersion()
                   HIWORD(info->dwProductVersionLS), LOWORD(info->dwProductVersionLS));
 }
 
-// An SDK call failed: the message for a host_error response.
-struct HostFailure
-{
-    std::string message;
-};
-
-void check(const char *call, A_Err err)
-{
-    if (err != A_Err_NONE)
-        throw HostFailure{format("%s failed (A_Err %ld)", call, static_cast<long>(err))};
-}
-#define AE_CHECK(call) check(#call, (call))
-
-double seconds(const A_Time &t)
-{
-    return t.scale ? static_cast<double>(t.value) / static_cast<double>(t.scale) : 0.0;
-}
-
 const char *itemTypeName(AEGP_ItemType type)
 {
     switch (type) {
@@ -228,19 +159,19 @@ Json projectInfo()
 {
     Json result(Json::Object{});
     A_long projects = 0;
-    AE_CHECK(g_proj->AEGP_GetNumProjects(&projects));
+    AE_CHECK(g_suites.proj->AEGP_GetNumProjects(&projects));
     result.set("open", projects > 0);
     if (projects <= 0)
         return result;
 
     AEGP_ProjectH project = nullptr;
-    AE_CHECK(g_proj->AEGP_GetProjectByIndex(0, &project));
+    AE_CHECK(g_suites.proj->AEGP_GetProjectByIndex(0, &project));
     A_char name[AEGP_MAX_PROJ_NAME_SIZE] = {};
-    AE_CHECK(g_proj->AEGP_GetProjectName(project, name));
+    AE_CHECK(g_suites.proj->AEGP_GetProjectName(project, name));
     AEGP_MemHandle pathHandle = nullptr;
-    AE_CHECK(g_proj->AEGP_GetProjectPath(project, &pathHandle));
+    AE_CHECK(g_suites.proj->AEGP_GetProjectPath(project, &pathHandle));
     A_Boolean dirty = 0;
-    AE_CHECK(g_proj->AEGP_ProjectIsDirty(project, &dirty));
+    AE_CHECK(g_suites.proj->AEGP_ProjectIsDirty(project, &dirty));
     result.set("name", std::string(name)); // AEGP_GetProjectName returns the system code page; ASCII in practice
     result.set("path", takeString(pathHandle));
     result.set("dirty", dirty != 0);
@@ -248,47 +179,47 @@ Json projectInfo()
     std::int64_t items = 0;
     std::int64_t comps = 0;
     AEGP_ItemH item = nullptr;
-    AE_CHECK(g_items->AEGP_GetFirstProjItem(project, &item));
+    AE_CHECK(g_suites.items->AEGP_GetFirstProjItem(project, &item));
     while (item) {
         ++items;
         AEGP_ItemType type = AEGP_ItemType_NONE;
-        AE_CHECK(g_items->AEGP_GetItemType(item, &type));
+        AE_CHECK(g_suites.items->AEGP_GetItemType(item, &type));
         if (type == AEGP_ItemType_COMP)
             ++comps;
         AEGP_ItemH next = nullptr;
-        AE_CHECK(g_items->AEGP_GetNextProjItem(project, item, &next));
+        AE_CHECK(g_suites.items->AEGP_GetNextProjItem(project, item, &next));
         item = next;
     }
     result.set("itemCount", items);
     result.set("compCount", comps);
 
     AEGP_ItemH active = nullptr;
-    AE_CHECK(g_items->AEGP_GetActiveItem(&active));
+    AE_CHECK(g_suites.items->AEGP_GetActiveItem(&active));
     if (!active) {
         result.set("activeItem", Json());
         return result;
     }
     Json a(Json::Object{});
     AEGP_ItemType type = AEGP_ItemType_NONE;
-    AE_CHECK(g_items->AEGP_GetItemType(active, &type));
+    AE_CHECK(g_suites.items->AEGP_GetItemType(active, &type));
     AEGP_MemHandle itemName = nullptr;
-    AE_CHECK(g_items->AEGP_GetItemName(g_id, active, &itemName));
+    AE_CHECK(g_suites.items->AEGP_GetItemName(g_suites.id, active, &itemName));
     a.set("name", takeString(itemName));
     a.set("type", itemTypeName(type));
     A_long id = 0;
-    AE_CHECK(g_items->AEGP_GetItemID(active, &id));
+    AE_CHECK(g_suites.items->AEGP_GetItemID(active, &id));
     a.set("id", static_cast<std::int64_t>(id));
     if (type == AEGP_ItemType_COMP) {
         AEGP_CompH comp = nullptr;
-        AE_CHECK(g_comps->AEGP_GetCompFromItem(active, &comp));
+        AE_CHECK(g_suites.comps->AEGP_GetCompFromItem(active, &comp));
         A_long w = 0, h = 0;
-        AE_CHECK(g_items->AEGP_GetItemDimensions(active, &w, &h));
+        AE_CHECK(g_suites.items->AEGP_GetItemDimensions(active, &w, &h));
         A_FpLong fps = 0;
-        AE_CHECK(g_comps->AEGP_GetCompFramerate(comp, &fps));
+        AE_CHECK(g_suites.comps->AEGP_GetCompFramerate(comp, &fps));
         A_Time duration{};
-        AE_CHECK(g_items->AEGP_GetItemDuration(active, &duration));
+        AE_CHECK(g_suites.items->AEGP_GetItemDuration(active, &duration));
         A_long layers = 0;
-        AE_CHECK(g_layers->AEGP_GetCompNumLayers(comp, &layers));
+        AE_CHECK(g_suites.layers->AEGP_GetCompNumLayers(comp, &layers));
         a.set("width", static_cast<std::int64_t>(w));
         a.set("height", static_cast<std::int64_t>(h));
         a.set("frameRate", fps);
@@ -310,9 +241,17 @@ void handle(const pipe::HostRequest &request)
             g_server->respond(request, std::move(result));
         } else if (request.method == ipc::method::kProjectInfo) {
             g_server->respond(request, projectInfo());
+        } else if (request.method == ipc::method::kReadComp) {
+            if (!g_suites.streams || !g_suites.dynamic || !g_suites.keys)
+                throw HostFailure{"this After Effects does not provide the stream suites ae.readComp needs"};
+            g_server->respond(request, readComp(request.params));
         } else {
             g_server->respondError(request, ErrorCode::UnknownMethod, "no handler for " + request.method);
         }
+    } catch (const ParamsError &e) {
+        g_server->respondError(request, ErrorCode::InvalidParams, request.method + ": " + e.message);
+    } catch (const NotFound &e) {
+        g_server->respondError(request, ErrorCode::NotFound, e.message);
     } catch (const HostFailure &f) {
         ++g_hostErrors;
         logLine(request.method + ": " + f.message);
@@ -360,26 +299,18 @@ A_Err EntryPointFunc(struct SPBasicSuite *pica_basicP, A_long major_versionL, A_
     // stays inactive.
     try {
         g_basic = pica_basicP;
-        g_id = aegp_plugin_id;
+        g_suites.id = aegp_plugin_id;
         g_mainThread = GetCurrentThreadId();
         openLog();
         logLine(format("RAF 3D Bridge %s loaded: AEGP API %ld.%ld, protocol %d", raf3d::build::kVersion,
                        static_cast<long>(major_versionL), static_cast<long>(minor_versionL), ipc::kProtocolVersion));
 
-        bool suites = g_basic != nullptr;
-        suites = suites && acquire(kAEGPRegisterSuite, kAEGPRegisterSuiteVersion5, g_register);
-        suites = suites && acquire(kAEGPUtilitySuite, kAEGPUtilitySuiteVersion6, g_util);
-        suites = suites && acquire(kAEGPMemorySuite, kAEGPMemorySuiteVersion1, g_memory);
-        suites = suites && acquire(kAEGPProjSuite, kAEGPProjSuiteVersion6, g_proj);
-        suites = suites && acquire(kAEGPItemSuite, kAEGPItemSuiteVersion9, g_items);
-        suites = suites && acquire(kAEGPCompSuite, kAEGPCompSuiteVersion12, g_comps);
-        suites = suites && acquire(kAEGPLayerSuite, kAEGPLayerSuiteVersion9, g_layers);
-        if (!suites) {
+        if (!g_basic || !acquireSuites()) {
             logLine("bridge inactive: required suites are missing");
             releaseSuites();
             return A_Err_NONE;
         }
-        g_causeIdle = g_util->AEGP_CauseIdleRoutinesToBeCalled;
+        g_causeIdle = g_suites.util->AEGP_CauseIdleRoutinesToBeCalled;
 
         pipe::PipeServerConfig config;
         config.allowedClientImages = {pipe::kClientImage};
@@ -393,7 +324,8 @@ A_Err EntryPointFunc(struct SPBasicSuite *pica_basicP, A_long major_versionL, A_
         host.set("version", hostVersion());
         host.set("aegpApiVersion", format("%ld.%ld", static_cast<long>(major_versionL), static_cast<long>(minor_versionL)));
         config.session.hostInfo = host;
-        config.session.applicationMethods = {std::string(ipc::method::kHostEcho), std::string(ipc::method::kProjectInfo)};
+        config.session.applicationMethods = {std::string(ipc::method::kHostEcho), std::string(ipc::method::kProjectInfo),
+                                             std::string(ipc::method::kReadComp)};
         config.session.validateClient = [](const Json &hello) -> std::string {
             if (hello["client"]["name"].asString() != ipc::kClientName)
                 return "unexpected client name \"" + hello["client"]["name"].asString() + "\"";
@@ -414,9 +346,9 @@ A_Err EntryPointFunc(struct SPBasicSuite *pica_basicP, A_long major_versionL, A_
         }
         g_server = std::move(server_);
 
-        A_Err err = g_register->AEGP_RegisterIdleHook(g_id, &idleHook, nullptr);
+        A_Err err = g_suites.reg->AEGP_RegisterIdleHook(g_suites.id, &idleHook, nullptr);
         if (err == A_Err_NONE)
-            err = g_register->AEGP_RegisterDeathHook(g_id, &deathHook, nullptr);
+            err = g_suites.reg->AEGP_RegisterDeathHook(g_suites.id, &deathHook, nullptr);
         if (err != A_Err_NONE) {
             logLine(format("hook registration failed (A_Err %ld); bridge inactive", static_cast<long>(err)));
             g_server->stop("hook registration failed", 2000);

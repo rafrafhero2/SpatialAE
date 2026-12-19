@@ -25,10 +25,18 @@ target_compile_definitions(tst_aecoordinates PRIVATE
 raf3d_add_unit_test(tst_cameramath unit/tst_cameramath.cpp)
 raf3d_add_unit_test(tst_animtime unit/tst_animtime.cpp)
 raf3d_add_unit_test(tst_animsampling unit/tst_animsampling.cpp)
-foreach(test IN ITEMS tst_animtime tst_animsampling)
+raf3d_add_unit_test(tst_aesceneimport unit/tst_aesceneimport.cpp)
+foreach(test IN ITEMS tst_animtime tst_animsampling tst_aesceneimport)
     target_compile_definitions(${test} PRIVATE
         RAF3D_AE_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-measurements")
 endforeach()
+# Compositions read from After Effects through the Bridge (--save-ae-comp).
+target_compile_definitions(tst_aesceneimport PRIVATE
+    RAF3D_AE_COMPS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-comps")
+
+# Viewport logic (drawing data, picking, navigation camera) without a GPU.
+raf3d_add_unit_test(tst_viewport unit/tst_viewport.cpp)
+target_link_libraries(tst_viewport PRIVATE raf3d::viewport)
 
 # RAF 3D <-> After Effects protocol (no pipes) and the named-pipe transport
 # end to end inside one process (no After Effects needed).
@@ -44,6 +52,17 @@ add_test(NAME app_smoke_test
     COMMAND raf3d --smoke-test --log-stderr
             --log-dir "${CMAKE_CURRENT_BINARY_DIR}/smoke-logs")
 set_tests_properties(app_smoke_test PROPERTIES
+    TIMEOUT 60
+    LABELS "smoke")
+
+# The same with a composition read from After Effects loaded: hierarchy,
+# inspector and viewport populated; every object selected, picked, framed
+# and looked through.
+add_test(NAME app_smoke_test_ae_comp
+    COMMAND raf3d --smoke-test --log-stderr
+            --log-dir "${CMAKE_CURRENT_BINARY_DIR}/smoke-logs"
+            --ae-comp "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-comps/live-ae26.3-camera-null.json")
+set_tests_properties(app_smoke_test_ae_comp PROPERTIES
     TIMEOUT 60
     LABELS "smoke")
 

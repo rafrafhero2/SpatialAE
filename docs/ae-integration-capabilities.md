@@ -101,6 +101,9 @@ Notes on each row:
 | Threading and callback restrictions | **Verified** (documented rules followed; no violations attempted) | See below. |
 | Connection to RAF 3D (named pipe) | **Verified** | `RAF3D_Bridge.aex`; see [ipc-protocol.md](ipc-protocol.md). |
 | Main-thread requests from RAF 3D | **Verified** (read-only) | Idle-hook dispatch; see below. |
+| Read the active comp into RAF 3D (`ae.readComp`) | **Partially supported** | Verified live on two comps (20 layers): cameras, lights, parent chains, shear, text, shape, 2D layers. Not reproduced: auto-orient along path, orient towards camera. The 0.9091 pixel aspect comp is not yet read live. See below. |
+| Active camera | **Partially supported** | No AEGP API outside rendering; RAF 3D applies AE's rule (topmost camera that is on at the current time) and labels it "derived". Matched on the live comp. |
+| Keyframes into RAF 3D animation | **Not yet tested** | Read as counts and expression state only; not imported as animation. |
 | Reconnect across AE quit and restart | **Verified** | See below. |
 | `host_busy` when AE's main thread is busy | **Not yet tested** live | Tested in-process only. |
 
@@ -161,6 +164,41 @@ Details:
     about 1 s after the Bridge loaded.
   - A killed RAF 3D was noticed within 31 ms, and the next client was
     served.
+- **Reading a comp into RAF 3D** (`ae.readComp`, Bridge 0.1.0, AE 26.3.0.87,
+  2026-12-19; capture in
+  [live-ae26.3-camera-null.json](../tests/fixtures/ae-comps/live-ae26.3-camera-null.json)).
+  - Comp "Comp 1" (1920×1080, 59.94 fps): a two-node camera, a 3D null
+    **parented to the camera**, a 2D solid. One page; AE spent 0.35 ms reading
+    it and the whole request took about 1 ms.
+  - All 3 layers: RAF 3D's world matrix, built from the transform values,
+    equals `AEGP_GetLayerToWorldXform` (within 0.01 px). The null's name came
+    back empty and its source name ("Null 1") was used.
+  - The camera's zoom (1866.67 px) shows as a 54.43° angle of view, AE's value
+    for that zoom.
+  - With no comp active, the read fails with `not_found` and RAF 3D says so.
+  - `AEGP_GetLayerSamplingQuality` returns **A_Err 1 for a camera** (no
+    pixels). That Bridge build reported it as a read note; the Bridge no longer
+    asks cameras and lights (not yet installed and run live).
+  - "Read Test HD" from
+    [build-read-test.jsx](../tests/fixtures/ae-comps/build-read-test.jsx)
+    (capture
+    [live-ae26.3-read-test-hd.json](../tests/fixtures/ae-comps/live-ae26.3-read-test-hd.json)),
+    17 layers in one page: two-node and one-node cameras, a spot and a point
+    light, a null → card → child chain, a sheared child of a non-uniformly
+    scaled null, separated dimensions with keys, an expression, a text layer, a
+    shape layer parented to a 2D null, a hidden and a locked layer.
+    16 matrices match AE. **Flyer** (auto-orient along path) is off by
+    71.3 px, as expected: RAF 3D does not reproduce auto-orient yet and says
+    so.
+  - **Point lights:** AE 26.3 sets "look at point of interest" on a new point
+    light, but its matrix has **no rotation** (measured). RAF 3D first aimed
+    it at the POI and reported a mismatch; it now aims only cameras and spot
+    (and, unmeasured, parallel) lights.
+  - **Text layers** report their content bounds, which start left of and
+    above the layer origin (here −645, −247 to 650, 33 px); RAF 3D keeps the
+    offset (`LayerData` left/top).
+  - **Not yet read live:** "Read Test D1" (0.9091 pixel aspect, 29.97 fps).
+    Non-square pixels are covered by unit tests on AE-measured matrices.
 - **Idle hooks run during modal dialogs.** While AE showed its modal
   "Crash in progress" error dialog, the idle hook kept running and answered
   548 of 548 main-thread requests. The SDK does not document this. Other

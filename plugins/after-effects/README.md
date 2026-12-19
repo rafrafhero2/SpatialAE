@@ -20,6 +20,11 @@ part of this repository. Output goes to `build/windows-msvc/bin/<Config>/ae-plug
 
 To check the link from a terminal: `RAF3D.exe --ae-link-test --log-stderr`.
 
+Requests it answers: `ae.getProjectInfo` and `ae.readComp` (the active
+composition and its layers, read-only). To test reading, run
+[tests/fixtures/ae-comps/build-read-test.jsx](../../tests/fixtures/ae-comps/build-read-test.jsx)
+in AE (File > Scripts > Run Script File) and click Read Comp in RAF 3D.
+
 The Bridge logs to `%TEMP%\RAF3D\ae-bridge.log`, keeping the previous AE
 session as `ae-bridge.previous.log`. It never stops AE from starting: if it
 cannot start (for example, another AE already owns the pipe), it writes why
