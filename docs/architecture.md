@@ -9,6 +9,7 @@ This document describes what exists today. Planned subsystems are listed in
 ┌─────────────────────────────────────────────┐
 │ app/   RAF3D.exe                            │  process lifetime, wiring
 │   Application ── owns ──► ErrorReporter     │
+│               ── owns ──► ae::AeLink        │
 │               ── owns ──► AppViewModel      │
 │               ── owns ──► QQmlApplicationEngine
 └──────────────┬──────────────────────────────┘
@@ -56,8 +57,27 @@ Dependency rules:
 
 `AppViewModel` currently exposes: application name, version, build
 configuration, Qt version, log file path, status message, error count, and
-`hostConnected` (always `false` — no After Effects integration exists). It
-offers `reportUiError()`, `openLogFolder()` and `raiseTestError()`.
+the After Effects link state (`hostConnected`, `hostState`, `hostStatusText`,
+`hostDetail`, `hostTestRunning`), taken from `AeLink`. It offers
+`reportUiError()`, `openLogFolder()`, `raiseTestError()` and
+`testHostConnection()`.
+
+## After Effects link (`integration/`)
+
+RAF3D.exe talks to the `RAF3D_Bridge.aex` AEGP inside After Effects over a
+Windows named pipe. Three libraries, each depending only on the one before:
+
+- `raf3d_protocol`: JSON, messages, framing and the session state machines.
+  Standard C++ only, unit-tested with simulated time.
+- `raf3d_pipe`: the named-pipe client and server (Win32). The Bridge uses the
+  server; the client runs on its own I/O thread.
+- `raf3d_ae_link`: `ae::AeLink`, a `QObject` that delivers responses and state
+  changes on the thread that owns it. `Application` owns it and gives it to
+  `AppViewModel`.
+
+`core/` does not depend on any of them. Nothing in the scene is synchronized
+yet; version 1 of the protocol only connects, tests the link and reads
+project information. Details: [ipc-protocol.md](ipc-protocol.md).
 
 ## Scene model (`core/Scene`)
 

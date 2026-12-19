@@ -6,8 +6,27 @@ part of this repository. Output goes to `build/windows-msvc/bin/<Config>/ae-plug
 
 | Plug-in | Purpose |
 | --- | --- |
+| `RAF3D_Bridge.aex` | **The integration.** Serves the named pipe RAF 3D connects to and answers its requests on AE's main thread ([docs/ipc-protocol.md](../../docs/ipc-protocol.md)). |
 | `RAF3D_SuiteProbe.aex` | Logs which SDK suite versions the running AE provides ([docs/ae-sdk.md](../../docs/ae-sdk.md)). |
 | `RAF3D_IntegrationPoc.aex` | Proof of concept: menu item, hooks, read/write/undo checks ([docs/ae-integration-capabilities.md](../../docs/ae-integration-capabilities.md)). Not the integration. |
+
+## Installing the Bridge
+
+1. Close After Effects.
+2. Copy `RAF3D_Bridge.aex` into
+   `C:\Program Files\Adobe\Adobe After Effects 2026\Support Files\Plug-ins\RAF3D\`.
+   This needs administrator rights.
+3. Start AE, then RAF 3D. The status bar turns green.
+
+To check the link from a terminal: `RAF3D.exe --ae-link-test --log-stderr`.
+
+The Bridge logs to `%TEMP%\RAF3D\ae-bridge.log`, keeping the previous AE
+session as `ae-bridge.previous.log`. It never stops AE from starting: if it
+cannot start (for example, another AE already owns the pipe), it writes why
+and stays idle.
+
+To remove it, quit AE and delete the `RAF3D` folder. AE keeps the file locked
+while it runs. Do not install the PoC next to the Bridge.
 
 ## Running the PoC
 

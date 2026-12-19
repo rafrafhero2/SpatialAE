@@ -1,5 +1,7 @@
 #include "Application/Application.h"
 
+#include "AeLink.h"
+#include "Application/AeLinkSelfTest.h"
 #include "Application/CrashHandler.h"
 #include "Application/FatalError.h"
 #include "Diagnostics/ErrorReporter.h"
@@ -113,6 +115,8 @@ Application::~Application()
     // Explicit teardown order (see header).
     m_engine.reset();
     m_appViewModel.reset();
+    // Says goodbye to After Effects and joins the link's I/O thread.
+    m_aeLink.reset();
     m_errorReporter.reset();
     m_qtApp.reset();
     qCInfo(lcApp) << "Shut down cleanly.";
@@ -174,9 +178,25 @@ int Application::exec(int &argc, char **argv)
 
     m_errorReporter = std::make_unique<ErrorReporter>();
 
+    ae::AeLink::Options linkOptions;
+    linkOptions.clientVersion = build::kVersion;
+    m_aeLink = std::make_unique<ae::AeLink>(linkOptions);
+
+    if (m_commandLine.options.aeLinkTest) {
+        m_aeLink->start();
+        AeLinkSelfTestOptions test;
+        test.soakSeconds = m_commandLine.options.aeLinkSoakSeconds;
+        const int result = runAeLinkSelfTest(*m_aeLink, test);
+        m_aeLink->stop(QStringLiteral("self-test finished"));
+        return result;
+    }
+    // The smoke test stays independent of a running After Effects.
+    if (!m_commandLine.options.noAeLink && !m_commandLine.options.smokeTest)
+        m_aeLink->start();
+
     const bool isReleaseBuild = qstrcmp(build::kConfiguration, "Release") == 0;
     m_appViewModel = std::make_unique<ui::AppViewModel>(
-        *m_errorReporter, Logging::currentLogFilePath(),
+        *m_errorReporter, m_aeLink.get(), Logging::currentLogFilePath(),
         /*diagnosticsEnabled=*/!isReleaseBuild || m_commandLine.options.verbose);
 
     if (!loadUserInterface())

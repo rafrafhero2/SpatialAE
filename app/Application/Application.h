@@ -13,6 +13,9 @@ class ErrorReporter;
 namespace raf3d::ui {
 class AppViewModel;
 }
+namespace raf3d::ae {
+class AeLink;
+}
 
 namespace raf3d::app {
 
@@ -43,6 +46,7 @@ private:
     CommandLineResult m_commandLine;
     std::unique_ptr<QGuiApplication> m_qtApp;
     std::unique_ptr<diagnostics::ErrorReporter> m_errorReporter;
+    std::unique_ptr<ae::AeLink> m_aeLink;
     std::unique_ptr<ui::AppViewModel> m_appViewModel;
     std::unique_ptr<QQmlApplicationEngine> m_engine;
     int m_qmlWarningCount = 0;

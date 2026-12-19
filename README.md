@@ -64,6 +64,7 @@ cmake --install build/windows-msvc --config Release --prefix dist/RAF3D
 
 ```text
 RAF3D.exe [--verbose] [--log-stderr] [--log-dir <dir>] [--smoke-test]
+          [--no-ae-link] [--ae-link-test [--ae-link-soak <seconds>]]
 ```
 
 | Option | Effect |
@@ -72,8 +73,16 @@ RAF3D.exe [--verbose] [--log-stderr] [--log-dir <dir>] [--smoke-test]
 | `--log-stderr` | Mirror the log to the console |
 | `--log-dir <dir>` | Write logs somewhere other than the default |
 | `--smoke-test` | Load the UI, wait for a rendered frame, exit 0 on success (used by CTest) |
+| `--no-ae-link` | Do not look for After Effects |
+| `--ae-link-test` | No UI: connect to a running After Effects, exchange test messages, log PASS/FAIL, exit 0 if all passed |
+| `--ae-link-soak <seconds>` | With `--ae-link-test`: keep sending requests for that long, counting disconnects and reconnects |
 
 Logs: `%LOCALAPPDATA%\RAF3D\logs` (the 10 most recent runs are kept).
+
+The app connects to After Effects when AE is running with `RAF3D_Bridge.aex`
+installed ([plugins/after-effects/README.md](plugins/after-effects/README.md)).
+The status bar shows the connection; hover it for details, click it to run a
+quick test. Protocol: [docs/ipc-protocol.md](docs/ipc-protocol.md).
 Crash dumps: `%LOCALAPPDATA%\RAF3D\crashes`.
 *Help → Open Log Folder* opens the log folder from inside the app.
 
@@ -109,6 +118,7 @@ every license text present).
 app/        Executable: startup, command line, crash handling, fatal errors
 core/       UI-independent C++ logic (Qt Core only): SceneData, math, animation, serialization
 ui/         QML module RAF3D.UI: view models (C++) and the QML shell
+integration/ After Effects link: protocol (std C++), named-pipe transport, Qt-side AeLink
 tests/      Qt Test unit tests and the application smoke test
 plugins/    After Effects AEGP plug-ins (built when RAF3D_AE_SDK_DIR is set)
 prototypes/ Technical prototypes (viewport feasibility; built when RAF3D_BUILD_PROTOTYPES=ON)
@@ -122,5 +132,6 @@ See [docs/architecture.md](docs/architecture.md),
 [docs/coordinate-systems.md](docs/coordinate-systems.md),
 [docs/animation.md](docs/animation.md),
 [docs/ae-sdk.md](docs/ae-sdk.md),
-[docs/ae-integration-capabilities.md](docs/ae-integration-capabilities.md) and
+[docs/ae-integration-capabilities.md](docs/ae-integration-capabilities.md),
+[docs/ipc-protocol.md](docs/ipc-protocol.md) and
 [docs/code-style.md](docs/code-style.md).

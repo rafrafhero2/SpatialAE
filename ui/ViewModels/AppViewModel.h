@@ -7,6 +7,10 @@
 #include <QtCore/QString>
 #include <QtQml/qqmlregistration.h>
 
+namespace raf3d::ae {
+class AeLink;
+}
+
 namespace raf3d::ui {
 
 // Application-level view model: the single entry point the editor shell uses
@@ -28,10 +32,17 @@ class AppViewModel final : public QObject
     Q_PROPERTY(bool diagnosticsEnabled READ diagnosticsEnabled CONSTANT)
     Q_PROPERTY(QString statusMessage READ statusMessage NOTIFY statusMessageChanged)
     Q_PROPERTY(bool hostConnected READ hostConnected NOTIFY hostConnectedChanged)
+    // "off", "searching", "connecting" or "connected".
+    Q_PROPERTY(QString hostState READ hostState NOTIFY hostConnectedChanged)
+    Q_PROPERTY(QString hostStatusText READ hostStatusText NOTIFY hostConnectedChanged)
+    // Longer explanation for a tooltip: why it is not connected, or the round trip.
+    Q_PROPERTY(QString hostDetail READ hostDetail NOTIFY hostDetailChanged)
+    Q_PROPERTY(bool hostTestRunning READ hostTestRunning NOTIFY hostTestRunningChanged)
     Q_PROPERTY(int errorCount READ errorCount NOTIFY errorCountChanged)
 
 public:
-    explicit AppViewModel(diagnostics::ErrorReporter &errorReporter, QString logFilePath,
+    // `aeLink` may be null (no After Effects connection in this process).
+    explicit AppViewModel(diagnostics::ErrorReporter &errorReporter, ae::AeLink *aeLink, QString logFilePath,
                           bool diagnosticsEnabled, QObject *parent = nullptr);
 
     [[nodiscard]] QString applicationName() const;
@@ -41,8 +52,11 @@ public:
     [[nodiscard]] QString logFilePath() const { return m_logFilePath; }
     [[nodiscard]] bool diagnosticsEnabled() const { return m_diagnosticsEnabled; }
     [[nodiscard]] QString statusMessage() const { return m_statusMessage; }
-    // No After Effects integration exists yet; always false for now.
-    [[nodiscard]] bool hostConnected() const { return false; }
+    [[nodiscard]] bool hostConnected() const;
+    [[nodiscard]] QString hostState() const;
+    [[nodiscard]] QString hostStatusText() const;
+    [[nodiscard]] QString hostDetail() const;
+    [[nodiscard]] bool hostTestRunning() const { return m_hostTestRunning; }
     [[nodiscard]] int errorCount() const { return m_errorCount; }
 
     void setStatusMessage(const QString &message);
@@ -56,10 +70,15 @@ public:
     // Text of THIRD_PARTY_NOTICES.txt next to the executable (generated at
     // deployment from Qt's SBOM), or an explanation when it is missing.
     Q_INVOKABLE QString thirdPartyNotices() const;
+    // Exchanges a few test messages with After Effects and reports the result
+    // in the status bar.
+    Q_INVOKABLE void testHostConnection();
 
 signals:
     void statusMessageChanged();
     void hostConnectedChanged();
+    void hostDetailChanged();
+    void hostTestRunningChanged();
     void errorCountChanged();
     // Emitted for Warning and worse, for transient presentation (toasts).
     void errorRaised(int severity, const QString &source, const QString &message);
@@ -68,6 +87,8 @@ private:
     void onReported(const diagnostics::ErrorReport &report);
 
     QPointer<diagnostics::ErrorReporter> m_errorReporter;
+    QPointer<ae::AeLink> m_aeLink;
+    bool m_hostTestRunning = false;
     QString m_logFilePath;
     QString m_statusMessage;
     int m_errorCount = 0;

@@ -30,6 +30,14 @@ foreach(test IN ITEMS tst_animtime tst_animsampling)
         RAF3D_AE_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-measurements")
 endforeach()
 
+# RAF 3D <-> After Effects protocol (no pipes) and the named-pipe transport
+# end to end inside one process (no After Effects needed).
+raf3d_add_unit_test(tst_ipcprotocol unit/tst_ipcprotocol.cpp)
+target_link_libraries(tst_ipcprotocol PRIVATE raf3d::protocol)
+raf3d_add_unit_test(tst_ipcpipe unit/tst_ipcpipe.cpp)
+target_link_libraries(tst_ipcpipe PRIVATE raf3d::pipe raf3d::ae_link)
+set_tests_properties(tst_ipcpipe PROPERTIES TIMEOUT 120)
+
 # Launches the real application, loads the QML shell, waits for a rendered
 # frame and fails on any QML warning or reported problem.
 add_test(NAME app_smoke_test

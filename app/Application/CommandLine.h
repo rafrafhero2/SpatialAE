@@ -15,6 +15,13 @@ struct CommandLineOptions
     bool smokeTest = false;
     // Override the log directory. Empty means the default location.
     QString logDirectory;
+    // Do not connect to After Effects.
+    bool noAeLink = false;
+    // Connect to a running After Effects, exchange test messages, report and
+    // exit (0 = all checks passed). No user interface.
+    bool aeLinkTest = false;
+    // With aeLinkTest: keep sending for this many seconds afterwards.
+    int aeLinkSoakSeconds = 0;
 };
 
 struct CommandLineResult

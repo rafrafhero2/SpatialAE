@@ -10,6 +10,8 @@ configure_file(
 
 qt_add_executable(raf3d WIN32
     main.cpp
+    Application/AeLinkSelfTest.cpp
+    Application/AeLinkSelfTest.h
     Application/Application.cpp
     Application/Application.h
     Application/CommandLine.cpp
@@ -32,6 +34,7 @@ target_link_libraries(raf3d
     PRIVATE
         raf3d::compile_options
         raf3d::core
+        raf3d::ae_link
         raf3d_ui
         raf3d_uiplugin
         Qt6::Gui

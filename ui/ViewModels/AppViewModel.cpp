@@ -1,5 +1,6 @@
 #include "ViewModels/AppViewModel.h"
 
+#include "AeLink.h"
 #include "Diagnostics/Logging.h"
 #include "raf3d/BuildInfo.h"
 
@@ -11,16 +12,20 @@
 #include <QtCore/QtVersion>
 #include <QtGui/QDesktopServices>
 
+#include <algorithm>
+#include <memory>
+
 namespace raf3d::ui {
 
 using diagnostics::ErrorReport;
 using diagnostics::ErrorReporter;
 using diagnostics::Severity;
 
-AppViewModel::AppViewModel(ErrorReporter &errorReporter, QString logFilePath,
+AppViewModel::AppViewModel(ErrorReporter &errorReporter, ae::AeLink *aeLink, QString logFilePath,
                            bool diagnosticsEnabled, QObject *parent)
     : QObject(parent)
     , m_errorReporter(&errorReporter)
+    , m_aeLink(aeLink)
     , m_logFilePath(std::move(logFilePath))
     , m_statusMessage(tr("Ready"))
     , m_diagnosticsEnabled(diagnosticsEnabled)
@@ -31,6 +36,139 @@ AppViewModel::AppViewModel(ErrorReporter &errorReporter, QString logFilePath,
     // QML engine live on the GUI thread.
     connect(&errorReporter, &ErrorReporter::reported, this, &AppViewModel::onReported,
             Qt::QueuedConnection);
+
+    if (aeLink) {
+        connect(aeLink, &ae::AeLink::stateChanged, this, [this] {
+            emit hostConnectedChanged();
+            emit hostDetailChanged();
+        });
+        connect(aeLink, &ae::AeLink::roundTripChanged, this, &AppViewModel::hostDetailChanged);
+    }
+}
+
+bool AppViewModel::hostConnected() const
+{
+    return m_aeLink && m_aeLink->state() == ae::AeLink::State::Connected;
+}
+
+QString AppViewModel::hostState() const
+{
+    if (!m_aeLink)
+        return QStringLiteral("off");
+    switch (m_aeLink->state()) {
+    case ae::AeLink::State::Stopped: return QStringLiteral("off");
+    case ae::AeLink::State::Searching: return QStringLiteral("searching");
+    case ae::AeLink::State::Handshaking: return QStringLiteral("connecting");
+    case ae::AeLink::State::Connected: return QStringLiteral("connected");
+    }
+    return QStringLiteral("off");
+}
+
+QString AppViewModel::hostStatusText() const
+{
+    const QString state = hostState();
+    if (state == QLatin1String("connected"))
+        return tr("%1: connected").arg(m_aeLink->hostDisplayName());
+    if (state == QLatin1String("connecting"))
+        return tr("After Effects: connecting");
+    if (state == QLatin1String("searching"))
+        return tr("After Effects: not connected");
+    return tr("After Effects: off");
+}
+
+QString AppViewModel::hostDetail() const
+{
+    if (!m_aeLink)
+        return tr("The After Effects connection is turned off.");
+    if (m_aeLink->state() == ae::AeLink::State::Connected) {
+        const qint64 rtt = m_aeLink->roundTripMs();
+        return (rtt >= 0 ? tr("Heartbeat round trip: %1 ms.").arg(rtt) : tr("Connected."))
+               + QLatin1Char(' ') + tr("Click to send test messages.");
+    }
+    return m_aeLink->detail().isEmpty() ? tr("Looking for After Effects.") : m_aeLink->detail();
+}
+
+void AppViewModel::testHostConnection()
+{
+    if (!m_aeLink || m_hostTestRunning)
+        return;
+    if (!hostConnected()) {
+        setStatusMessage(tr("Not connected to After Effects: %1").arg(hostDetail()));
+        return;
+    }
+    m_hostTestRunning = true;
+    emit hostTestRunningChanged();
+    setStatusMessage(tr("Testing the After Effects connection..."));
+
+    // 20 transport echoes, 20 echoes answered on After Effects' main thread,
+    // then the project summary.
+    struct Run
+    {
+        int pending = 0;
+        int ok = 0;
+        int failed = 0;
+        qint64 slowest = 0;
+        QString firstError;
+        QString project;
+    };
+    auto run = std::make_shared<Run>();
+    const auto finishOne = [this, run] {
+        if (--run->pending > 0)
+            return;
+        m_hostTestRunning = false;
+        emit hostTestRunningChanged();
+        if (run->failed == 0) {
+            setStatusMessage(tr("After Effects connection OK: %1 messages, slowest %2 ms. %3")
+                                 .arg(run->ok)
+                                 .arg(run->slowest)
+                                 .arg(run->project));
+        } else {
+            setStatusMessage(tr("After Effects connection test: %1 of %2 messages failed (%3)")
+                                 .arg(run->failed)
+                                 .arg(run->ok + run->failed)
+                                 .arg(run->firstError));
+        }
+        qCInfo(lcUi).noquote() << "Connection test:" << m_statusMessage;
+    };
+    const auto record = [run](const ipc::Message &m, qint64 rtt) {
+        if (m.isError()) {
+            ++run->failed;
+            if (run->firstError.isEmpty())
+                run->firstError = QString::fromStdString(m.errorMessage);
+        } else {
+            ++run->ok;
+            run->slowest = std::max(run->slowest, rtt);
+        }
+    };
+
+    run->pending = 41;
+    for (int i = 0; i < 20; ++i) {
+        for (const char *method : {"test.echo", "test.hostEcho"}) {
+            ipc::Json params(ipc::Json::Object{});
+            params.set("seq", i);
+            m_aeLink->request(QString::fromLatin1(method), params, this,
+                              [record, finishOne](const ipc::Message &m, qint64 rtt) {
+                                  record(m, rtt);
+                                  finishOne();
+                              });
+        }
+    }
+    m_aeLink->request(QStringLiteral("ae.getProjectInfo"), ipc::Json(ipc::Json::Object{}), this,
+                      [run, record, finishOne](const ipc::Message &m, qint64 rtt) {
+                          record(m, rtt);
+                          if (!m.isError()) {
+                              const ipc::Json &active = m.result["activeItem"];
+                              const QString name = QString::fromStdString(m.result["name"].asString());
+                              run->project = tr("Project \"%1\": %2 items").arg(
+                                  name.isEmpty() ? tr("Untitled") : name)
+                                  .arg(m.result["itemCount"].asNumber());
+                              if (active.isObject())
+                                  run->project += tr(", active: %1").arg(
+                                      QString::fromStdString(active["name"].asString()));
+                              run->project += QLatin1Char('.');
+                          }
+                          finishOne();
+                      });
 }
 
 QString AppViewModel::applicationName() const

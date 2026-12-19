@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 
 Rectangle {
@@ -40,23 +41,45 @@ Rectangle {
             font.pixelSize: Theme.fontSizeSm
         }
 
-        Row {
-            spacing: Theme.spacingXs
+        // After Effects connection. Click to send test messages.
+        Item {
+            implicitWidth: hostRow.implicitWidth
+            implicitHeight: hostRow.implicitHeight
 
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                width: 7
-                height: 7
-                radius: 3.5
-                color: root.appModel.hostConnected ? Theme.success : Theme.textDisabled
+            Row {
+                id: hostRow
+                spacing: Theme.spacingXs
+
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 7
+                    height: 7
+                    radius: 3.5
+                    color: root.appModel.hostState === "connected" ? Theme.success
+                         : root.appModel.hostState === "connecting" ? Theme.warning
+                         : Theme.textDisabled
+                    Behavior on color { ColorAnimation { duration: 150 } }
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.appModel.hostTestRunning ? qsTr("Testing...") : root.appModel.hostStatusText
+                    color: hostMouse.containsMouse && root.appModel.hostConnected ? Theme.textPrimary
+                                                                                   : Theme.textSecondary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeSm
+                }
             }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.appModel.hostConnected ? qsTr("After Effects: connected")
-                                                  : qsTr("After Effects: not connected")
-                color: Theme.textSecondary
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSizeSm
+
+            MouseArea {
+                id: hostMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: root.appModel.hostConnected ? Qt.PointingHandCursor : Qt.ArrowCursor
+                onClicked: root.appModel.testHostConnection()
+
+                ToolTip.visible: containsMouse
+                ToolTip.delay: 500
+                ToolTip.text: root.appModel.hostDetail
             }
         }
 

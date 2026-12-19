@@ -51,6 +51,7 @@ target_include_directories(raf3d_ui
 target_link_libraries(raf3d_ui
     PUBLIC
         raf3d::core
+        raf3d::ae_link
         Qt6::Gui
         Qt6::Qml
         Qt6::Quick

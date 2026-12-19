@@ -41,6 +41,11 @@ two ease FAILs came from the test passing influence as a percent (AEGP uses
 the corrected build (28 PASS). See
 [docs/ae-integration-capabilities.md](../../../docs/ae-integration-capabilities.md).
 
+`ipc-live-ae26.3.txt` holds RAF 3D's `--ae-link-test` output and the
+`RAF3D_Bridge.aex` log from the live runs of the RAF 3D ↔ After Effects link
+in AE 26.3. See
+[docs/ipc-protocol.md](../../../docs/ipc-protocol.md), "Live results".
+
 `aegp-suite-probe-ae26.3.txt` is the log of the `RAF3D_SuiteProbe` AEGP
 (`plugins/after-effects`) in AE 26.3. It lists which SDK 27.0 suite versions AE
 provides; see [docs/ae-sdk.md](../../../docs/ae-sdk.md).

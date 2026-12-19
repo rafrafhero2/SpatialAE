@@ -99,6 +99,10 @@ Notes on each row:
 | Menu integration | **Verified** | See below. |
 | Plugin lifecycle | **Verified** | See below. |
 | Threading and callback restrictions | **Verified** (documented rules followed; no violations attempted) | See below. |
+| Connection to RAF 3D (named pipe) | **Verified** | `RAF3D_Bridge.aex`; see [ipc-protocol.md](ipc-protocol.md). |
+| Main-thread requests from RAF 3D | **Verified** (read-only) | Idle-hook dispatch; see below. |
+| Reconnect across AE quit and restart | **Verified** | See below. |
+| `host_busy` when AE's main thread is busy | **Not yet tested** live | Tested in-process only. |
 
 Details:
 
@@ -143,8 +147,25 @@ Details:
     pointer was fetched on the main thread, as documented. The idle hook then
     ran on the main thread within about 1 ms (301 ms including the worker's
     300 ms sleep).
-  - This is the wake path the IPC thread will use. No AE call was made off the
+  - This is the wake path the IPC thread uses. No AE call was made off the
     main thread.
+- **Connection to RAF 3D** (`RAF3D_Bridge.aex`, 2026-12-19; logs in
+  [ipc-live-ae26.3.txt](../tests/fixtures/ae-measurements/ipc-live-ae26.3.txt)).
+  - The Bridge serves a named pipe from a background thread. RAF 3D's
+    self-test passed in AE 26.3 in every run where AE stayed up.
+  - `test.hostEcho` and `ae.getProjectInfo` ran on AE's main thread through
+    the idle hook. Round trip: median under 1 ms, at most 6 ms. 1096 of 1096
+    soak requests were answered in 120 s.
+  - On quit, the death hook told RAF 3D ("After Effects is quitting") and
+    stopped the server in about 2 ms. RAF 3D reconnected to the restarted AE
+    about 1 s after the Bridge loaded.
+  - A killed RAF 3D was noticed within 31 ms, and the next client was
+    served.
+- **Idle hooks run during modal dialogs.** While AE showed its modal
+  "Crash in progress" error dialog, the idle hook kept running and answered
+  548 of 548 main-thread requests. The SDK does not document this. Other
+  dialogs are not tested. Any method that writes to the project must first
+  check that AE is in a safe state; see [ipc-protocol.md](ipc-protocol.md).
 
 ## CEP fallback
 

@@ -21,13 +21,22 @@ struct ParserOptions
     QCommandLineOption logDir{QStringList{QStringLiteral("log-dir")},
                               QStringLiteral("Write log files to <directory>."),
                               QStringLiteral("directory")};
+    QCommandLineOption noAeLink{QStringList{QStringLiteral("no-ae-link")},
+                                QStringLiteral("Do not connect to After Effects.")};
+    QCommandLineOption aeLinkTest{
+        QStringList{QStringLiteral("ae-link-test")},
+        QStringLiteral("Exchange test messages with a running After Effects, report and exit.")};
+    QCommandLineOption aeLinkSoak{
+        QStringList{QStringLiteral("ae-link-soak")},
+        QStringLiteral("With --ae-link-test: keep sending for <seconds> (to test reconnection)."),
+        QStringLiteral("seconds")};
 };
 
 void configure(QCommandLineParser &parser, const ParserOptions &o)
 {
     parser.setApplicationDescription(
         QStringLiteral("RAF 3D - native 3D editor for After Effects workflows"));
-    parser.addOptions({o.verbose, o.logStderr, o.smokeTest, o.logDir});
+    parser.addOptions({o.verbose, o.logStderr, o.smokeTest, o.logDir, o.noAeLink, o.aeLinkTest, o.aeLinkSoak});
 }
 
 } // namespace
@@ -56,6 +65,14 @@ CommandLineResult parseCommandLine(const QStringList &arguments)
     result.options.logToStderr = parser.isSet(o.logStderr);
     result.options.smokeTest = parser.isSet(o.smokeTest);
     result.options.logDirectory = parser.value(o.logDir);
+    result.options.noAeLink = parser.isSet(o.noAeLink);
+    result.options.aeLinkTest = parser.isSet(o.aeLinkTest);
+    if (parser.isSet(o.aeLinkSoak)) {
+        bool ok = false;
+        result.options.aeLinkSoakSeconds = parser.value(o.aeLinkSoak).toInt(&ok);
+        if (!ok || result.options.aeLinkSoakSeconds < 0 || result.options.aeLinkSoakSeconds > 24 * 3600)
+            result.errorText = QStringLiteral("--ae-link-soak needs a number of seconds (0-86400).");
+    }
     return result;
 }
 
