@@ -38,3 +38,17 @@ if(RAF3D_BUILD_PROTOTYPES)
         TIMEOUT 60
         LABELS "smoke;prototype")
 endif()
+
+# Licensing rules for the deployed runtime folder (docs/licensing): no
+# unapproved GPL-only Qt modules, no files that must not ship, every binary
+# found in Qt's SBOM, every license text present in THIRD_PARTY_NOTICES.txt.
+if(RAF3D_DEPLOY_ON_BUILD AND RAF3D_POWERSHELL)
+    add_test(NAME deployment_license_check
+        COMMAND "${RAF3D_POWERSHELL}" -NoProfile -ExecutionPolicy Bypass
+                -File "${PROJECT_SOURCE_DIR}/scripts/check-deployment-licenses.ps1"
+                -DeployDir "$<TARGET_FILE_DIR:raf3d>"
+                -Allowlist "${RAF3D_GPL_ALLOWLIST}")
+    set_tests_properties(deployment_license_check PROPERTIES
+        TIMEOUT 60
+        LABELS "licensing")
+endif()

@@ -91,6 +91,18 @@ viewport strategy: [docs/prototypes/viewport-prototype-report.md](docs/prototype
 build\windows-msvc\bin\Release\RAF3D_ViewportPrototype.exe [--smoke-test] [--benchmark <report.md>]
 ```
 
+## Licensing
+
+Qt modules are not all LGPL: Qt Quick 3D (the viewport renderer) is available
+only under GPL-3.0 or a commercial Qt license. Closed-source distribution
+therefore needs a decision before release. See
+[docs/licensing/licensing-report.md](docs/licensing/licensing-report.md).
+
+Each build prunes the deployed Qt runtime, generates `THIRD_PARTY_NOTICES.txt`
+from Qt's SBOM (shown in Help → About), and the `deployment_license_check`
+test enforces the rules (no unapproved GPL-only Qt modules, no system DLLs,
+every license text present).
+
 ## Repository layout
 
 ```text

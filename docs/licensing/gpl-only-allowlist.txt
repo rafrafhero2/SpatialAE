@@ -1,0 +1,19 @@
+# GPL-only Qt components allowed in the deployment folder.
+#
+# Each line is an SBOM package name (see license-inventory.json). Anything
+# else whose only open-source license is GPL makes the
+# deployment_license_check test fail. Add a component here only together with
+# a recorded licensing decision (docs/licensing/licensing-report.md, section 7).
+#
+# Status: Qt Quick 3D is used by the viewport prototype and the planned
+# viewport. Allowed for development; closed-source DISTRIBUTION is blocked
+# until decision D2 (commercial Qt license or alternative) is made.
+
+Quick3D
+Quick3DRuntimeRender
+Quick3DUtils
+Quick3DHelpers
+Quick3DHelpersImpl
+qquick3dplugin
+qtquick3dhelpersplugin
+qtquick3dhelpersimplplugin

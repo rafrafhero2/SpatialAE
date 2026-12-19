@@ -3,6 +3,9 @@
 #include "Diagnostics/Logging.h"
 #include "raf3d/BuildInfo.h"
 
+#include <QtCore/QCoreApplication>
+#include <QtCore/QDir>
+#include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 #include <QtCore/QUrl>
 #include <QtCore/QtVersion>
@@ -84,6 +87,18 @@ void AppViewModel::raiseTestError()
                                 tr("This is a test error raised from the Help menu."),
                                 QStringLiteral("Raised by AppViewModel::raiseTestError()"));
     }
+}
+
+QString AppViewModel::thirdPartyNotices() const
+{
+    const QString path =
+        QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("THIRD_PARTY_NOTICES.txt"));
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        qCWarning(lcUi).noquote() << "Third-party notices not found:" << path << file.errorString();
+        return tr("Third-party notices are not available in this build (%1).").arg(path);
+    }
+    return QString::fromUtf8(file.readAll());
 }
 
 void AppViewModel::onReported(const ErrorReport &report)

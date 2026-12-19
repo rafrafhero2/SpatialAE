@@ -47,21 +47,7 @@ target_link_libraries(raf3d
 # Deploy the Qt runtime next to the executable after each build so the app
 # launches from the build tree without touching PATH.
 # ---------------------------------------------------------------------------
-if(RAF3D_DEPLOY_ON_BUILD AND TARGET Qt6::windeployqt)
-    add_custom_command(TARGET raf3d POST_BUILD
-        COMMAND Qt6::windeployqt
-            --qmldir "${PROJECT_SOURCE_DIR}/ui/qml"
-            --no-translations
-            --no-system-d3d-compiler
-            --no-compiler-runtime
-            --no-opengl-sw
-            --verbose 0
-            "$<TARGET_FILE:raf3d>"
-        COMMENT "Deploying Qt runtime next to RAF3D.exe"
-        VERBATIM)
-elseif(RAF3D_DEPLOY_ON_BUILD)
-    message(WARNING "windeployqt not found; RAF3D.exe will need Qt's bin folder on PATH.")
-endif()
+raf3d_deploy_qt_runtime(raf3d QML_DIR "${PROJECT_SOURCE_DIR}/ui/qml")
 
 # ---------------------------------------------------------------------------
 # Install: `cmake --install <build> --config Release --prefix <dir>` produces
@@ -75,3 +61,5 @@ qt_generate_deploy_qml_app_script(
     NO_UNSUPPORTED_PLATFORM_ERROR
 )
 install(SCRIPT ${raf3d_deploy_script})
+# Remove files RAF 3D must not ship and generate THIRD_PARTY_NOTICES.txt.
+raf3d_install_post_deploy()

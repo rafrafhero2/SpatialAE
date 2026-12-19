@@ -53,6 +53,9 @@ public:
     Q_INVOKABLE bool openLogFolder();
     // Raises a deliberate error so the reporting path can be verified by hand.
     Q_INVOKABLE void raiseTestError();
+    // Text of THIRD_PARTY_NOTICES.txt next to the executable (generated at
+    // deployment from Qt's SBOM), or an explanation when it is missing.
+    Q_INVOKABLE QString thirdPartyNotices() const;
 
 signals:
     void statusMessageChanged();

@@ -80,13 +80,4 @@ target_link_libraries(raf3d_viewport_prototype PRIVATE
     dxgi
 )
 
-if(RAF3D_DEPLOY_ON_BUILD AND TARGET Qt6::windeployqt)
-    add_custom_command(TARGET raf3d_viewport_prototype POST_BUILD
-        COMMAND Qt6::windeployqt
-            --qmldir "${CMAKE_CURRENT_SOURCE_DIR}/qml"
-            --no-translations --no-system-d3d-compiler --no-compiler-runtime
-            --no-opengl-sw --verbose 0
-            "$<TARGET_FILE:raf3d_viewport_prototype>"
-        COMMENT "Deploying Qt runtime next to RAF3D_ViewportPrototype.exe"
-        VERBATIM)
-endif()
+raf3d_deploy_qt_runtime(raf3d_viewport_prototype QML_DIR "${CMAKE_CURRENT_SOURCE_DIR}/qml")

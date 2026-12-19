@@ -54,6 +54,7 @@ endif()
 qt_standard_project_setup(REQUIRES ${RAF3D_QT_MIN_VERSION})
 
 include(CompilerOptions)
+include(QtDeployment)
 
 # Generated build information (version, build configuration).
 configure_file(
