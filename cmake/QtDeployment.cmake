@@ -12,6 +12,13 @@ set(RAF3D_QT_SBOM_DIR "${QT6_INSTALL_PREFIX}/sbom")
 
 find_program(RAF3D_POWERSHELL NAMES powershell pwsh)
 
+# Every deploying executable writes into the same bin/<Config> folder, so two
+# windeployqt runs must never overlap (they fail with "Destination file
+# exists"). The POST_BUILD step runs as part of linking, so a link job pool of
+# size 1 serializes them. Ninja generators only; other generators build these
+# targets one at a time anyway.
+set_property(GLOBAL APPEND PROPERTY JOB_POOLS raf3d_deploy=1)
+
 # Commands that prune a deployment folder and regenerate its notices.
 # <out_var> receives a list suitable for add_custom_command(... COMMAND ...).
 function(_raf3d_post_deploy_commands out_var deploy_dir)
@@ -43,6 +50,7 @@ function(raf3d_deploy_qt_runtime target)
         message(WARNING "windeployqt not found; ${target} will need Qt's bin folder on PATH.")
         return()
     endif()
+    set_property(TARGET ${target} PROPERTY JOB_POOL_LINK raf3d_deploy)
     _raf3d_post_deploy_commands(post_cmds "$<TARGET_FILE_DIR:${target}>")
     add_custom_command(TARGET ${target} POST_BUILD
         COMMAND Qt6::windeployqt

@@ -1,0 +1,186 @@
+# SceneData
+
+`SceneData` (`core/Scene/`) is the authoritative scene inside RAF 3D. It is plain
+C++ on Qt Core only: no QML, no renderer, no After Effects. The viewport, the
+UI and the AE integration read it and change it through its API; none of them
+own scene state.
+
+Status: implemented and unit-tested (Milestone 2, first step). Not yet wired
+into the application or the viewport; the viewport prototype still uses its own
+`ProtoSceneModel`.
+
+## Modules
+
+| Path | Contents |
+|---|---|
+| `core/Math/` | `Vec3`, `Quat`, `Mat4`, `Transform` + `decompose()` (double precision) |
+| `core/Scene/` | `ObjectId`, `SceneObject`, `SceneTypes` (per-type data, sync info, settings), `ChangeSet`, `SceneData` |
+| `core/Animation/` | `Keyframe`, `Channel`, `Expression`, `AnimationContainer` (data only) |
+| `core/Serialization/` | `SceneSerializer` (JSON) |
+
+Own math types are used because Qt's `QVector3D`/`QMatrix4x4`/`QQuaternion` live
+in Qt Gui (which `core` must not link) and are single precision.
+
+## Guarantees
+
+- **Stable ids.** `ObjectId` is a 64-bit value from a counter that is saved with
+  the scene. Ids are never reused, also not after deletion, `clear()` or reload,
+  so a stale id fails every lookup instead of hitting another object. Names are
+  display data and may repeat.
+- **Valid hierarchy at all times.** The scene is a forest: parents exist, child
+  lists and parent links agree, no cycles. `setParent` refuses an object as its
+  own parent or under any of its descendants (`CircularParenting`).
+- **All-or-nothing edits.** Every mutating call validates ids, indices and
+  values first. On failure it returns a `SceneError` and changes nothing (no
+  revision bump, no change-set entry).
+- **No silent approximation.** Keeping a world transform while reparenting can
+  require shear (rotated child under a non-uniformly scaled parent), which
+  position/rotation/scale cannot express. `ParentMode::KeepWorldTransform`
+  then fails with `NotRepresentable`; the caller can explain it and retry with
+  `KeepWorldTransformApproximate`, which reports `exact = false`.
+  `RemoveMode::KeepChildren` never approximates.
+- **Incremental change tracking.** Each change bumps `SceneData::revision()` and
+  the object's `revision`, and is recorded in a `ChangeSet` (added, removed,
+  changed with field flags, selection, settings, reset). `takeChanges()` hands
+  it to consumers so the viewport and sync can avoid full rebuilds.
+- `validateIntegrity()` checks every invariant; tests and the loader use it.
+
+## Objects
+
+| Field | Meaning |
+|---|---|
+| `id`, `type` | stable identity; `Null`, `Layer`, `Model`, `Camera`, `Light` |
+| `name` | display name, not identity |
+| `parent`, `children` | hierarchy; child order is meaningful (AE layer order) |
+| `transform` | local transform relative to the parent |
+| `visible`, `locked` | stored state. Lock is for editing tools; SceneData does not block writes (host sync must update locked AE layers) |
+| `data` | per-type data, must match `type` (`LayerData`, `ModelData`, `CameraData`, `LightData`) |
+| `animation` | `AnimationContainer` |
+| `sync` | `SyncInfo` |
+| `revision` | bumped on every edit except sync bookkeeping |
+
+Selection is scene-level, ordered, last entry = primary.
+
+Camera and light data use After Effects semantics (camera Zoom in pixels,
+two-node point of interest, light intensity in percent, cone angle and
+feather). Field-of-view conversion and camera matching are **not** implemented
+here; they belong to the camera math module.
+
+## Transform conventions
+
+- **Units:** RAF 3D scene units. The intended mapping is 1 unit = 1 AE pixel;
+  the AE ↔ RAF conversion itself is not implemented yet.
+- **Handedness:** right-handed. Rotations follow the right-hand rule: +90° about
+  +Z turns +X into +Y.
+- **Vectors and matrices:** column vectors, `p' = M · p`, translation in the last
+  column, column-major storage (`m[col * 4 + row]`), double precision.
+- **Multiplication order:** right to left. `world = parentWorld · local`;
+  `(A · B) · p = A · (B · p)`.
+- **Local transform:** `M = T(position) · R(rotation) · S(scale) · T(−pivot)`.
+  The pivot (AE anchor point) is the object-space point that `position` places;
+  rotation and scale happen about it. This is the order After Effects composes
+  a layer.
+- **Rotation:** unit quaternion `(w, x, y, z)`, Hamilton convention; `a · b`
+  applies `b` first. No Euler order is stored; AE's Orientation + X/Y/Z Rotation
+  split will be handled by the AE conversion layer and preserved through
+  animation channels.
+- **Mirroring:** a negative determinant decomposes to a negative X scale.
+
+## Animation containers
+
+Data only, with AE-level detail so nothing has to be flattened:
+
+- per-keyframe in/out interpolation (`linear`, `bezier`, `hold`), temporal ease
+  (speed, influence) per dimension, spatial in/out tangents, continuous /
+  auto-Bezier / roving flags;
+- separated dimensions (one scalar track per dimension);
+- expressions stored as text with an enabled flag;
+- channels keyed by property path (`transform.position`, `camera.zoom`, …).
+  Unknown paths are allowed and preserved.
+
+Time is seconds from composition start (`double`). Validation enforces finite
+values, strictly increasing key times, matching dimensions and ease counts.
+
+**Not implemented:** sampling/evaluation of keyframes, and any expression
+evaluation. RAF 3D does not evaluate expressions.
+
+## Synchronization metadata
+
+`SyncInfo` holds the AE layer id (`AEGP_LayerIDVal`), sync status (`unlinked`,
+`linked`, `conflict`, `missingInHost`), an opaque host revision,
+`syncedRevision` (the object revision at the last sync; an object with
+`revision != syncedRevision` has unsynced local edits) and
+`preservedHostData`, a JSON object for AE properties RAF 3D does not model, so
+they are never discarded. Setting `SyncInfo` does not count as a local edit.
+The rules for using these fields belong to the sync layer (Milestones 3–4).
+
+## File format (`raf3d.scene`, version 1)
+
+```json
+{
+  "format": "raf3d.scene",
+  "version": 1,
+  "nextId": 8,
+  "settings": { "name": "", "width": 1920, "height": 1080, "pixelAspect": 1,
+                "frameRate": 30, "duration": 10, "hostCompId": 0 },
+  "objects": [
+    { "id": 1, "parent": 0, "type": "camera", "name": "Camera 1",
+      "visible": true, "locked": false, "revision": "3",
+      "transform": { "position": [0,0,0], "rotation": [1,0,0,0],
+                     "scale": [1,1,1], "pivot": [0,0,0] },
+      "data": { "twoNode": true, "zoom": 2666.7, "pointOfInterest": [0,0,0],
+                "depthOfField": { "enabled": false, "focusDistance": 2666.7,
+                                  "aperture": 25.3, "blurLevel": 100 } },
+      "animation": [ { "property": "transform.position", "dimensions": 3,
+                       "spatial": true, "separated": false,
+                       "expression": { "text": "", "enabled": false },
+                       "keyframes": [ { "time": 0, "value": [0,0,0], "in": "linear",
+                                        "out": "bezier", "inEase": [], "outEase": [] } ] } ],
+      "sync": { "status": "unlinked", "hostLayerId": 0, "hostRevision": "0",
+                "syncedRevision": "0", "preservedHostData": {} } }
+  ],
+  "selection": [1]
+}
+```
+
+- Objects are written depth first; sibling order is the order in the array.
+  The loader links in two passes, so children may also appear before parents.
+- `parent: 0` means top level.
+- Ids must be integers in `1 … nextId − 1` (JSON numbers are exact to 2^53).
+- 64-bit opaque values (`revision`, `hostRevision`, `syncedRevision`) are
+  decimal strings.
+- Absent optional fields take defaults; a present field of the wrong type is
+  an error. Unknown fields are ignored.
+- Doubles round-trip exactly; save → load → save is byte-identical.
+
+Loading is all-or-nothing: the document is read into a separate scene,
+validated field by field and then with `validateIntegrity()`. On any error the
+target scene is untouched and the error names the JSON path
+(e.g. `objects[3].data: camera zoom must be positive`). Files with a newer
+`version` are rejected.
+
+## Tests
+
+- `tst_transformmath`: identity, translation, right-hand rotation, quaternion
+  order, scale, pivot order, decompose round trips (incl. non-uniform scale,
+  pivot, mirroring, 180°), affine inverse, singular matrices, nested parenting,
+  shear detection, validity.
+- `tst_scenedata`: create (ids, per-type data, indices, invalid input), delete
+  (subtree, keep-children with world preserved and order, shear refusal, ids not
+  reused, selection cleanup), parent/unparent (keep world, keep local, shear
+  consent, zero-scale parent), world matrices, `setWorldMatrix`, reorder
+  (siblings, top level, bad index, via `setParent`), circular parenting, invalid
+  references on every API, invalid values, visibility/lock, selection modes,
+  change sets, sync revision, animation validation, and a 4,000-step randomized
+  run checking all invariants.
+- `tst_sceneserializer`: full round trip of every field, deterministic output,
+  id stability after reload, empty scene, out-of-order objects, and 23 malformed
+  documents that must fail with a specific message without touching the target.
+
+## Not done yet
+
+- AE ↔ RAF coordinate conversion and Euler-order handling (CLAUDE.md §6).
+- Camera math (zoom ↔ field of view, one-/two-node orientation).
+- Keyframe sampling.
+- Undo/redo (will be built as commands on top of this API).
+- Wiring into the application, view models and viewport.

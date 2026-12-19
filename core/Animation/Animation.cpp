@@ -1,0 +1,169 @@
+#include "Animation/Animation.h"
+
+#include <QtCore/QSet>
+
+#include <cmath>
+
+namespace raf3d::anim {
+
+namespace {
+
+void validateKeyframes(const QList<Keyframe> &keys, int dimensions, bool spatial,
+                       const QString &where, QStringList &errors)
+{
+    for (qsizetype i = 0; i < keys.size(); ++i) {
+        const Keyframe &k = keys.at(i);
+        const QString at = QStringLiteral("%1 key %2").arg(where).arg(i);
+        if (!std::isfinite(k.time))
+            errors << QStringLiteral("%1: time is not finite").arg(at);
+        if (i > 0 && !(k.time > keys.at(i - 1).time))
+            errors << QStringLiteral("%1: times must be strictly increasing").arg(at);
+        if (k.value.dimensions != dimensions) {
+            errors << QStringLiteral("%1: value has %2 dimension(s), expected %3")
+                          .arg(at)
+                          .arg(k.value.dimensions)
+                          .arg(dimensions);
+        }
+        for (int d = 0; d < kMaxDimensions; ++d) {
+            if (!std::isfinite(k.value.v[static_cast<size_t>(d)]))
+                errors << QStringLiteral("%1: value is not finite").arg(at);
+        }
+        const qsizetype easeCount = spatial ? 1 : dimensions;
+        for (const auto *ease : {&k.inEase, &k.outEase}) {
+            if (!ease->isEmpty() && ease->size() != easeCount) {
+                errors << QStringLiteral("%1: expected %2 ease entries, found %3")
+                              .arg(at)
+                              .arg(easeCount)
+                              .arg(ease->size());
+            }
+            for (const TemporalEase &e : *ease) {
+                if (!std::isfinite(e.speed) || !(e.influence > 0.0 && e.influence <= 100.0))
+                    errors << QStringLiteral("%1: ease speed/influence out of range").arg(at);
+            }
+        }
+        if (!k.inTangent.isFinite() || !k.outTangent.isFinite())
+            errors << QStringLiteral("%1: spatial tangent is not finite").arg(at);
+        if (!spatial && (k.inTangent != math::Vec3{} || k.outTangent != math::Vec3{}))
+            errors << QStringLiteral("%1: spatial tangents on a non-spatial property").arg(at);
+    }
+}
+
+} // namespace
+
+bool Channel::isAnimated() const
+{
+    if (!keyframes.isEmpty())
+        return true;
+    for (const auto &list : separatedKeyframes) {
+        if (!list.isEmpty())
+            return true;
+    }
+    return false;
+}
+
+QStringList validateChannel(const Channel &c)
+{
+    QStringList errors;
+    const QString name = c.property.isEmpty() ? QStringLiteral("<unnamed>") : c.property;
+    if (c.property.isEmpty())
+        errors << QStringLiteral("channel has no property path");
+    if (c.dimensions < 1 || c.dimensions > kMaxDimensions) {
+        errors << QStringLiteral("%1: dimensions must be 1-%2").arg(name).arg(kMaxDimensions);
+        return errors;
+    }
+    if (c.separated) {
+        if (c.dimensions < 2)
+            errors << QStringLiteral("%1: only multi-dimensional properties can be separated").arg(name);
+        if (!c.keyframes.isEmpty())
+            errors << QStringLiteral("%1: separated channel must keep keys per dimension").arg(name);
+        if (c.separatedKeyframes.size() != c.dimensions)
+            errors << QStringLiteral("%1: expected %2 dimension tracks").arg(name).arg(c.dimensions);
+        for (qsizetype d = 0; d < c.separatedKeyframes.size(); ++d) {
+            // Separated dimensions are independent scalar, non-spatial tracks.
+            validateKeyframes(c.separatedKeyframes.at(d), 1, false,
+                              QStringLiteral("%1[%2]").arg(name).arg(d), errors);
+        }
+    } else {
+        if (!c.separatedKeyframes.isEmpty())
+            errors << QStringLiteral("%1: dimension tracks on a non-separated channel").arg(name);
+        validateKeyframes(c.keyframes, c.dimensions, c.spatial, name, errors);
+    }
+    return errors;
+}
+
+const Channel *AnimationContainer::channel(QAnyStringView property) const
+{
+    for (const Channel &c : m_channels) {
+        if (QAnyStringView::equal(c.property, property))
+            return &c;
+    }
+    return nullptr;
+}
+
+bool AnimationContainer::setChannel(const Channel &channel, QString *error)
+{
+    const QStringList errors = validateChannel(channel);
+    if (!errors.isEmpty()) {
+        if (error)
+            *error = errors.join(QStringLiteral("; "));
+        return false;
+    }
+    for (Channel &c : m_channels) {
+        if (c.property == channel.property) {
+            c = channel;
+            return true;
+        }
+    }
+    m_channels.append(channel);
+    return true;
+}
+
+bool AnimationContainer::removeChannel(QAnyStringView property)
+{
+    for (qsizetype i = 0; i < m_channels.size(); ++i) {
+        if (QAnyStringView::equal(m_channels.at(i).property, property)) {
+            m_channels.removeAt(i);
+            return true;
+        }
+    }
+    return false;
+}
+
+QStringList AnimationContainer::validate() const
+{
+    QStringList errors;
+    QSet<QString> seen;
+    for (const Channel &c : m_channels) {
+        if (seen.contains(c.property))
+            errors << QStringLiteral("duplicate channel %1").arg(c.property);
+        seen.insert(c.property);
+        errors << validateChannel(c);
+    }
+    return errors;
+}
+
+QString interpolationName(Interpolation interpolation)
+{
+    switch (interpolation) {
+    case Interpolation::Linear:
+        return QStringLiteral("linear");
+    case Interpolation::Bezier:
+        return QStringLiteral("bezier");
+    case Interpolation::Hold:
+        return QStringLiteral("hold");
+    }
+    return QStringLiteral("linear");
+}
+
+bool interpolationFromName(QStringView name, Interpolation *out)
+{
+    for (Interpolation i : {Interpolation::Linear, Interpolation::Bezier, Interpolation::Hold}) {
+        if (name == interpolationName(i)) {
+            *out = i;
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace raf3d::anim

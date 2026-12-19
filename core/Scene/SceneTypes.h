@@ -1,0 +1,126 @@
+#pragma once
+
+#include "Math/Vec3.h"
+
+#include <QtCore/QJsonObject>
+#include <QtCore/QString>
+#include <QtCore/QStringList>
+
+namespace raf3d::scene {
+
+enum class ObjectType {
+    Null,   // transform-only object (AE null layer, grouping)
+    Layer,  // planar AE 3D layer (solid, footage, precomp, text, shape)
+    Model,  // 3D mesh (RAF 3D primitive or imported asset)
+    Camera, // scene camera (maps to an AE camera layer)
+    Light,  // scene light (maps to an AE light layer)
+};
+
+QString objectTypeName(ObjectType type);
+bool objectTypeFromName(QStringView name, ObjectType *out);
+
+// Composition-level settings the scene lives in.
+struct SceneSettings
+{
+    QString name;
+    int width = 1920;         // pixels
+    int height = 1080;        // pixels
+    double pixelAspect = 1.0; // pixel width / pixel height
+    double frameRate = 30.0;  // frames per second
+    double duration = 10.0;   // seconds
+    qint64 hostCompId = 0;    // AE composition item id; 0 = not linked
+
+    [[nodiscard]] QStringList validate() const;
+    bool operator==(const SceneSettings &) const = default;
+};
+
+struct LayerData
+{
+    double width = 100.0; // layer source size in pixels
+    double height = 100.0;
+    bool operator==(const LayerData &) const = default;
+};
+
+struct ModelData
+{
+    // Built-in primitive ("#Cube", "#Sphere", ...) or an asset reference.
+    QString mesh = QStringLiteral("#Cube");
+    bool operator==(const ModelData &) const = default;
+};
+
+struct DepthOfField
+{
+    bool enabled = false;
+    double focusDistance = 2666.7; // pixels
+    double aperture = 25.3;        // pixels (AE camera "Aperture")
+    double blurLevel = 100.0;      // percent
+    bool operator==(const DepthOfField &) const = default;
+};
+
+// A scene camera, stored with After Effects camera semantics.
+//
+// Zoom is the AE camera Zoom in pixels: the distance from the camera at which
+// a layer appears at 100% size. Field of view follows from zoom and the
+// composition size; that conversion belongs to the camera math module (not
+// implemented yet), not to this data type.
+struct CameraData
+{
+    bool twoNode = true; // AE two-node camera: oriented towards pointOfInterest
+    math::Vec3 pointOfInterest; // in the parent's space, like position
+    double zoom = 2666.7;       // AE default "50mm" preset for a 1920-wide comp
+    DepthOfField depthOfField;
+    bool operator==(const CameraData &) const = default;
+};
+
+enum class LightType {
+    Parallel,
+    Spot,
+    Point,
+    Ambient,
+};
+
+QString lightTypeName(LightType type);
+bool lightTypeFromName(QStringView name, LightType *out);
+
+struct LightData
+{
+    LightType type = LightType::Point;
+    math::Vec3 color{1.0, 1.0, 1.0}; // linear 0-1 per channel
+    double intensity = 100.0;        // percent
+    double coneAngle = 90.0;         // degrees, spot only
+    double coneFeather = 50.0;       // percent, spot only
+    bool castsShadows = false;
+    math::Vec3 pointOfInterest; // parallel and spot; parent space
+    bool operator==(const LightData &) const = default;
+};
+
+enum class SyncStatus {
+    Unlinked,      // exists only in RAF 3D
+    Linked,        // mirrors a host (AE) layer
+    Conflict,      // both sides changed since the last sync; needs a decision
+    MissingInHost, // was linked, but the host layer no longer exists
+};
+
+QString syncStatusName(SyncStatus status);
+bool syncStatusFromName(QStringView name, SyncStatus *out);
+
+// Synchronization bookkeeping for one object. SceneData stores it; the sync
+// layer (Milestone 3-4) decides what it means.
+struct SyncInfo
+{
+    SyncStatus status = SyncStatus::Unlinked;
+    // AE layer id (AEGP_LayerIDVal, unique within its composition); 0 = none.
+    qint64 hostLayerId = 0;
+    // Opaque version of the host state last seen (set by the sync layer).
+    quint64 hostRevision = 0;
+    // SceneObject::revision at the last successful sync. The object has
+    // unsynced local edits when its revision differs.
+    quint64 syncedRevision = 0;
+    // Host properties RAF 3D does not model, kept verbatim so they are never
+    // silently discarded (CLAUDE.md section 7, data preservation).
+    QJsonObject preservedHostData;
+
+    bool operator==(const SyncInfo &) const = default;
+};
+
+} // namespace raf3d::scene

@@ -15,6 +15,9 @@ endfunction()
 
 raf3d_add_unit_test(tst_errorreporter unit/tst_errorreporter.cpp)
 raf3d_add_unit_test(tst_logging unit/tst_logging.cpp)
+raf3d_add_unit_test(tst_transformmath unit/tst_transformmath.cpp)
+raf3d_add_unit_test(tst_scenedata unit/tst_scenedata.cpp)
+raf3d_add_unit_test(tst_sceneserializer unit/tst_sceneserializer.cpp)
 
 # Launches the real application, loads the QML shell, waits for a rendered
 # frame and fails on any QML warning or reported problem.

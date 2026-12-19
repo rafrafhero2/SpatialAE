@@ -22,7 +22,11 @@ This document describes what exists today. Planned subsystems are listed in
                │ uses
 ┌──────────────▼──────────────────────────────┐
 │ core/  raf3d_core (Qt Core only)            │  logic, no UI dependency
-│   Diagnostics/ Logging, ErrorReporter       │
+│   Diagnostics/   Logging, ErrorReporter     │
+│   Math/          Vec3, Quat, Mat4, Transform│
+│   Scene/         SceneData (authoritative)  │
+│   Animation/     keyframe containers        │
+│   Serialization/ SceneSerializer (JSON)     │
 └─────────────────────────────────────────────┘
 ```
 
@@ -52,6 +56,15 @@ Dependency rules:
 configuration, Qt version, log file path, status message, error count, and
 `hostConnected` (always `false` — no After Effects integration exists). It
 offers `reportUiError()`, `openLogFolder()` and `raiseTestError()`.
+
+## Scene model (`core/Scene`)
+
+`SceneData` is the authoritative scene: stable never-reused ids, a validated
+object hierarchy (no cycles), local transforms with derived world matrices,
+cameras, lights, layers and models, visibility/lock/selection, animation
+containers, synchronization metadata, JSON serialization and incremental
+change sets. It is tested without any UI but **not yet used by the app or the
+viewport**. Details, conventions and file format: [scene-data.md](scene-data.md).
 
 ## QML module layout
 
@@ -101,6 +114,8 @@ every file can use every other module type without extra imports.
 ## Tests
 
 - `tst_errorreporter`, `tst_logging`: Qt Test unit tests for `core`.
+- `tst_transformmath`, `tst_scenedata`, `tst_sceneserializer`: transform math,
+  the SceneData model and its serialization (see [scene-data.md](scene-data.md)).
 - `app_smoke_test`: runs `RAF3D.exe --smoke-test`, which loads the real QML
   shell, waits for the first rendered frame, and fails on any QML warning or
   reported problem.

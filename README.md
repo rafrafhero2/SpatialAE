@@ -107,7 +107,7 @@ every license text present).
 
 ```text
 app/        Executable: startup, command line, crash handling, fatal errors
-core/       UI-independent C++ logic (Qt Core only)
+core/       UI-independent C++ logic (Qt Core only): SceneData, math, animation, serialization
 ui/         QML module RAF3D.UI: view models (C++) and the QML shell
 tests/      Qt Test unit tests and the application smoke test
 prototypes/ Technical prototypes (viewport feasibility; built when RAF3D_BUILD_PROTOTYPES=ON)
@@ -116,5 +116,6 @@ scripts/    Developer scripts
 docs/       Architecture, code style and decision records
 ```
 
-See [docs/architecture.md](docs/architecture.md) and
+See [docs/architecture.md](docs/architecture.md),
+[docs/scene-data.md](docs/scene-data.md) and
 [docs/code-style.md](docs/code-style.md).

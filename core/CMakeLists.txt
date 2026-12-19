@@ -8,6 +8,24 @@ qt_add_library(raf3d_core STATIC
     Diagnostics/ErrorReporter.h
     Diagnostics/Logging.cpp
     Diagnostics/Logging.h
+    Math/Vec3.h
+    Math/Quat.cpp
+    Math/Quat.h
+    Math/Mat4.cpp
+    Math/Mat4.h
+    Math/Transform.cpp
+    Math/Transform.h
+    Animation/Animation.cpp
+    Animation/Animation.h
+    Scene/ObjectId.h
+    Scene/SceneTypes.cpp
+    Scene/SceneTypes.h
+    Scene/SceneObject.h
+    Scene/ChangeSet.h
+    Scene/SceneData.cpp
+    Scene/SceneData.h
+    Serialization/SceneSerializer.cpp
+    Serialization/SceneSerializer.h
 )
 add_library(raf3d::core ALIAS raf3d_core)
 
