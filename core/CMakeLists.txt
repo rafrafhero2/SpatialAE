@@ -23,6 +23,10 @@ qt_add_library(raf3d_core STATIC
     Camera/CameraMath.h
     Animation/Animation.cpp
     Animation/Animation.h
+    Animation/Sampling.cpp
+    Animation/Sampling.h
+    Animation/Time.cpp
+    Animation/Time.h
     Scene/ObjectId.h
     Scene/SceneTypes.cpp
     Scene/SceneTypes.h

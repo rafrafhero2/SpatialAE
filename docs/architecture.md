@@ -27,7 +27,7 @@ This document describes what exists today. Planned subsystems are listed in
 │                  Euler, AeCoordinates       │
 │   Camera/        CameraMath (zoom, project) │
 │   Scene/         SceneData (authoritative)  │
-│   Animation/     keyframe containers        │
+│   Animation/     keyframes, sampling, time  │
 │   Serialization/ SceneSerializer (JSON)     │
 └─────────────────────────────────────────────┘
 ```
@@ -67,6 +67,13 @@ cameras, lights, layers and models, visibility/lock/selection, animation
 containers, synchronization metadata, JSON serialization and incremental
 change sets. It is tested without any UI but **not yet used by the app or the
 viewport**. Details, conventions and file format: [scene-data.md](scene-data.md).
+
+## Animation (`core/Animation`)
+
+AE-level keyframes (nothing flattened), sampling that follows After Effects'
+interpolation rules as measured in AE 26.3, frame-rate and timecode
+conversion, and expression state. Expressions are stored, not evaluated.
+Details: [animation.md](animation.md).
 
 ## Coordinate and camera math (`core/Math`, `core/Camera`)
 

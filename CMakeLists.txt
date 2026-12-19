@@ -20,6 +20,8 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 option(RAF3D_BUILD_TESTS "Build RAF 3D unit and smoke tests" ON)
 option(RAF3D_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(RAF3D_BUILD_PROTOTYPES "Build technical prototypes (prototypes/)" ON)
+set(RAF3D_AE_SDK_DIR "$ENV{RAF3D_AE_SDK_DIR}" CACHE PATH
+    "After Effects SDK 'Examples' folder; when set, the AEGP plug-ins are built")
 option(RAF3D_DEPLOY_ON_BUILD
     "Run windeployqt after building the app so it launches from the build tree" ON)
 
@@ -68,6 +70,10 @@ add_subdirectory(app)
 
 if(RAF3D_BUILD_PROTOTYPES)
     add_subdirectory(prototypes/viewport)
+endif()
+
+if(RAF3D_AE_SDK_DIR)
+    add_subdirectory(plugins/after-effects)
 endif()
 
 if(RAF3D_BUILD_TESTS)

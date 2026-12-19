@@ -624,7 +624,7 @@ private slots:
         raf3d::anim::Channel position;
         position.property = QString(raf3d::anim::property::kPosition);
         position.dimensions = 3;
-        position.spatial = true;
+        position.kind = raf3d::anim::ChannelKind::Spatial;
         raf3d::anim::Keyframe k0;
         k0.time = 0.0;
         k0.value = raf3d::anim::Value::vec3({0, 0, 0});

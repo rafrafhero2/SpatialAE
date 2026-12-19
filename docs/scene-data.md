@@ -89,21 +89,19 @@ module (`core/Camera`, see [coordinate-systems.md](coordinate-systems.md)).
 
 ## Animation containers
 
-Data only, with AE-level detail so nothing has to be flattened:
+Each object's `animation` holds channels keyed by property path
+(`transform.position`, `transform.orientation`, `camera.zoom`, …). Unknown
+paths are allowed and preserved. A channel stores:
 
-- per-keyframe in/out interpolation (`linear`, `bezier`, `hold`), temporal ease
-  (speed, influence) per dimension, spatial in/out tangents, continuous /
-  auto-Bezier / roving flags;
-- separated dimensions (one scalar track per dimension);
-- expressions stored as text with an enabled flag;
-- channels keyed by property path (`transform.position`, `camera.zoom`, …).
-  Unknown paths are allowed and preserved.
+- its kind: `generic`, `spatial` or `orientation`;
+- a static value;
+- AE-level keyframes, nothing flattened: in/out interpolation, temporal ease
+  per dimension, spatial tangents, flags;
+- separated dimension tracks;
+- expression state.
 
-Time is seconds from composition start (`double`). Validation enforces finite
-values, strictly increasing key times, matching dimensions and ease counts.
-
-**Not implemented:** sampling/evaluation of keyframes, and any expression
-evaluation. RAF 3D does not evaluate expressions.
+Sampling, time conversion and the measured AE interpolation rules are in
+[animation.md](animation.md). RAF 3D does not evaluate expressions.
 
 ## Synchronization metadata
 
@@ -115,12 +113,12 @@ evaluation. RAF 3D does not evaluate expressions.
 they are never discarded. Setting `SyncInfo` does not count as a local edit.
 The rules for using these fields belong to the sync layer (Milestones 3–4).
 
-## File format (`raf3d.scene`, version 1)
+## File format (`raf3d.scene`, version 2)
 
 ```json
 {
   "format": "raf3d.scene",
-  "version": 1,
+  "version": 2,
   "nextId": 8,
   "settings": { "name": "", "width": 1920, "height": 1080, "pixelAspect": 1,
                 "frameRate": 30, "duration": 10, "hostCompId": 0 },
@@ -133,8 +131,9 @@ The rules for using these fields belong to the sync layer (Milestones 3–4).
                 "depthOfField": { "enabled": false, "focusDistance": 2666.7,
                                   "aperture": 25.3, "blurLevel": 100 } },
       "animation": [ { "property": "transform.position", "dimensions": 3,
-                       "spatial": true, "separated": false,
-                       "expression": { "text": "", "enabled": false },
+                       "kind": "spatial", "separated": false, "value": [0,0,0],
+                       "expression": { "text": "", "enabled": false, "error": "",
+                                       "hostSamples": [ { "time": 0, "value": [0,0,0] } ] },
                        "keyframes": [ { "time": 0, "value": [0,0,0], "in": "linear",
                                         "out": "bezier", "inEase": [], "outEase": [] } ] } ],
       "sync": { "status": "unlinked", "hostLayerId": 0, "hostRevision": "0",
@@ -160,6 +159,14 @@ target scene is untouched and the error names the JSON path
 (e.g. `objects[3].data: camera zoom must be positive`). Files with a newer
 `version` are rejected.
 
+Version history:
+
+- **1:** the first format.
+- **2:** channel `kind` replaces the `spatial` flag, and channels gain an
+  optional static `value` plus expression `error` and `hostSamples`.
+
+Version 1 files still load: `spatial: true` becomes kind `spatial`.
+
 ## Tests
 
 - `tst_transformmath`: identity, translation, right-hand rotation, quaternion
@@ -175,13 +182,13 @@ target scene is untouched and the error names the JSON path
   change sets, sync revision, animation validation, and a 4,000-step randomized
   run checking all invariants.
 - `tst_sceneserializer`: full round trip of every field, deterministic output,
-  id stability after reload, empty scene, out-of-order objects, and 23 malformed
-  documents that must fail with a specific message without touching the target.
+  id stability after reload, empty scene, out-of-order objects, version 1 files,
+  and 25 malformed documents that must fail with a specific message without
+  touching the target.
 
 ## Not done yet
 
 - Using the AE ↔ RAF conversion and camera math
   ([coordinate-systems.md](coordinate-systems.md)) from sync code.
-- Keyframe sampling.
 - Undo/redo (will be built as commands on top of this API).
 - Wiring into the application, view models and viewport.

@@ -110,6 +110,7 @@ app/        Executable: startup, command line, crash handling, fatal errors
 core/       UI-independent C++ logic (Qt Core only): SceneData, math, animation, serialization
 ui/         QML module RAF3D.UI: view models (C++) and the QML shell
 tests/      Qt Test unit tests and the application smoke test
+plugins/    After Effects AEGP plug-ins (built when RAF3D_AE_SDK_DIR is set)
 prototypes/ Technical prototypes (viewport feasibility; built when RAF3D_BUILD_PROTOTYPES=ON)
 cmake/      Shared CMake modules and templates
 scripts/    Developer scripts
@@ -118,5 +119,8 @@ docs/       Architecture, code style and decision records
 
 See [docs/architecture.md](docs/architecture.md),
 [docs/scene-data.md](docs/scene-data.md),
-[docs/coordinate-systems.md](docs/coordinate-systems.md) and
+[docs/coordinate-systems.md](docs/coordinate-systems.md),
+[docs/animation.md](docs/animation.md),
+[docs/ae-sdk.md](docs/ae-sdk.md),
+[docs/ae-integration-capabilities.md](docs/ae-integration-capabilities.md) and
 [docs/code-style.md](docs/code-style.md).

@@ -95,9 +95,11 @@ void buildFixture(Fixture &f)
     anim::Channel position;
     position.property = QString(anim::property::kPosition);
     position.dimensions = 3;
-    position.spatial = true;
+    position.kind = anim::ChannelKind::Spatial;
     position.keyframes = {k0, k1};
     position.expression = {QStringLiteral("wiggle(2, 10)"), true};
+    position.expression.hostSamples = {{0.0, anim::Value::vec3({1, 2, 3})},
+                                       {1.0 / 30.0, anim::Value::vec3({4.25, -5, 6})}};
 
     anim::Channel scale;
     scale.property = QString(anim::property::kScale);
@@ -111,16 +113,32 @@ void buildFixture(Fixture &f)
     s1.time = 1.0;
     s1.value = anim::Value::scalar(50);
     scale.separatedKeyframes = {{s0, s1}, {s0}, {}};
+    scale.staticValue = anim::Value{{100, 100, 90, 0}, 3}; // the third track has no keys
+
+    anim::Channel orientation;
+    orientation.property = QString(anim::property::kOrientation);
+    orientation.dimensions = 3;
+    orientation.kind = anim::ChannelKind::Orientation;
+    anim::Keyframe o0;
+    o0.value = anim::Value::vec3({0, 0, 350});
+    o0.outTangent = {350, 0, 0}; // AE reports these for Orientation; preserved
+    anim::Keyframe o1;
+    o1.time = 2.0;
+    o1.value = anim::Value::vec3({0, 0, 10});
+    orientation.keyframes = {o0, o1};
 
     anim::Channel unknown; // a property RAF 3D does not model: preserved as-is
     unknown.property = QStringLiteral("ae.effect.Glow.radius");
     unknown.dimensions = 1;
     unknown.expression = {QStringLiteral("time * 10"), false};
+    unknown.expression.error = QStringLiteral("ReferenceError: \"time\" line 1");
+    unknown.staticValue = anim::Value::scalar(12.5);
 
     anim::AnimationContainer container;
     QVERIFY(container.setChannel(position));
     QVERIFY(container.setChannel(scale));
     QVERIFY(container.setChannel(unknown));
+    QVERIFY(container.setChannel(orientation));
     QCOMPARE(s.setAnimation(f.camera, container), SceneError::None);
 
     SyncInfo sync;
@@ -346,12 +364,95 @@ private slots:
             duplicated.append(duplicated.at(0));
             QTest::newRow("duplicate channel") << withObjectField(cameraIndex, QStringLiteral("animation"), duplicated)
                                                << QStringLiteral("duplicate channel");
+
+            QJsonObject badKind = animation.at(0).toObject();
+            badKind.insert(QStringLiteral("kind"), QStringLiteral("wobbly"));
+            QJsonArray withBadKind = cameraObject.value(QStringLiteral("animation")).toArray();
+            withBadKind.replace(0, badKind);
+            QTest::newRow("unknown channel kind")
+                << withObjectField(cameraIndex, QStringLiteral("animation"), withBadKind)
+                << QStringLiteral("unknown channel kind 'wobbly'");
+
+            QJsonObject badStatic = cameraObject.value(QStringLiteral("animation")).toArray().at(0).toObject();
+            badStatic.insert(QStringLiteral("value"), QJsonArray{1, 2});
+            QJsonArray withBadStatic = cameraObject.value(QStringLiteral("animation")).toArray();
+            withBadStatic.replace(0, badStatic);
+            QTest::newRow("static value dimensions")
+                << withObjectField(cameraIndex, QStringLiteral("animation"), withBadStatic)
+                << QStringLiteral("static value: value has 2 dimension(s), expected 3");
+
+            QJsonObject badSamples = cameraObject.value(QStringLiteral("animation")).toArray().at(0).toObject();
+            QJsonObject expr = badSamples.value(QStringLiteral("expression")).toObject();
+            QJsonArray samples = expr.value(QStringLiteral("hostSamples")).toArray();
+            QJsonObject late = samples.at(1).toObject();
+            late.insert(QStringLiteral("time"), -1.0);
+            samples.replace(1, late);
+            expr.insert(QStringLiteral("hostSamples"), samples);
+            badSamples.insert(QStringLiteral("expression"), expr);
+            QJsonArray withBadSamples = cameraObject.value(QStringLiteral("animation")).toArray();
+            withBadSamples.replace(0, badSamples);
+            QTest::newRow("unordered expression samples")
+                << withObjectField(cameraIndex, QStringLiteral("animation"), withBadSamples)
+                << QStringLiteral("expression sample 1: times must be strictly increasing");
         }
         {
             QJsonObject sync{{QStringLiteral("status"), QStringLiteral("linked")}};
             QTest::newRow("linked without host id") << withObjectField(0, QStringLiteral("sync"), sync)
                                                     << QStringLiteral("inconsistent sync info");
         }
+    }
+
+    // Format version 1 stored a "spatial" flag instead of "kind" and had no
+    // static values or expression state; such files still load.
+    void loadsFormatVersion1()
+    {
+        QJsonObject doc = fixtureJson();
+        doc.insert(QStringLiteral("version"), 1);
+        QJsonArray objects = doc.value(QStringLiteral("objects")).toArray();
+        for (qsizetype i = 0; i < objects.size(); ++i) {
+            QJsonObject o = objects.at(i).toObject();
+            QJsonArray animation = o.value(QStringLiteral("animation")).toArray();
+            for (qsizetype c = 0; c < animation.size(); ++c) {
+                QJsonObject channel = animation.at(c).toObject();
+                const bool spatial = channel.value(QStringLiteral("kind")).toString() == QStringLiteral("spatial");
+                if (channel.value(QStringLiteral("kind")).toString() == QStringLiteral("orientation"))
+                    continue; // not representable in version 1
+                channel.remove(QStringLiteral("kind"));
+                channel.remove(QStringLiteral("value"));
+                channel.insert(QStringLiteral("spatial"), spatial);
+                channel.insert(QStringLiteral("expression"),
+                               QJsonObject{{QStringLiteral("text"), QStringLiteral("x")},
+                                           {QStringLiteral("enabled"), false}});
+                animation.replace(c, channel);
+            }
+            QJsonArray kept;
+            for (const QJsonValue &v : animation) {
+                if (v.toObject().contains(QStringLiteral("spatial")))
+                    kept.append(v);
+            }
+            if (o.contains(QStringLiteral("animation")))
+                o.insert(QStringLiteral("animation"), kept);
+            objects.replace(i, o);
+        }
+        doc.insert(QStringLiteral("objects"), objects);
+
+        SceneData loaded;
+        QString error;
+        QVERIFY2(SceneSerializer::fromJson(doc, &loaded, &error), qPrintable(error));
+        bool foundSpatial = false;
+        for (ObjectId id : loaded.depthFirstOrder()) {
+            for (const anim::Channel &c : loaded.object(id)->animation.channels()) {
+                QVERIFY(!c.staticValue.has_value());
+                QVERIFY(c.expression.hostSamples.isEmpty());
+                if (c.property == anim::property::kPosition) {
+                    QCOMPARE(c.kind, anim::ChannelKind::Spatial);
+                    foundSpatial = true;
+                } else {
+                    QCOMPARE(c.kind, anim::ChannelKind::Generic);
+                }
+            }
+        }
+        QVERIFY(foundSpatial);
     }
 
     void invalidDocumentsAreRejected()

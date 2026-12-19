@@ -1,0 +1,179 @@
+# After Effects integration: capability matrix
+
+Host: **After Effects 26.3** (Windows x64). SDK: **After Effects Plug-in SDK 27.0.0**.
+Measured with the proof-of-concept AEGP `RAF3D_IntegrationPoc.aex`
+(`plugins/after-effects/src/IntegrationPoc.cpp`) on 2026-12-19.
+
+Status words:
+
+- **Verified:** checked in AE 26.3 by the PoC, with a logged PASS or an
+  observed result.
+- **Partially supported:** works, with the limits stated.
+- **Unsupported:** checked, and not available.
+- **Not yet tested:** not checked in AE.
+
+Evidence:
+
+| Source | Contents |
+| --- | --- |
+| [aegp-poc-ae26.3-session1.txt](../tests/fixtures/ae-measurements/aegp-poc-ae26.3-session1.txt) | first PoC build: menu, undo, command hook, change polling, death hook |
+| [aegp-poc-ae26.3-session2.txt](../tests/fixtures/ae-measurements/aegp-poc-ae26.3-session2.txt) | corrected test build: **28 PASS, 0 FAIL** |
+| [aegp-suite-probe-ae26.3.txt](../tests/fixtures/ae-measurements/aegp-suite-probe-ae26.3.txt) | suite availability |
+| [ae-sdk.md](ae-sdk.md) | SDK compatibility |
+
+The PoC is a test tool, not the integration. It writes only into an untitled
+project, inside its own scratch comp.
+
+## Matrix
+
+| Capability | Native AEGP | CEP fallback | Notes |
+| --- | --- | --- | --- |
+| Read composition | **Verified** | Not yet tested | Comp settings, layer count and AE's default camera distance (2666.67 for 1920 wide). |
+| Read layers | **Verified** | Not yet tested | Enumeration, object type, AE layer id, 3D and null flags, parent. Layer name needs the source-name fallback. |
+| Read transforms | **Verified** | Not yet tested | All transform properties with match names and keyframe counts, plus the layer-to-world matrix. |
+| Read cameras | **Verified** | Not yet tested | Camera type, film size, zoom, focus distance; light type, intensity, cone angle. |
+| Write transforms | **Verified** | Not yet tested | Position, rotation X, orientation and camera zoom set and read back exactly. |
+| Write keyframes | **Verified** | Not yet tested | Batch add on 3D spatial, 3-dimension and 1D properties; time and value round-trip. |
+| Preserve interpolation | **Verified** | Not yet tested | Linear, Bezier, hold, eases and spatial tangents round-trip and survive value edits. |
+| Detect project changes | **Partially supported** | Not yet tested | No change event; idle polling and the command hook only catch coarse changes. |
+
+Notes on each row:
+
+- **Read composition:** the PoC read width and height, pixel aspect, frame
+  rate, frame duration, duration, item id and name, the project's items and the
+  active item.
+- **Read layers:**
+  - Everything listed in the matrix came back correctly for nulls, a camera and
+    a light, including the AE layer id and in point, offset and stretch.
+  - `AEGP_GetLayerName` returns an **empty name** for layers that show their
+    source name (nulls created by the SDK). Read the source name too.
+- **Read transforms:**
+  - Covered: anchor point, position, scale, orientation, rotation X/Y/Z,
+    opacity, plus camera and light properties.
+  - Each gives match name, stream type, keyframe count, time-varying flag and
+    value.
+  - `AEGP_GetLayerToWorldXform` gives the world matrix.
+- **Write transforms:**
+  - Uses `AEGP_SetStreamValue`, which per the SDK works only on properties
+    **without** keyframes.
+  - Parenting (`AEGP_SetLayerParent`) set and read back.
+- **Write keyframes:**
+  - Batched with `AEGP_StartAddKeyframes` … `AEGP_EndAddKeyframes`, on
+    Position, Scale and Opacity.
+  - `AEGP_SetKeyframeValue` edits an existing key.
+- **Preserve interpolation:**
+  - Linear, Bezier and hold interpolation, temporal ease (speed and influence,
+    one per dimension on Scale) and spatial tangents set, then read back
+    exactly.
+  - Changing one key's value left every key's interpolation, ease, flags and
+    tangents unchanged.
+  - Influence is a **fraction 0–1** in the C++ SDK (ExtendScript uses 0–100).
+    An out-of-range value is **silently clamped to 1, with no error**, so RAF 3D
+    must validate before writing.
+- **Detect project changes:**
+  - The idle hook (main thread, a few calls a second) polls the dirty flag,
+    project name, item count and layer count. It saw a comp being added
+    (items 5→8, layers 4→8).
+  - It did **not** notice keyframes being undone: no counter it watches
+    changed.
+  - The command hook sees AE's commands, including the History undo steps. AE
+    issued an undo there as command -1048580.
+  - Fine-grained sync needs per-layer revision checks, comparing values or
+    keyframe counts, by polling. Not built yet.
+
+### Further areas investigated
+
+| Area | Native AEGP | Notes |
+| --- | --- | --- |
+| Plugin loading and registration | **Verified** | See below. |
+| SDK version compatibility | **Verified** | All 13 suites the PoC uses were acquired; see [ae-sdk.md](ae-sdk.md). |
+| Project and composition access | **Verified** | See "Read composition". |
+| Layer enumeration | **Verified** | See "Read layers". |
+| Camera and light access | **Verified** | See "Read cameras". |
+| Transform stream access | **Verified** | See "Read / Write transforms". |
+| Keyframe reading and writing | **Verified** | See "Write keyframes". |
+| Keyframe interpolation | **Verified** | See "Preserve interpolation". |
+| Separated dimensions | **Verified** | See below. |
+| Expressions | **Verified** | See below. |
+| Undo grouping | **Verified** | See below. |
+| Menu integration | **Verified** | See below. |
+| Plugin lifecycle | **Verified** | See below. |
+| Threading and callback restrictions | **Verified** (documented rules followed; no violations attempted) | See below. |
+
+Details:
+
+- **Plugin loading and registration.**
+  - AE 26.3 loaded the `.aex` from `Support Files\Plug-ins\RAF3D\` and called
+    `EntryPointFunc` once, on the main thread, with API version 126.3.
+  - Installing needs administrator rights (Program Files).
+- **Separated dimensions.**
+  - `AEGP_SetDimensionsSeparated` and `AEGP_AreDimensionsSeparated` work.
+  - Follower 0 is `ADBE Position_0`. Keys on it interpolate (400 at 0.5 s
+    between 0 and 800).
+  - After separation the leader Position reports 0 keyframes, without an
+    error.
+- **Expressions.**
+  - `AEGP_SetExpression` / `AEGP_GetExpression` and the enabled state work.
+  - **AE evaluates** the expression for RAF 3D: the value at 1 s was 10 after
+    the expression and 0 before it. RAF 3D can therefore ask AE for
+    expression values (its "host samples") without evaluating expressions
+    itself.
+- **Undo grouping.**
+  - Each `AEGP_StartUndoGroup` / `AEGP_EndUndoGroup` pair became **one**
+    Edit > History entry with the given name, for example "Undo RAF 3D PoC:
+    write keyframes". This covered 3 batched properties and 15 interpolation,
+    ease and tangent calls.
+  - Undoing to it removed all those keyframes and kept the earlier groups'
+    edits.
+- **Menu integration.**
+  - "RAF 3D Integration Probe" was inserted into the Window menu, sorted
+    alphabetically, and clicking it ran the command hook (run 3 in session 1).
+  - Items stay disabled until AE calls the update-menu hook, which happens
+    when a menu is drawn on screen.
+- **Plugin lifecycle.**
+  - Entry point once at launch.
+  - The idle hook ran continuously: 1792 calls in session 1.
+  - The death hook ran on quit.
+  - AE keeps the `.aex` loaded until it exits, so the file can't be replaced or
+    removed while AE runs.
+- **Threading and callback restrictions.**
+  - The entry point, command, update-menu, idle and death hooks all ran on
+    AE's main thread (one thread id).
+  - A worker thread called `AEGP_CauseIdleRoutinesToBeCalled`. Its function
+    pointer was fetched on the main thread, as documented. The idle hook then
+    ran on the main thread within about 1 ms (301 ms including the worker's
+    300 ms sleep).
+  - This is the wake path the IPC thread will use. No AE call was made off the
+    main thread.
+
+## CEP fallback
+
+No CEP panel exists yet, so every CEP cell is **Not yet tested**.
+
+The ExtendScript probes (`probe1-5.jsx`, run from AE's Scripts menu) already
+read comps, layers, transforms, cameras and keyframes with interpolation. They
+are the basis of [coordinate-systems.md](coordinate-systems.md) and
+[animation.md](animation.md). They did not test a CEP panel, writing through
+CEP, or change detection.
+
+## Limits of this verification
+
+- **One environment.** One AE version (26.3) on one Windows machine,
+  measuring scratch layers created by the PoC, plus whatever the user's AE had
+  loaded.
+- **Not tested:**
+  - layer ids across save and reopen;
+  - text, shape and 3D-model layers;
+  - time-remapped or stretched layers;
+  - layers inside precomps;
+  - effects;
+  - spatial Bezier written through `AEGP_SetKeyframeSpatialTangents` on 2D
+    layers;
+  - roving keyframes;
+  - the auto-Bezier / continuous flags;
+  - writing to a key that has an expression;
+  - large projects (performance);
+  - AE's own Undo with nested or failed groups.
+- **The 28 checks** are those in `IntegrationPoc.cpp`.
+- **UI checks were made by eye.** The menu click, History entries and undo
+  result were confirmed from screenshots; the logs record their effects.

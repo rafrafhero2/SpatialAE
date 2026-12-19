@@ -55,16 +55,21 @@ QJsonArray writeEase(const QList<TemporalEase> &ease)
     return out;
 }
 
+QJsonArray writeValue(const anim::Value &value)
+{
+    QJsonArray out;
+    for (int d = 0; d < value.dimensions; ++d)
+        out.append(value.v[static_cast<size_t>(d)]);
+    return out;
+}
+
 QJsonArray writeKeyframes(const QList<Keyframe> &keys)
 {
     QJsonArray out;
     for (const Keyframe &k : keys) {
-        QJsonArray value;
-        for (int d = 0; d < k.value.dimensions; ++d)
-            value.append(k.value.v[static_cast<size_t>(d)]);
         out.append(QJsonObject{
             {QStringLiteral("time"), k.time},
-            {QStringLiteral("value"), value},
+            {QStringLiteral("value"), writeValue(k.value)},
             {QStringLiteral("in"), anim::interpolationName(k.inInterpolation)},
             {QStringLiteral("out"), anim::interpolationName(k.outInterpolation)},
             {QStringLiteral("inEase"), writeEase(k.inEase)},
@@ -85,15 +90,24 @@ QJsonArray writeAnimation(const AnimationContainer &animation)
 {
     QJsonArray out;
     for (const Channel &c : animation.channels()) {
+        QJsonArray hostSamples;
+        for (const anim::ExpressionSample &e : c.expression.hostSamples) {
+            hostSamples.append(QJsonObject{{QStringLiteral("time"), e.time},
+                                           {QStringLiteral("value"), writeValue(e.value)}});
+        }
         QJsonObject channel{
             {QStringLiteral("property"), c.property},
             {QStringLiteral("dimensions"), c.dimensions},
-            {QStringLiteral("spatial"), c.spatial},
+            {QStringLiteral("kind"), anim::channelKindName(c.kind)},
             {QStringLiteral("separated"), c.separated},
             {QStringLiteral("expression"),
              QJsonObject{{QStringLiteral("text"), c.expression.text},
-                         {QStringLiteral("enabled"), c.expression.enabled}}},
+                         {QStringLiteral("enabled"), c.expression.enabled},
+                         {QStringLiteral("error"), c.expression.error},
+                         {QStringLiteral("hostSamples"), hostSamples}}},
         };
+        if (c.staticValue)
+            channel.insert(QStringLiteral("value"), writeValue(*c.staticValue));
         if (c.separated) {
             QJsonArray tracks;
             for (const QList<Keyframe> &track : c.separatedKeyframes)
@@ -348,6 +362,18 @@ anim::Interpolation readInterpolation(Reader &r, const QJsonObject &o, const QSt
     return result;
 }
 
+anim::Value readValue(Reader &r, const QJsonObject &o, const QString &k, const QString &path, bool required)
+{
+    anim::Value value;
+    const QList<double> n = r.numbers(r.array(o, k, path, required), Reader::join(path, k), 1, anim::kMaxDimensions);
+    if (n.isEmpty())
+        return value;
+    value.dimensions = static_cast<int>(n.size());
+    for (qsizetype d = 0; d < n.size(); ++d)
+        value.v[static_cast<size_t>(d)] = n.at(d);
+    return value;
+}
+
 QList<Keyframe> readKeyframes(Reader &r, const QJsonArray &a, const QString &path)
 {
     QList<Keyframe> out;
@@ -360,12 +386,7 @@ QList<Keyframe> readKeyframes(Reader &r, const QJsonArray &a, const QString &pat
         const QJsonObject o = a.at(i).toObject();
         Keyframe k;
         k.time = r.number(o, QStringLiteral("time"), p, 0.0, true);
-        const QList<double> value = r.numbers(r.array(o, QStringLiteral("value"), p, true),
-                                              Reader::join(p, QStringLiteral("value")), 1,
-                                              anim::kMaxDimensions);
-        k.value.dimensions = static_cast<int>(value.size());
-        for (qsizetype d = 0; d < value.size(); ++d)
-            k.value.v[static_cast<size_t>(d)] = value.at(d);
+        k.value = readValue(r, o, QStringLiteral("value"), p, true);
         k.inInterpolation = readInterpolation(r, o, QStringLiteral("in"), p);
         k.outInterpolation = readInterpolation(r, o, QStringLiteral("out"), p);
         k.inEase = readEase(r, r.array(o, QStringLiteral("inEase"), p), Reader::join(p, QStringLiteral("inEase")));
@@ -395,12 +416,37 @@ AnimationContainer readAnimation(Reader &r, const QJsonArray &a, const QString &
         Channel c;
         c.property = r.string(o, QStringLiteral("property"), p, {}, true);
         c.dimensions = static_cast<int>(r.integer(o, QStringLiteral("dimensions"), p, 1, true));
-        c.spatial = r.boolean(o, QStringLiteral("spatial"), p, false);
+        if (o.contains(QStringLiteral("kind"))) {
+            const QString kind = r.string(o, QStringLiteral("kind"), p);
+            if (!r.failed() && !anim::channelKindFromName(kind, &c.kind))
+                r.fail(Reader::join(p, QStringLiteral("kind")), QStringLiteral("unknown channel kind '%1'").arg(kind));
+        } else {
+            // Format version 1 stored only a spatial flag.
+            c.kind = r.boolean(o, QStringLiteral("spatial"), p, false) ? anim::ChannelKind::Spatial
+                                                                       : anim::ChannelKind::Generic;
+        }
+        if (o.contains(QStringLiteral("value")))
+            c.staticValue = readValue(r, o, QStringLiteral("value"), p, true);
         c.separated = r.boolean(o, QStringLiteral("separated"), p, false);
         const QJsonObject expr = r.object(o, QStringLiteral("expression"), p);
         const QString exprPath = Reader::join(p, QStringLiteral("expression"));
         c.expression.text = r.string(expr, QStringLiteral("text"), exprPath);
         c.expression.enabled = r.boolean(expr, QStringLiteral("enabled"), exprPath, false);
+        c.expression.error = r.string(expr, QStringLiteral("error"), exprPath);
+        const QJsonArray samples = r.array(expr, QStringLiteral("hostSamples"), exprPath);
+        const QString samplesPath = Reader::join(exprPath, QStringLiteral("hostSamples"));
+        for (qsizetype si = 0; si < samples.size() && !r.failed(); ++si) {
+            const QString sp = Reader::index(samplesPath, si);
+            if (!samples.at(si).isObject()) {
+                r.fail(sp, QStringLiteral("expected an object"));
+                break;
+            }
+            const QJsonObject so = samples.at(si).toObject();
+            anim::ExpressionSample sample;
+            sample.time = r.number(so, QStringLiteral("time"), sp, 0.0, true);
+            sample.value = readValue(r, so, QStringLiteral("value"), sp, true);
+            c.expression.hostSamples.append(sample);
+        }
         if (c.separated) {
             const QJsonArray tracks = r.array(o, QStringLiteral("separatedKeyframes"), p, true);
             const QString tracksPath = Reader::join(p, QStringLiteral("separatedKeyframes"));

@@ -23,6 +23,12 @@ raf3d_add_unit_test(tst_aecoordinates unit/tst_aecoordinates.cpp)
 target_compile_definitions(tst_aecoordinates PRIVATE
     RAF3D_AE_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-measurements")
 raf3d_add_unit_test(tst_cameramath unit/tst_cameramath.cpp)
+raf3d_add_unit_test(tst_animtime unit/tst_animtime.cpp)
+raf3d_add_unit_test(tst_animsampling unit/tst_animsampling.cpp)
+foreach(test IN ITEMS tst_animtime tst_animsampling)
+    target_compile_definitions(${test} PRIVATE
+        RAF3D_AE_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-measurements")
+endforeach()
 
 # Launches the real application, loads the QML shell, waits for a rendered
 # frame and fails on any QML warning or reported problem.

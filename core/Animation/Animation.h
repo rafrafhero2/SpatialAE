@@ -9,22 +9,29 @@
 #include <QtCore/QStringList>
 
 #include <array>
+#include <optional>
 
 namespace raf3d::anim {
 
-// Animation containers: the data model only.
+// Animation containers.
 //
 // These types store keyframes with enough detail to round-trip After Effects
 // animation without flattening it (interpolation per side, temporal ease per
 // dimension, spatial tangents, hold keys, separated dimensions, expressions).
-// Sampling/evaluation is NOT implemented here yet, and expressions are stored
-// as text only: RAF 3D does not evaluate them. See docs/scene-data.md.
+// Sampling is in Animation/Sampling.h, time conversion in Animation/Time.h.
+// Expressions are stored, never evaluated: RAF 3D has no expression engine.
+// See docs/animation.md.
 
 // Property paths of channels SceneData knows about. Other paths are allowed
 // and preserved (for example AE properties RAF 3D does not edit).
 namespace property {
 inline constexpr QLatin1StringView kPosition{"transform.position"};
 inline constexpr QLatin1StringView kRotation{"transform.rotation"};
+// After Effects' separate rotation properties (degrees), kept as AE stores them.
+inline constexpr QLatin1StringView kOrientation{"transform.orientation"};
+inline constexpr QLatin1StringView kRotationX{"transform.rotationX"};
+inline constexpr QLatin1StringView kRotationY{"transform.rotationY"};
+inline constexpr QLatin1StringView kRotationZ{"transform.rotationZ"};
 inline constexpr QLatin1StringView kScale{"transform.scale"};
 inline constexpr QLatin1StringView kPivot{"transform.pivot"};
 inline constexpr QLatin1StringView kOpacity{"transform.opacity"};
@@ -53,7 +60,9 @@ struct Value
 };
 
 // After Effects temporal ease for one dimension: speed in units/second and
-// influence in percent (0.1 - 100).
+// influence in percent (0 - 100). AE reports influence 0 on the unused sides
+// of the first and last key. For spatial channels the speed is along the path
+// (units/second of arc length).
 struct TemporalEase
 {
     double speed = 0.0;
@@ -63,17 +72,21 @@ struct TemporalEase
 
 struct Keyframe
 {
-    double time = 0.0; // seconds from composition start
+    double time = 0.0; // composition time in seconds (see Animation/Time.h)
     Value value;
     Interpolation inInterpolation = Interpolation::Linear;
     Interpolation outInterpolation = Interpolation::Linear;
-    // One entry per value dimension (AE stores ease per dimension for
-    // non-spatial multi-dimensional properties, one for spatial ones).
+    // One entry per value dimension for generic channels, one entry for
+    // spatial and orientation channels. Empty means "AE default": speed 0,
+    // influence 16.666667 on Bezier sides, the segment's average speed on
+    // linear sides.
     QList<TemporalEase> inEase;
     QList<TemporalEase> outEase;
     bool temporalContinuous = false;
     bool temporalAutoBezier = false;
-    // Spatial properties only (position, point of interest).
+    // Spatial channels: path tangents relative to the key value (AE
+    // keyInSpatialTangent/keyOutSpatialTangent). AE also reports values here
+    // for Orientation; they are preserved and ignored by sampling.
     math::Vec3 inTangent;
     math::Vec3 outTangent;
     bool spatialContinuous = false;
@@ -83,19 +96,55 @@ struct Keyframe
     bool operator==(const Keyframe &) const = default;
 };
 
-// An expression attached to a property. Stored and preserved, never evaluated.
+// A value After Effects computed for an expression at one time, read from
+// the host (AE valueAtTime with the expression applied).
+struct ExpressionSample
+{
+    double time = 0.0;
+    Value value;
+    bool operator==(const ExpressionSample &) const = default;
+};
+
+// An expression attached to a property: stored and preserved, never evaluated.
+//
+// AE keeps `enabled` true for an expression that fails and reports the
+// failure in `error`; it then uses the pre-expression value (measured).
+// `hostSamples` caches values AE evaluated, so RAF can show the real result
+// at those times without evaluating anything itself.
 struct Expression
 {
     QString text;
     bool enabled = false;
+    QString error; // AE expressionError at the last sync; empty = none
+    QList<ExpressionSample> hostSamples; // strictly increasing times
+
+    // True when AE applies the expression: enabled, non-empty, no error.
+    [[nodiscard]] bool isActive() const { return enabled && !text.isEmpty() && error.isEmpty(); }
     bool operator==(const Expression &) const = default;
+};
+
+// How a channel's keyframes interpolate between values (measured in AE 26.3).
+enum class ChannelKind {
+    // Each dimension separately, with its own temporal ease (scale, rotation,
+    // opacity, separated dimensions, ...).
+    Generic,
+    // Along a Bezier path through the key values with spatial tangents; one
+    // temporal ease applied to the distance travelled (position, anchor
+    // point, point of interest).
+    Spatial,
+    // Shortest-path rotation between the keys' Euler XYZ orientations
+    // (AE Orientation); one temporal ease.
+    Orientation,
 };
 
 struct Channel
 {
     QString property; // e.g. property::kPosition
     int dimensions = 1;
-    bool spatial = false;
+    ChannelKind kind = ChannelKind::Generic;
+    // Value when the property has no keyframes (per dimension for separated
+    // channels whose track is empty). Empty when unknown.
+    std::optional<Value> staticValue;
     // Separated dimensions (AE "Separate Dimensions"): `keyframes` is empty and
     // `separatedKeyframes` has one scalar keyframe list per dimension.
     bool separated = false;
@@ -104,6 +153,7 @@ struct Channel
     Expression expression;
 
     [[nodiscard]] bool isAnimated() const;
+    [[nodiscard]] bool isSpatial() const { return kind == ChannelKind::Spatial; }
     bool operator==(const Channel &) const = default;
 };
 
@@ -132,10 +182,13 @@ private:
 
 // Empty list when the channel is consistent: known dimensions, keyframe times
 // finite and strictly increasing, value dimensions matching, ease lists sized
-// per dimension, influences in (0, 100], separated layout consistent.
+// for the kind, influences in [0, 100], separated layout consistent, static
+// value and expression samples matching the dimensions.
 QStringList validateChannel(const Channel &channel);
 
 QString interpolationName(Interpolation interpolation);
 bool interpolationFromName(QStringView name, Interpolation *out);
+QString channelKindName(ChannelKind kind);
+bool channelKindFromName(QStringView name, ChannelKind *out);
 
 } // namespace raf3d::anim
