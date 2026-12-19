@@ -24,3 +24,17 @@ add_test(NAME app_smoke_test
 set_tests_properties(app_smoke_test PROPERTIES
     TIMEOUT 60
     LABELS "smoke")
+
+# Viewport prototype: pure gizmo/camera math and an end-to-end smoke run.
+if(RAF3D_BUILD_PROTOTYPES)
+    raf3d_add_unit_test(tst_gizmomath unit/tst_gizmomath.cpp)
+    target_link_libraries(tst_gizmomath PRIVATE raf3d_viewport_math)
+
+    # Builds the demo scene, picks, drags the gizmo, reparents and toggles
+    # orthographic; exits non-zero on any failed check or QML warning.
+    add_test(NAME viewport_prototype_smoke_test
+        COMMAND raf3d_viewport_prototype --smoke-test --log-stderr)
+    set_tests_properties(viewport_prototype_smoke_test PROPERTIES
+        TIMEOUT 60
+        LABELS "smoke;prototype")
+endif()

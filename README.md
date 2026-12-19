@@ -80,6 +80,17 @@ Crash dumps: `%LOCALAPPDATA%\RAF3D\crashes`.
 Standard Qt logging rules also work, for example
 `set QT_LOGGING_RULES=raf3d.*.debug=true`.
 
+## Viewport prototype
+
+`RAF3D_ViewportPrototype.exe` (built next to `RAF3D.exe`) is the Qt Quick 3D
+feasibility prototype: picking, selection outlines, transform gizmos, overlays,
+navigation, hierarchy and a scripted benchmark. Findings and the recommended
+viewport strategy: [docs/prototypes/viewport-prototype-report.md](docs/prototypes/viewport-prototype-report.md).
+
+```powershell
+build\windows-msvc\bin\Release\RAF3D_ViewportPrototype.exe [--smoke-test] [--benchmark <report.md>]
+```
+
 ## Repository layout
 
 ```text
@@ -87,6 +98,7 @@ app/        Executable: startup, command line, crash handling, fatal errors
 core/       UI-independent C++ logic (Qt Core only)
 ui/         QML module RAF3D.UI: view models (C++) and the QML shell
 tests/      Qt Test unit tests and the application smoke test
+prototypes/ Technical prototypes (viewport feasibility; built when RAF3D_BUILD_PROTOTYPES=ON)
 cmake/      Shared CMake modules and templates
 scripts/    Developer scripts
 docs/       Architecture, code style and decision records

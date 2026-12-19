@@ -19,6 +19,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 option(RAF3D_BUILD_TESTS "Build RAF 3D unit and smoke tests" ON)
 option(RAF3D_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+option(RAF3D_BUILD_PROTOTYPES "Build technical prototypes (prototypes/)" ON)
 option(RAF3D_DEPLOY_ON_BUILD
     "Run windeployqt after building the app so it launches from the build tree" ON)
 
@@ -63,6 +64,10 @@ configure_file(
 add_subdirectory(core)
 add_subdirectory(ui)
 add_subdirectory(app)
+
+if(RAF3D_BUILD_PROTOTYPES)
+    add_subdirectory(prototypes/viewport)
+endif()
 
 if(RAF3D_BUILD_TESTS)
     enable_testing()

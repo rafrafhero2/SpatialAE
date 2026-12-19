@@ -104,3 +104,20 @@ every file can use every other module type without extra imports.
 - `app_smoke_test`: runs `RAF3D.exe --smoke-test`, which loads the real QML
   shell, waits for the first rendered frame, and fails on any QML warning or
   reported problem.
+- `tst_gizmomath`: unit tests for the viewport prototype's gizmo/camera math.
+- `viewport_prototype_smoke_test`: runs the viewport prototype's end-to-end
+  checks (picking, gizmo drag, reparenting, orthographic, navigation isolation).
+
+## Viewport direction
+
+The viewport prototype (`prototypes/viewport/`) confirmed Qt Quick 3D for the
+editor viewport. The rules that carry forward (details and measurements in
+[prototypes/viewport-prototype-report.md](prototypes/viewport-prototype-report.md)):
+
+- SceneData stays authoritative in C++; render nodes are QML delegates created
+  and driven by a C++ bridge (Qt 6.10 keeps Node/Model C++ classes private).
+- Scene sync is incremental, keyed by stable ID; nodes are reused, not rebuilt
+  (bulk node removal is superlinear in Qt Quick 3D 6.10).
+- Gizmos render in a transparent overlay View3D; overlays refresh on demand.
+- Dense helpers use instancing; discrete Models are budgeted (~1,000 for
+  interactive scenes on the reference machine).
