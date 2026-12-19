@@ -1,0 +1,74 @@
+#pragma once
+
+#include "Diagnostics/ErrorReporter.h"
+
+#include <QtCore/QObject>
+#include <QtCore/QPointer>
+#include <QtCore/QString>
+#include <QtQml/qqmlregistration.h>
+
+namespace raf3d::ui {
+
+// Application-level view model: the single entry point the editor shell uses
+// to read application information and to report problems.
+//
+// Created and owned by C++ (raf3d::app::Application) and handed to Main.qml as
+// a required property. QML cannot instantiate it.
+class AppViewModel final : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("AppViewModel is provided by the application.")
+
+    Q_PROPERTY(QString applicationName READ applicationName CONSTANT)
+    Q_PROPERTY(QString version READ version CONSTANT)
+    Q_PROPERTY(QString buildConfiguration READ buildConfiguration CONSTANT)
+    Q_PROPERTY(QString qtVersion READ qtVersion CONSTANT)
+    Q_PROPERTY(QString logFilePath READ logFilePath CONSTANT)
+    Q_PROPERTY(bool diagnosticsEnabled READ diagnosticsEnabled CONSTANT)
+    Q_PROPERTY(QString statusMessage READ statusMessage NOTIFY statusMessageChanged)
+    Q_PROPERTY(bool hostConnected READ hostConnected NOTIFY hostConnectedChanged)
+    Q_PROPERTY(int errorCount READ errorCount NOTIFY errorCountChanged)
+
+public:
+    explicit AppViewModel(diagnostics::ErrorReporter &errorReporter, QString logFilePath,
+                          bool diagnosticsEnabled, QObject *parent = nullptr);
+
+    [[nodiscard]] QString applicationName() const;
+    [[nodiscard]] QString version() const;
+    [[nodiscard]] QString buildConfiguration() const;
+    [[nodiscard]] QString qtVersion() const;
+    [[nodiscard]] QString logFilePath() const { return m_logFilePath; }
+    [[nodiscard]] bool diagnosticsEnabled() const { return m_diagnosticsEnabled; }
+    [[nodiscard]] QString statusMessage() const { return m_statusMessage; }
+    // No After Effects integration exists yet; always false for now.
+    [[nodiscard]] bool hostConnected() const { return false; }
+    [[nodiscard]] int errorCount() const { return m_errorCount; }
+
+    void setStatusMessage(const QString &message);
+
+    // Called from QML when presentation code hits a problem it cannot handle.
+    Q_INVOKABLE void reportUiError(const QString &message, const QString &details = {});
+    // Opens the folder containing the current log file in Explorer.
+    Q_INVOKABLE bool openLogFolder();
+    // Raises a deliberate error so the reporting path can be verified by hand.
+    Q_INVOKABLE void raiseTestError();
+
+signals:
+    void statusMessageChanged();
+    void hostConnectedChanged();
+    void errorCountChanged();
+    // Emitted for Warning and worse, for transient presentation (toasts).
+    void errorRaised(int severity, const QString &source, const QString &message);
+
+private:
+    void onReported(const diagnostics::ErrorReport &report);
+
+    QPointer<diagnostics::ErrorReporter> m_errorReporter;
+    QString m_logFilePath;
+    QString m_statusMessage;
+    int m_errorCount = 0;
+    bool m_diagnosticsEnabled = false;
+};
+
+} // namespace raf3d::ui

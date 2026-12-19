@@ -1,0 +1,59 @@
+# raf3d_ui: the QML module "RAF3D.UI" plus the C++ view models it binds to.
+#
+# QML owns presentation only. Authoritative state lives in C++ (core) and is
+# reached exclusively through the view models in ViewModels/.
+
+qt_add_library(raf3d_ui STATIC)
+
+set(RAF3D_QML_FILES
+    qml/Main.qml
+    qml/Theme/Theme.qml
+    qml/Components/PanelFrame.qml
+    qml/Components/ToolbarButton.qml
+    qml/Components/EmptyState.qml
+    qml/Components/ErrorToast.qml
+    qml/Panels/MainToolbar.qml
+    qml/Panels/SceneHierarchyPanel.qml
+    qml/Panels/ViewportPanel.qml
+    qml/Panels/InspectorPanel.qml
+    qml/Panels/TimelinePanel.qml
+    qml/Panels/StatusBar.qml
+    qml/Panels/AboutDialog.qml
+)
+
+# Files live in sub-folders on disk for organization, but are flattened into
+# the module root in resources so every file can use every other type without
+# extra imports.
+foreach(qml_file IN LISTS RAF3D_QML_FILES)
+    get_filename_component(qml_name "${qml_file}" NAME)
+    set_source_files_properties("${qml_file}" PROPERTIES QT_RESOURCE_ALIAS "${qml_name}")
+endforeach()
+
+set_source_files_properties(qml/Theme/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+
+qt_add_qml_module(raf3d_ui
+    URI RAF3D.UI
+    VERSION 1.0
+    CLASS_NAME RAF3D_UIPlugin
+    # Must end in the URI path (RAF3D/UI) so qmllint/qmlls can resolve it.
+    OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/qml/RAF3D/UI"
+    QML_FILES ${RAF3D_QML_FILES}
+    SOURCES
+        ViewModels/AppViewModel.cpp
+        ViewModels/AppViewModel.h
+)
+
+target_include_directories(raf3d_ui
+    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
+    # Generated type registrations include view-model headers by file name.
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/ViewModels")
+
+target_link_libraries(raf3d_ui
+    PUBLIC
+        raf3d::core
+        Qt6::Gui
+        Qt6::Qml
+        Qt6::Quick
+    PRIVATE
+        raf3d::compile_options
+)

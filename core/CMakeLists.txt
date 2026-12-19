@@ -1,0 +1,25 @@
+# raf3d_core: UI-independent application logic.
+#
+# Depends on Qt Core only. Must never depend on Qt Gui, Qml or Quick so that
+# scene, math and integration logic stays testable without a UI.
+
+qt_add_library(raf3d_core STATIC
+    Diagnostics/ErrorReporter.cpp
+    Diagnostics/ErrorReporter.h
+    Diagnostics/Logging.cpp
+    Diagnostics/Logging.h
+)
+add_library(raf3d::core ALIAS raf3d_core)
+
+target_include_directories(raf3d_core
+    PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+        "${PROJECT_BINARY_DIR}/generated"
+)
+
+target_link_libraries(raf3d_core
+    PUBLIC
+        Qt6::Core
+    PRIVATE
+        raf3d::compile_options
+)

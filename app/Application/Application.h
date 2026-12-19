@@ -1,0 +1,51 @@
+#pragma once
+
+#include "Application/CommandLine.h"
+
+#include <memory>
+
+class QGuiApplication;
+class QQmlApplicationEngine;
+
+namespace raf3d::diagnostics {
+class ErrorReporter;
+}
+namespace raf3d::ui {
+class AppViewModel;
+}
+
+namespace raf3d::app {
+
+// Owns the process lifetime: logging, crash handling, the Qt application
+// object, the error reporter, view models and the QML engine.
+//
+// Member order defines destruction order: the QML engine is destroyed before
+// the view models it references, those before the error reporter, and the
+// Qt application object last.
+class Application
+{
+public:
+    // Entry point used by main(). Returns the process exit code.
+    static int run(int argc, char *argv[]);
+
+    Application(const Application &) = delete;
+    Application &operator=(const Application &) = delete;
+    ~Application();
+
+private:
+    explicit Application(const CommandLineResult &commandLine);
+
+    int exec(int &argc, char **argv);
+    void initializeDiagnostics();
+    bool loadUserInterface();
+    int runSmokeTest();
+
+    CommandLineResult m_commandLine;
+    std::unique_ptr<QGuiApplication> m_qtApp;
+    std::unique_ptr<diagnostics::ErrorReporter> m_errorReporter;
+    std::unique_ptr<ui::AppViewModel> m_appViewModel;
+    std::unique_ptr<QQmlApplicationEngine> m_engine;
+    int m_qmlWarningCount = 0;
+};
+
+} // namespace raf3d::app

@@ -1,0 +1,26 @@
+find_package(Qt6 REQUIRED COMPONENTS Test)
+
+# Adds a Qt Test executable linked against raf3d_core and registers it with CTest.
+function(raf3d_add_unit_test name)
+    qt_add_executable(${name} ${ARGN})
+    target_link_libraries(${name} PRIVATE raf3d::core raf3d::compile_options Qt6::Test)
+    set_target_properties(${name} PROPERTIES FOLDER "tests")
+    add_test(NAME ${name} COMMAND ${name})
+    set_tests_properties(${name} PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        # Test executables are not run through windeployqt; load Qt from its install.
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+        LABELS "unit")
+endfunction()
+
+raf3d_add_unit_test(tst_errorreporter unit/tst_errorreporter.cpp)
+raf3d_add_unit_test(tst_logging unit/tst_logging.cpp)
+
+# Launches the real application, loads the QML shell, waits for a rendered
+# frame and fails on any QML warning or reported problem.
+add_test(NAME app_smoke_test
+    COMMAND raf3d --smoke-test --log-stderr
+            --log-dir "${CMAKE_CURRENT_BINARY_DIR}/smoke-logs")
+set_tests_properties(app_smoke_test PROPERTIES
+    TIMEOUT 60
+    LABELS "smoke")

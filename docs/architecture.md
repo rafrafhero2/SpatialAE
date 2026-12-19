@@ -1,0 +1,106 @@
+# Architecture
+
+This document describes what exists today. Planned subsystems are listed in
+`CLAUDE.md` and are added here only once they are implemented.
+
+## Layers
+
+```text
+┌─────────────────────────────────────────────┐
+│ app/   RAF3D.exe                            │  process lifetime, wiring
+│   Application ── owns ──► ErrorReporter     │
+│               ── owns ──► AppViewModel      │
+│               ── owns ──► QQmlApplicationEngine
+└──────────────┬──────────────────────────────┘
+               │ setInitialProperties({ appModel })
+┌──────────────▼──────────────────────────────┐
+│ ui/    QML module RAF3D.UI (static)         │  presentation only
+│   ViewModels/  C++ QObjects exposed to QML  │
+│   qml/         Main.qml, Panels, Components,│
+│                Theme (design tokens)        │
+└──────────────┬──────────────────────────────┘
+               │ uses
+┌──────────────▼──────────────────────────────┐
+│ core/  raf3d_core (Qt Core only)            │  logic, no UI dependency
+│   Diagnostics/ Logging, ErrorReporter       │
+└─────────────────────────────────────────────┘
+```
+
+Dependency rules:
+
+- `core` links **only** `Qt6::Core`. It must not include Qt Gui, Qml or Quick
+  headers, so it can be unit-tested without a UI and reused by future
+  integration code.
+- `ui` depends on `core`. QML files never hold authoritative state; they bind to
+  view-model properties and call `Q_INVOKABLE` methods.
+- `app` depends on both and is the only place that knows about process
+  startup, Win32 crash handling and the QML engine.
+
+## C++ ↔ QML contract
+
+- C++ types are registered declaratively (`QML_ELEMENT`) in the `RAF3D.UI`
+  module, which is built as a static library with `qt_add_qml_module` and
+  imported in `main.cpp` with `Q_IMPORT_QML_PLUGIN(RAF3D_UIPlugin)`.
+- View models are **created and owned by C++** and are `QML_UNCREATABLE`.
+- The root `Main.qml` declares `required property AppViewModel appModel`; the
+  application provides it through `QQmlApplicationEngine::setInitialProperties`.
+  Child panels receive it through their own `required property`. There are no
+  context properties and no global singletons holding state.
+- QML-side styling values come from the `Theme` singleton only.
+
+`AppViewModel` currently exposes: application name, version, build
+configuration, Qt version, log file path, status message, error count, and
+`hostConnected` (always `false` — no After Effects integration exists). It
+offers `reportUiError()`, `openLogFolder()` and `raiseTestError()`.
+
+## QML module layout
+
+QML files are organised in folders on disk (`Panels/`, `Components/`,
+`Theme/`) but flattened into the module root through `QT_RESOURCE_ALIAS`, so
+every file can use every other module type without extra imports.
+
+## Diagnostics
+
+### Logging (`core/Diagnostics/Logging`)
+
+- A process-wide Qt message handler writes every message to
+  `%LOCALAPPDATA%\RAF3D\logs\raf3d-<timestamp>.log`, to an attached debugger
+  (`OutputDebugString`) and optionally to stderr.
+- Categories: `raf3d.app`, `raf3d.core`, `raf3d.ui`, `raf3d.qml`, `raf3d.error`.
+- Debug messages are off unless `--verbose` is passed or `QT_LOGGING_RULES`
+  enables them.
+- Warnings and worse are flushed immediately; source file and line are
+  appended to them.
+- The 10 most recent log files are kept.
+
+### Error reporting (`core/Diagnostics/ErrorReporter`)
+
+- `ErrorReporter::report(severity, source, message, details)` is thread safe,
+  logs the report, keeps a bounded history (200) and emits `reported`.
+- `AppViewModel` listens with a queued connection and raises `errorRaised` for
+  warnings and worse; `Main.qml` shows them in an `ErrorToast` and the status
+  bar shows a problem count.
+- QML engine warnings are routed into the reporter (source `QML`).
+
+### Fatal errors and crashes (`app/Application`)
+
+- If the QML root object cannot be created, a native Win32 message box is
+  shown (no dependency on QML) and the process exits with code 1.
+- `SetUnhandledExceptionFilter` and `std::set_terminate` write a minidump to
+  `%LOCALAPPDATA%\RAF3D\crashes` and log the event.
+
+## Build configurations
+
+- Generator: Ninja Multi-Config, configurations `Debug` and `Release`.
+- Release builds keep a separate PDB (`/Zi /DEBUG /OPT:REF /OPT:ICF`) so crash
+  dumps can be symbolised.
+- `RAF3D_BUILD_CONFIG` is compiled in and shown in the About dialog.
+- CMake options: `RAF3D_BUILD_TESTS` (ON), `RAF3D_WARNINGS_AS_ERRORS` (OFF),
+  `RAF3D_DEPLOY_ON_BUILD` (ON).
+
+## Tests
+
+- `tst_errorreporter`, `tst_logging`: Qt Test unit tests for `core`.
+- `app_smoke_test`: runs `RAF3D.exe --smoke-test`, which loads the real QML
+  shell, waits for the first rendered frame, and fails on any QML warning or
+  reported problem.

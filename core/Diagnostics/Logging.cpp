@@ -1,0 +1,220 @@
+#include "Diagnostics/Logging.h"
+
+#include <QtCore/QDateTime>
+#include <QtCore/QDir>
+#include <QtCore/QFile>
+#include <QtCore/QFileInfo>
+#include <QtCore/QMutex>
+#include <QtCore/QMutexLocker>
+#include <QtCore/QThread>
+
+#include <cstdio>
+#include <memory>
+
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
+
+Q_LOGGING_CATEGORY(lcApp, "raf3d.app")
+Q_LOGGING_CATEGORY(lcCore, "raf3d.core")
+Q_LOGGING_CATEGORY(lcUi, "raf3d.ui")
+Q_LOGGING_CATEGORY(lcQml, "raf3d.qml")
+Q_LOGGING_CATEGORY(lcError, "raf3d.error")
+
+namespace raf3d::diagnostics {
+
+namespace {
+
+constexpr auto kLogFilePrefix = "raf3d-";
+constexpr auto kLogFileSuffix = ".log";
+
+struct LoggingState
+{
+    QMutex mutex;
+    std::unique_ptr<QFile> file;
+    LoggingOptions options;
+    QtMessageHandler previousHandler = nullptr;
+    bool installed = false;
+};
+
+LoggingState &state()
+{
+    static LoggingState instance;
+    return instance;
+}
+
+const char *typeTag(QtMsgType type)
+{
+    switch (type) {
+    case QtDebugMsg:
+        return "D";
+    case QtInfoMsg:
+        return "I";
+    case QtWarningMsg:
+        return "W";
+    case QtCriticalMsg:
+        return "E";
+    case QtFatalMsg:
+        return "F";
+    }
+    return "?";
+}
+
+void writeToSinks(LoggingState &s, QtMsgType type, const QString &line)
+{
+    const QByteArray utf8 = line.toUtf8() + '\n';
+
+    if (s.file && s.file->isOpen()) {
+        s.file->write(utf8);
+        // Flush warnings and worse immediately so they survive a crash.
+        if (type != QtDebugMsg && type != QtInfoMsg)
+            s.file->flush();
+    }
+
+    if (s.options.echoToStderr) {
+        std::fwrite(utf8.constData(), 1, static_cast<size_t>(utf8.size()), stderr);
+        std::fflush(stderr);
+    }
+
+#ifdef Q_OS_WIN
+    if (s.options.echoToDebugger) {
+        const QString withNewline = line + QLatin1Char('\n');
+        OutputDebugStringW(reinterpret_cast<const wchar_t *>(withNewline.utf16()));
+    }
+#endif
+}
+
+void messageHandler(QtMsgType type, const QMessageLogContext &context, const QString &message)
+{
+    const QString line = Logging::formatMessage(type, context, message);
+
+    LoggingState &s = state();
+    {
+        QMutexLocker lock(&s.mutex);
+        writeToSinks(s, type, line);
+        if (type == QtFatalMsg && s.file)
+            s.file->flush();
+    }
+    // For QtFatalMsg, Qt aborts the process after the handler returns.
+}
+
+void removeOldLogFiles(QDir dir, int keep)
+{
+    if (keep < 1)
+        keep = 1;
+
+    // File names embed a sortable timestamp, so name order is age order.
+    const QStringList files = dir.entryList(
+        {QLatin1String(kLogFilePrefix) + QLatin1Char('*') + QLatin1String(kLogFileSuffix)},
+        QDir::Files, QDir::Name);
+
+    // Keep (keep - 1) old files to make room for the new one.
+    const qsizetype excess = files.size() - (keep - 1);
+    for (qsizetype i = 0; i < excess; ++i)
+        dir.remove(files.at(i));
+}
+
+void applyFilterRules(bool verbose)
+{
+    // Qt-internal debug output is noisy; raf3d debug output is opt-in.
+    // QT_LOGGING_RULES in the environment still takes precedence.
+    QString rules = QStringLiteral("*.debug=false\n");
+    if (verbose)
+        rules += QStringLiteral("raf3d.*.debug=true\n");
+    QLoggingCategory::setFilterRules(rules);
+}
+
+} // namespace
+
+QString Logging::formatMessage(QtMsgType type, const QMessageLogContext &context,
+                               const QString &message)
+{
+    QString line = QDateTime::currentDateTime().toString(Qt::ISODateWithMs);
+    line += QLatin1String(" [") + QLatin1String(typeTag(type)) + QLatin1String("] ");
+
+    line += QLatin1String(context.category ? context.category : "default");
+    line += QLatin1String(" (") +
+            QString::number(reinterpret_cast<quintptr>(QThread::currentThreadId()), 16) +
+            QLatin1String(") ");
+    line += message;
+
+    // Source location is only useful for problems; keep debug lines short.
+    if (type != QtDebugMsg && type != QtInfoMsg && context.file) {
+        line += QLatin1String(" [") + QFileInfo(QString::fromUtf8(context.file)).fileName() +
+                QLatin1Char(':') + QString::number(context.line) + QLatin1Char(']');
+    }
+    return line;
+}
+
+bool Logging::initialize(const LoggingOptions &options, QString *errorMessage)
+{
+    LoggingState &s = state();
+    QString error;
+
+    {
+        QMutexLocker lock(&s.mutex);
+        s.options = options;
+        s.file.reset();
+
+        if (!options.logDirectory.isEmpty()) {
+            QDir dir(options.logDirectory);
+            if (!dir.mkpath(QStringLiteral("."))) {
+                error = QStringLiteral("Cannot create log directory: %1").arg(options.logDirectory);
+            } else {
+                removeOldLogFiles(dir, options.maxLogFiles);
+
+                const QString fileName =
+                    QLatin1String(kLogFilePrefix) +
+                    QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz")) +
+                    QLatin1String(kLogFileSuffix);
+
+                auto file = std::make_unique<QFile>(dir.absoluteFilePath(fileName));
+                if (file->open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+                    s.file = std::move(file);
+                } else {
+                    error = QStringLiteral("Cannot open log file %1: %2")
+                                .arg(file->fileName(), file->errorString());
+                }
+            }
+        }
+
+        if (!s.installed) {
+            s.previousHandler = qInstallMessageHandler(messageHandler);
+            s.installed = true;
+        }
+    }
+
+    applyFilterRules(options.verbose);
+
+    if (!error.isEmpty()) {
+        qCWarning(lcApp).noquote() << error;
+        if (errorMessage)
+            *errorMessage = error;
+        return false;
+    }
+    return true;
+}
+
+void Logging::shutdown()
+{
+    LoggingState &s = state();
+    QMutexLocker lock(&s.mutex);
+    if (s.installed) {
+        qInstallMessageHandler(s.previousHandler);
+        s.previousHandler = nullptr;
+        s.installed = false;
+    }
+    if (s.file) {
+        s.file->flush();
+        s.file.reset();
+    }
+}
+
+QString Logging::currentLogFilePath()
+{
+    LoggingState &s = state();
+    QMutexLocker lock(&s.mutex);
+    return s.file ? QFileInfo(*s.file).absoluteFilePath() : QString();
+}
+
+} // namespace raf3d::diagnostics

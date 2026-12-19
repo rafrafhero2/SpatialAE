@@ -1,0 +1,41 @@
+# Build output
+/build/
+/out/
+/install/
+/dist/
+
+# Local CMake / IDE configuration
+CMakeUserPresets.json
+CMakeLists.txt.user*
+/.vs/
+/.vscode/
+/.idea/
+*.user
+*.suo
+*.sln.docstates
+
+# Compiler / linker artifacts
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.dll
+*.exe
+*.dmp
+
+# Qt generated files outside the build tree
+moc_*.cpp
+qrc_*.cpp
+ui_*.h
+*.qmlc
+*.jsc
+.qmlls.ini
+
+# Logs
+*.log
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store

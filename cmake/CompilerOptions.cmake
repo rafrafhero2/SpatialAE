@@ -1,0 +1,46 @@
+# Shared compiler settings for every RAF 3D target.
+#
+# Link `raf3d::compile_options` (PRIVATE) into each first-party target instead
+# of setting flags globally, so third-party code is not affected.
+
+add_library(raf3d_compile_options INTERFACE)
+add_library(raf3d::compile_options ALIAS raf3d_compile_options)
+
+target_compile_options(raf3d_compile_options INTERFACE
+    /W4              # High warning level
+    /permissive-     # Standards conformance
+    /utf-8           # Source and execution character sets are UTF-8
+    /Zc:__cplusplus  # Report the real __cplusplus value
+    /Zc:preprocessor # Conforming preprocessor
+    /MP              # Parallel compilation inside a target
+    /external:anglebrackets # Treat <...> includes (Qt, Windows SDK) as external
+    /external:W0     # ...and do not report warnings from them
+    /wd4702          # "unreachable code": back-end warning raised inside Qt templates
+)
+
+if(RAF3D_WARNINGS_AS_ERRORS)
+    target_compile_options(raf3d_compile_options INTERFACE /WX)
+endif()
+
+target_compile_definitions(raf3d_compile_options INTERFACE
+    UNICODE
+    _UNICODE
+    NOMINMAX
+    WIN32_LEAN_AND_MEAN
+    # Avoid implicit, lossy QString conversions.
+    QT_NO_CAST_FROM_ASCII
+    QT_NO_CAST_TO_ASCII
+    QT_NO_URL_CAST_FROM_STRING
+    QT_NO_NARROWING_CONVERSIONS_IN_CONNECT
+    # Keep file/line in log messages in Release too (used for warnings and errors).
+    QT_MESSAGELOGCONTEXT
+    QT_DISABLE_DEPRECATED_UP_TO=0x060800
+    RAF3D_BUILD_CONFIG="$<CONFIG>"
+)
+
+# Release builds keep debug symbols in a separate PDB so crash reports from
+# users can still be symbolized.
+target_compile_options(raf3d_compile_options INTERFACE
+    $<$<CONFIG:Release>:/Zi>)
+target_link_options(raf3d_compile_options INTERFACE
+    $<$<CONFIG:Release>:/DEBUG /OPT:REF /OPT:ICF>)
