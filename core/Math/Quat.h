@@ -25,6 +25,9 @@ struct Quat
     // `axis` need not be normalized; a zero axis yields identity.
     static Quat fromAxisAngle(const Vec3 &axis, double radians);
     static Quat fromAxisAngleDegrees(const Vec3 &axis, double degrees);
+    // Rotation whose matrix has these (orthonormal, right-handed) columns.
+    // Shepperd's method; the result is normalized with w >= 0.
+    static Quat fromRotationColumns(const Vec3 &c0, const Vec3 &c1, const Vec3 &c2);
 
     constexpr bool operator==(const Quat &) const = default;
     [[nodiscard]] Quat operator*(const Quat &o) const;

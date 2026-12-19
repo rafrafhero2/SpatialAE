@@ -63,13 +63,14 @@ Selection is scene-level, ordered, last entry = primary.
 
 Camera and light data use After Effects semantics (camera Zoom in pixels,
 two-node point of interest, light intensity in percent, cone angle and
-feather). Field-of-view conversion and camera matching are **not** implemented
-here; they belong to the camera math module.
+feather). Field-of-view conversion and projection are in the camera math
+module (`core/Camera`, see [coordinate-systems.md](coordinate-systems.md)).
 
 ## Transform conventions
 
-- **Units:** RAF 3D scene units. The intended mapping is 1 unit = 1 AE pixel;
-  the AE ↔ RAF conversion itself is not implemented yet.
+- **Units:** square pixels. The RAF world origin is the comp centre with +Y up
+  and +Z towards the viewer; the AE ↔ RAF conversion is in
+  [coordinate-systems.md](coordinate-systems.md).
 - **Handedness:** right-handed. Rotations follow the right-hand rule: +90° about
   +Z turns +X into +Y.
 - **Vectors and matrices:** column vectors, `p' = M · p`, translation in the last
@@ -82,8 +83,8 @@ here; they belong to the camera math module.
   a layer.
 - **Rotation:** unit quaternion `(w, x, y, z)`, Hamilton convention; `a · b`
   applies `b` first. No Euler order is stored; AE's Orientation + X/Y/Z Rotation
-  split will be handled by the AE conversion layer and preserved through
-  animation channels.
+  split is handled by the conversion layer (`Math/AeCoordinates.h`,
+  `Math/Euler.h`) and preserved through animation channels.
 - **Mirroring:** a negative determinant decomposes to a negative X scale.
 
 ## Animation containers
@@ -179,8 +180,8 @@ target scene is untouched and the error names the JSON path
 
 ## Not done yet
 
-- AE ↔ RAF coordinate conversion and Euler-order handling (CLAUDE.md §6).
-- Camera math (zoom ↔ field of view, one-/two-node orientation).
+- Using the AE ↔ RAF conversion and camera math
+  ([coordinate-systems.md](coordinate-systems.md)) from sync code.
 - Keyframe sampling.
 - Undo/redo (will be built as commands on top of this API).
 - Wiring into the application, view models and viewport.

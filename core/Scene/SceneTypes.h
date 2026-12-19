@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Math/AeCoordinates.h"
 #include "Math/Vec3.h"
 
 #include <QtCore/QJsonObject>
@@ -31,6 +32,11 @@ struct SceneSettings
     qint64 hostCompId = 0;    // AE composition item id; 0 = not linked
 
     [[nodiscard]] QStringList validate() const;
+    // Composition frame for AE <-> RAF coordinate conversion.
+    [[nodiscard]] math::CompFrame compFrame() const
+    {
+        return {static_cast<double>(width), static_cast<double>(height), pixelAspect};
+    }
     bool operator==(const SceneSettings &) const = default;
 };
 

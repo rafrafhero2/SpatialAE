@@ -117,5 +117,6 @@ docs/       Architecture, code style and decision records
 ```
 
 See [docs/architecture.md](docs/architecture.md),
-[docs/scene-data.md](docs/scene-data.md) and
+[docs/scene-data.md](docs/scene-data.md),
+[docs/coordinate-systems.md](docs/coordinate-systems.md) and
 [docs/code-style.md](docs/code-style.md).

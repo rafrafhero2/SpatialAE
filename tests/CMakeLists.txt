@@ -18,6 +18,11 @@ raf3d_add_unit_test(tst_logging unit/tst_logging.cpp)
 raf3d_add_unit_test(tst_transformmath unit/tst_transformmath.cpp)
 raf3d_add_unit_test(tst_scenedata unit/tst_scenedata.cpp)
 raf3d_add_unit_test(tst_sceneserializer unit/tst_sceneserializer.cpp)
+raf3d_add_unit_test(tst_aecoordinates unit/tst_aecoordinates.cpp)
+# Reference values measured in After Effects (see the README in that folder).
+target_compile_definitions(tst_aecoordinates PRIVATE
+    RAF3D_AE_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-measurements")
+raf3d_add_unit_test(tst_cameramath unit/tst_cameramath.cpp)
 
 # Launches the real application, loads the QML shell, waits for a rendered
 # frame and fails on any QML warning or reported problem.

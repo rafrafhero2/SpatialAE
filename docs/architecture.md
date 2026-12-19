@@ -24,6 +24,8 @@ This document describes what exists today. Planned subsystems are listed in
 │ core/  raf3d_core (Qt Core only)            │  logic, no UI dependency
 │   Diagnostics/   Logging, ErrorReporter     │
 │   Math/          Vec3, Quat, Mat4, Transform│
+│                  Euler, AeCoordinates       │
+│   Camera/        CameraMath (zoom, project) │
 │   Scene/         SceneData (authoritative)  │
 │   Animation/     keyframe containers        │
 │   Serialization/ SceneSerializer (JSON)     │
@@ -65,6 +67,20 @@ cameras, lights, layers and models, visibility/lock/selection, animation
 containers, synchronization metadata, JSON serialization and incremental
 change sets. It is tested without any UI but **not yet used by the app or the
 viewport**. Details, conventions and file format: [scene-data.md](scene-data.md).
+
+## Coordinate and camera math (`core/Math`, `core/Camera`)
+
+The only place that converts between After Effects and RAF 3D space:
+
+- comp origin and axes;
+- pixel aspect ratio;
+- Orientation/Rotation order;
+- auto-orient look-at;
+- zoom ↔ field of view;
+- projection to comp pixels.
+
+Every AE rule was measured in After Effects 26.3, and the measurements are test
+fixtures. See [coordinate-systems.md](coordinate-systems.md).
 
 ## QML module layout
 
@@ -116,6 +132,9 @@ every file can use every other module type without extra imports.
 - `tst_errorreporter`, `tst_logging`: Qt Test unit tests for `core`.
 - `tst_transformmath`, `tst_scenedata`, `tst_sceneserializer`: transform math,
   the SceneData model and its serialization (see [scene-data.md](scene-data.md)).
+- `tst_aecoordinates`, `tst_cameramath`: Euler angles, AE ↔ RAF conversion
+  checked against After Effects measurements in `tests/fixtures/ae-measurements`,
+  and camera optics (see [coordinate-systems.md](coordinate-systems.md)).
 - `app_smoke_test`: runs `RAF3D.exe --smoke-test`, which loads the real QML
   shell, waits for the first rendered frame, and fails on any QML warning or
   reported problem.

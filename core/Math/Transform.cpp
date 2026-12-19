@@ -7,35 +7,6 @@ namespace raf3d::math {
 
 namespace {
 
-// Shepperd's method: quaternion from an orthonormal rotation matrix.
-Quat quatFromRotationColumns(const Vec3 &c0, const Vec3 &c1, const Vec3 &c2)
-{
-    // Element (row r, column c).
-    const double m00 = c0.x, m10 = c0.y, m20 = c0.z;
-    const double m01 = c1.x, m11 = c1.y, m21 = c1.z;
-    const double m02 = c2.x, m12 = c2.y, m22 = c2.z;
-    const double trace = m00 + m11 + m22;
-    Quat q;
-    if (trace > 0.0) {
-        const double s = std::sqrt(trace + 1.0) * 2.0;
-        q = {0.25 * s, (m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s};
-    } else if (m00 > m11 && m00 > m22) {
-        const double s = std::sqrt(1.0 + m00 - m11 - m22) * 2.0;
-        q = {(m21 - m12) / s, 0.25 * s, (m01 + m10) / s, (m02 + m20) / s};
-    } else if (m11 > m22) {
-        const double s = std::sqrt(1.0 + m11 - m00 - m22) * 2.0;
-        q = {(m02 - m20) / s, (m01 + m10) / s, 0.25 * s, (m12 + m21) / s};
-    } else {
-        const double s = std::sqrt(1.0 + m22 - m00 - m11) * 2.0;
-        q = {(m10 - m01) / s, (m02 + m20) / s, (m12 + m21) / s, 0.25 * s};
-    }
-    q = q.normalized();
-    // Canonical sign: w >= 0, so equal rotations compare equal more often.
-    if (q.w < 0.0)
-        q = {-q.w, -q.x, -q.y, -q.z};
-    return q;
-}
-
 double maxAbsElement(const Mat4 &m)
 {
     double r = 0.0;
@@ -92,7 +63,7 @@ DecomposeResult decompose(const Mat4 &matrix, const Vec3 &pivot)
     const Vec3 r2 = r0.cross(r1);
 
     Transform &t = result.transform;
-    t.rotation = quatFromRotationColumns(r0, r1, r2);
+    t.rotation = Quat::fromRotationColumns(r0, r1, r2);
     t.scale = s;
     // translation = position - (R S) pivot  =>  position = translation + (R S) pivot
     const Mat4 rs = Mat4::rotation(t.rotation) * Mat4::scaling(t.scale);

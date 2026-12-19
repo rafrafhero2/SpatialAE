@@ -15,6 +15,12 @@ qt_add_library(raf3d_core STATIC
     Math/Mat4.h
     Math/Transform.cpp
     Math/Transform.h
+    Math/Euler.cpp
+    Math/Euler.h
+    Math/AeCoordinates.cpp
+    Math/AeCoordinates.h
+    Camera/CameraMath.cpp
+    Camera/CameraMath.h
     Animation/Animation.cpp
     Animation/Animation.h
     Scene/ObjectId.h
