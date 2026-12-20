@@ -23,6 +23,14 @@ struct PipeClientConfig
     // Executable names the server may have ("AfterFX.exe"). Empty: any (tests).
     std::vector<std::wstring> allowedServerImages;
     ClientConfig session;
+    // false: connect to the server's pipe (After Effects' Bridge).
+    // true: create `pipeName` and wait for the server to connect to it (the
+    // CEP panel, whose JavaScript can only open pipes). The protocol roles
+    // stay the same: this side sends hello and heartbeats.
+    bool listen = false;
+    // listen: the connecting process must have one of these executables as
+    // an ancestor (After Effects) and run in this Windows session.
+    std::vector<std::wstring> requiredAncestorImages;
     std::int64_t reconnectInitialMs = 250;
     std::int64_t reconnectMaxMs = 2000;
     // Called on the I/O thread when status(), completions or events changed.
@@ -87,6 +95,9 @@ private:
     };
 
     void run();
+    void runListening();
+    // Runs one connection on an open pipe. Returns why it ended.
+    std::string serve(void *pipe, unsigned long peerPid, bool &wasConnected);
     void setStatus(LinkState state, const std::string &detail);
     void failQueued(const std::string &why);
     void log(const std::string &line) const;

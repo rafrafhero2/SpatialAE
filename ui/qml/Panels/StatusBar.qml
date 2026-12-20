@@ -6,6 +6,7 @@ Rectangle {
     id: root
 
     required property AppViewModel appModel
+    property SceneViewModel sceneModel
 
     implicitHeight: Theme.statusBarHeight
     color: Theme.panelHeader
@@ -39,6 +40,79 @@ Rectangle {
             color: Theme.warning
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSizeSm
+        }
+
+        // Live sync with After Effects. Click to turn it on or off.
+        Item {
+            visible: !!root.sceneModel && root.sceneModel.syncStatus.length > 0
+            implicitWidth: syncRow.implicitWidth
+            implicitHeight: syncRow.implicitHeight
+            readonly property bool stale: !!root.sceneModel && root.sceneModel.staleReason.length > 0
+
+            Row {
+                id: syncRow
+                spacing: Theme.spacingXs
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 7
+                    height: 7
+                    radius: 3.5
+                    color: parent.parent.stale ? Theme.warning
+                         : root.sceneModel && root.sceneModel.liveSync ? Theme.success
+                         : Theme.textDisabled
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: parent.parent.stale ? qsTr("Sync stopped")
+                        : root.sceneModel && root.sceneModel.liveSync ? qsTr("Live sync") : qsTr("Sync off")
+                    color: syncMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeSm
+                }
+            }
+            MouseArea {
+                id: syncMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.sceneModel.liveSync = !root.sceneModel.liveSync
+                ToolTip.visible: containsMouse
+                ToolTip.delay: 500
+                ToolTip.text: root.sceneModel ? root.sceneModel.syncStatus : ""
+            }
+        }
+
+        // The optional CEP panel in After Effects.
+        Item {
+            visible: root.appModel.cepState !== "off"
+            implicitWidth: cepRow.implicitWidth
+            implicitHeight: cepRow.implicitHeight
+            Row {
+                id: cepRow
+                spacing: Theme.spacingXs
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 7
+                    height: 7
+                    radius: 3.5
+                    color: root.appModel.cepState === "connected" ? Theme.success : Theme.textDisabled
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Panel")
+                    color: Theme.textSecondary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeSm
+                }
+            }
+            MouseArea {
+                id: cepMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                ToolTip.visible: containsMouse
+                ToolTip.delay: 500
+                ToolTip.text: root.appModel.cepDetail
+            }
         }
 
         // After Effects connection. Click to send test messages.

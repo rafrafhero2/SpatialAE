@@ -52,6 +52,7 @@ raf3d_add_aegp(raf3d_aegp_integration_poc RAF3D_IntegrationPoc src/IntegrationPo
 # The After Effects side of the RAF 3D link (docs/ipc-protocol.md).
 raf3d_add_aegp(raf3d_aegp_bridge RAF3D_Bridge src/Bridge.cpp resources/Bridge_PiPL.r)
 target_sources(raf3d_aegp_bridge PRIVATE
-    src/BridgeCommon.cpp src/BridgeCommon.h src/CompReader.cpp src/CompReader.h)
+    src/BridgeCommon.cpp src/BridgeCommon.h src/CompReader.cpp src/CompReader.h
+    src/EditWriter.cpp src/EditWriter.h src/Streams.cpp src/Streams.h)
 target_include_directories(raf3d_aegp_bridge PRIVATE "${PROJECT_BINARY_DIR}/generated")
 target_link_libraries(raf3d_aegp_bridge PRIVATE raf3d::pipe version)

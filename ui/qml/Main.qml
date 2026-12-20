@@ -22,6 +22,19 @@ ApplicationWindow {
     font.family: Theme.fontFamily
     font.pixelSize: Theme.fontSizeMd
 
+    // Uncommitted edits are kept or discarded deliberately, never lost.
+    property bool closeDecided: false
+    onClosing: (close) => {
+        if (window.closeDecided)
+            return
+        if (window.sceneModel.editCount > 0) {
+            close.accepted = false
+            closeDialog.open()
+        } else {
+            window.sceneModel.prepareToClose(true)
+        }
+    }
+
     palette {
         window: Theme.panelBackground
         windowText: Theme.textPrimary
@@ -59,6 +72,27 @@ ApplicationWindow {
             }
         }
         Menu {
+            title: qsTr("&Edit")
+            Action {
+                text: qsTr("&Undo Edit")
+                shortcut: StandardKey.Undo
+                enabled: window.sceneModel.canUndoEdit
+                onTriggered: window.sceneModel.undoEdit()
+            }
+            MenuSeparator {}
+            Action {
+                text: qsTr("&Commit to After Effects")
+                shortcut: "Ctrl+Return"
+                enabled: window.sceneModel.canCommit
+                onTriggered: window.sceneModel.commitEdits()
+            }
+            Action {
+                text: qsTr("&Discard Edits")
+                enabled: window.sceneModel.editCount > 0 && !window.sceneModel.committing
+                onTriggered: window.sceneModel.discardEdits()
+            }
+        }
+        Menu {
             title: qsTr("&Help")
             Action {
                 text: qsTr("Open &Log Folder")
@@ -86,6 +120,7 @@ ApplicationWindow {
 
     footer: StatusBar {
         appModel: window.appModel
+        sceneModel: window.sceneModel
     }
 
     component SplitterHandle: Rectangle {
@@ -145,6 +180,15 @@ ApplicationWindow {
     AboutDialog {
         id: aboutDialog
         appModel: window.appModel
+    }
+
+    CloseDialog {
+        id: closeDialog
+        sceneModel: window.sceneModel
+        onDecided: {
+            window.closeDecided = true
+            window.close()
+        }
     }
 
     Connections {

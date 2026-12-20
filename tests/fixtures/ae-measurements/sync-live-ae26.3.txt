@@ -1,0 +1,52 @@
+RAF 3D live sync and CEP panel, After Effects 26.3.0.87, Windows 11, 2026-12-20.
+RAF 3D Release build; RAF3D_Bridge.aex and the CEP panel (com.raf3d.cep) from the same tree.
+Excerpts from RAF 3D's log (raf3d.scene / raf3d.ae / raf3d.app); times are local.
+
+== RAF3D.exe --ae-cep-test (comp "RAF 3D Write Test", 8 layers, no camera) ==
+First run: 22 PASS, 3 FAIL
+  FAIL project itemCount 12 / 11      -> the Bridge counts the root folder; the panel now adds it
+  FAIL active item type composition / footage  -> chained ?: on instanceof in ExtendScript; rewritten as if/else
+  FAIL active camera is a camera layer -> CompItem.activeCamera returned layer id 3, not in the comp
+Third run: 25 PASS, 0 FAIL
+  panel connected: CEPHtmlEngine.exe (pid ...), hello pid = pipe peer pid (process.pid in CEP's Node)
+  PASS every layer matches 8 of 8 (ids, names, parents, flags, timing, transforms, keyframes, eases)
+  MEASURED CompItem.activeCamera returned a camera that is not a camera layer of the comp:
+           {"id":3,"inComp":false,"name":"Default","type":"camera"}
+  MEASURED active camera at 0 s: AE (CEP) says layer 0, RAF 3D's rule picks layer 0 (same)
+  readComp main-thread time: native 0.7-1.9 ms, CEP 14-26 ms; compState: native 0.6-0.9 ms, CEP 4-5 ms
+  PASS CEP compState agrees with the CEP read (no spurious changes)
+
+== Round 1: changes made in AE, no pending edits ==
+15:42:42.949 sync: After Effects changed: "W Static" renamed to "W Renamed" (1 layer read, 0.2 ms in AE)
+15:42:48.239 sync: After Effects changed: deleted "W Flat" (0 layers read, 0.0 ms in AE)
+15:42:55.822 sync: After Effects changed: changed "W Renamed" (1 layer read, 0.1 ms in AE)   [x3 while dragging]
+15:43:06.116 sync: After Effects changed: new parent for "W Child"; changed "W Child" (1 layer read, 0.2 ms in AE)
+15:43:11.941 sync: After Effects changed: new parent for "W Child"; changed "W Child" (1 layer read, 0.1 ms in AE)   [Ctrl+Z]
+15:43:45.546 sync: After Effects activated another comp (32)  -> read and shown
+
+== Round 2: pending edit, conflict, commit, close ==
+15:46:17.721 showing comp ... 1 edits pending                       [RAF 3D: W Static Position X]
+15:46:26.295 sync: After Effects changed what 1 pending edit touches: keep yours or take AE's ...
+15:46:26.295 sync: "W Static" Position: After Effects changed it from 960, 540, 0 to 960, 653, 0
+15:46:48.696 sync: After Effects changed: "W Keyed" renamed to "Rename" (no conflict)
+15:47:14.386 conflict resolved, keeping the RAF 3D edit: "W Static" Position
+15:47:15.456 ae.applyEdits: 1 applied, Bridge read-back matches, 0.7 ms in After Effects
+15:47:15.474 commit: Committed 1 change as one After Effects undo step; a new read matches every change.
+             (no "sync: After Effects changed" line follows: the commit is not seen as an external change)
+15:47:41.467 closing: 1 pending edits kept for the next session    [Close dialog: Keep for Next Time]
+             recovery\pending-edits.json written (11833 bytes)
+
+== Round 3: restart RAF 3D, restore, Save As, quit and restart AE ==
+15:49:01.394 recovery: 1 uncommitted edit to "RAF 3D Write Test" (Untitled Project.aep) from your session of ...
+15:50:28.318 recovery: restored 1 edits (0 could not be)
+15:52:00.661 sync: the project was saved as "test raf3d.aep" (<Downloads>\test raf3d.aep)   [edit kept]
+15:52:21.796 sync: stale: After Effects has another project open (Untitled Project.aep) ...  [AE closes the project while quitting]
+15:52:22.116 connection closed: server said goodbye: After Effects is quitting
+15:52:22.144 connection closed: server said goodbye: the panel was closed
+15:52:39.944 pipe opened; server pid ... (AfterFX.exe) | connection 2
+15:52:43.966 comp read failed (host_busy): ... within 4000 ms        [AE still opening the project]
+15:52:44.525 sync: the comp is reachable again
+15:52:44.553 panel connected again | connection 2
+15:52:44.636 showing comp "RAF 3D Write Test" (32): 8 layers, 1 edits pending
+             -> after save, quit and reopen: same comp id, same layer ids; the edit rebased with no
+                conflict and nothing dropped.

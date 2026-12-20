@@ -75,6 +75,7 @@ PanelFrame {
             required property bool is3D
             required property bool warning
             required property bool selected
+            required property bool edited
 
             implicitWidth: tree.width
             implicitHeight: 26
@@ -141,6 +142,13 @@ PanelFrame {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Theme.spacingXs
 
+                Text {
+                    visible: item.edited
+                    text: qsTr("edited")
+                    color: Theme.accent
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeSm
+                }
                 Rectangle {
                     visible: item.warning
                     anchors.verticalCenter: parent.verticalCenter
@@ -168,6 +176,7 @@ PanelFrame {
             ToolTip.visible: rowMouse.containsMouse && item.detail.length > 0
             ToolTip.delay: 700
             ToolTip.text: item.detail + (item.shown ? "" : qsTr(", video off"))
+                          + (item.edited ? qsTr("; has edits not committed to After Effects") : "")
         }
     }
 

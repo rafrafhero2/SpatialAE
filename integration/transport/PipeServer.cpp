@@ -7,46 +7,9 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-#include <sddl.h>
 
 namespace raf3d::ipc::win {
 
-namespace {
-
-// Security descriptor that grants access to the current user only.
-// Returns nullptr on failure (the caller then refuses to create the pipe).
-PSECURITY_DESCRIPTOR currentUserOnlyDescriptor(std::string &error)
-{
-    HANDLE token = nullptr;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
-        error = "OpenProcessToken: " + win32ErrorText(GetLastError());
-        return nullptr;
-    }
-    DWORD size = 0;
-    GetTokenInformation(token, TokenUser, nullptr, 0, &size);
-    std::vector<unsigned char> buffer(size);
-    PSECURITY_DESCRIPTOR descriptor = nullptr;
-    if (GetTokenInformation(token, TokenUser, buffer.data(), size, &size)) {
-        const auto *user = reinterpret_cast<const TOKEN_USER *>(buffer.data());
-        wchar_t *sid = nullptr;
-        if (ConvertSidToStringSidW(user->User.Sid, &sid)) {
-            // Protected DACL: full access for this user, nobody else.
-            const std::wstring sddl = std::wstring(L"D:P(A;;GA;;;") + sid + L")";
-            LocalFree(sid);
-            if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &descriptor,
-                                                                      nullptr))
-                error = "security descriptor: " + win32ErrorText(GetLastError());
-        } else {
-            error = "ConvertSidToStringSid: " + win32ErrorText(GetLastError());
-        }
-    } else {
-        error = "GetTokenInformation: " + win32ErrorText(GetLastError());
-    }
-    CloseHandle(token);
-    return descriptor;
-}
-
-} // namespace
 
 // ---------------------------------------------------------------------------
 // One connection: wires the session to the host queues.
@@ -176,23 +139,12 @@ bool PipeServer::start(std::string &error)
         error = "already started";
         return false;
     }
-    PSECURITY_DESCRIPTOR descriptor = currentUserOnlyDescriptor(error);
-    if (!descriptor)
-        return false;
-    SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), descriptor, FALSE};
-    // FIRST_PIPE_INSTANCE: fail instead of joining a pipe someone else created.
-    // REJECT_REMOTE_CLIENTS: local connections only, never over the network.
-    const HANDLE pipe = CreateNamedPipeW(
-        m_config.pipeName.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
-        PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, kPipeBufferBytes,
-        kPipeBufferBytes, 0, &sa);
-    const DWORD createError = GetLastError();
-    LocalFree(descriptor);
-    if (pipe == INVALID_HANDLE_VALUE) {
-        error = createError == ERROR_ACCESS_DENIED || createError == ERROR_PIPE_BUSY
-                    ? "pipe " + toUtf8(m_config.pipeName) +
-                          " is already in use (is another After Effects instance running the RAF 3D plug-in?)"
-                    : "CreateNamedPipe: " + win32ErrorText(createError);
+    // Current user only, no remote clients, and FIRST_PIPE_INSTANCE: fail
+    // instead of joining a pipe someone else created.
+    void *pipe = createPrivatePipe(m_config.pipeName, error);
+    if (!pipe) {
+        if (error.find("already in use") != std::string::npos)
+            error += " (is another After Effects instance running the RAF 3D plug-in?)";
         return false;
     }
     m_pipe = pipe;

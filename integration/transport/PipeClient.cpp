@@ -301,8 +301,106 @@ void PipeClient::failQueued(const std::string &why)
     m_queue.clear();
 }
 
+std::string PipeClient::serve(void *pipe, unsigned long peerPid, bool &wasConnected)
+{
+    Handler handler(*this, peerPid);
+    const std::string reason = runConnection(pipe, m_stopEvent, m_wakeEvent, handler);
+    handler.connectionLost(reason);
+    log("connection closed: " + reason);
+    wasConnected = handler.wasConnected();
+    return reason;
+}
+
+void PipeClient::runListening()
+{
+    std::string error;
+    void *pipe = createPrivatePipe(m_config.pipeName, error);
+    if (!pipe) {
+        log("cannot wait for the panel: " + error);
+        setStatus(LinkState::Stopped, error + " (is another RAF 3D running?)");
+        return;
+    }
+    const HANDLE connectEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    std::string lastLogged;
+    setStatus(LinkState::Searching, "waiting for the RAF 3D panel in After Effects");
+    for (;;) {
+        OVERLAPPED ov{};
+        ov.hEvent = connectEvent;
+        ResetEvent(connectEvent);
+        bool connected = false;
+        if (ConnectNamedPipe(pipe, &ov)) {
+            connected = true;
+        } else {
+            const DWORD err = GetLastError();
+            if (err == ERROR_PIPE_CONNECTED) {
+                connected = true;
+            } else if (err == ERROR_IO_PENDING) {
+                HANDLE handles[2] = {m_stopEvent, connectEvent};
+                if (WaitForMultipleObjects(2, handles, FALSE, INFINITE) == WAIT_OBJECT_0) {
+                    CancelIoEx(pipe, &ov);
+                    DWORD ignored = 0;
+                    GetOverlappedResult(pipe, &ov, &ignored, TRUE);
+                    break;
+                }
+                DWORD ignored = 0;
+                connected = GetOverlappedResult(pipe, &ov, &ignored, FALSE) != FALSE;
+            } else if (err == ERROR_NO_DATA) {
+                DisconnectNamedPipe(pipe);
+                continue;
+            } else {
+                log("ConnectNamedPipe failed: " + win32ErrorText(err));
+                setStatus(LinkState::Stopped, "ConnectNamedPipe failed: " + win32ErrorText(err));
+                break;
+            }
+        }
+        std::string problem;
+        if (connected) {
+            ULONG peer = 0;
+            GetNamedPipeClientProcessId(pipe, &peer);
+            const std::wstring image = processImageName(peer);
+            const std::vector<std::wstring> ancestors = ancestorImages(peer, 4);
+            bool ancestorOk = m_config.requiredAncestorImages.empty();
+            for (const std::wstring &a : ancestors)
+                ancestorOk = ancestorOk || imageNameAllowed(a, m_config.requiredAncestorImages);
+            const std::string who = (image.empty() ? std::string("an unknown process") : toUtf8(image)) + " (pid " +
+                                    std::to_string(peer) + ")";
+            if (!imageNameAllowed(image, m_config.allowedServerImages))
+                problem = "refused " + who + ": not the After Effects panel";
+            else if (!ancestorOk)
+                problem = "refused " + who + ": it does not run inside After Effects";
+            else if (processSession(peer) != processSession(GetCurrentProcessId()))
+                problem = "refused " + who + ": it runs in another Windows session";
+            if (problem.empty()) {
+                log("panel connected: " + who);
+                bool wasConnected = false;
+                problem = serve(pipe, peer, wasConnected);
+            } else {
+                log(problem);
+            }
+            // Let the panel read a goodbye before the pipe is reset.
+            waitForPeerClose(pipe, 1000);
+            DisconnectNamedPipe(pipe);
+        }
+        failQueued("connection lost: " + problem);
+        if (WaitForSingleObject(m_stopEvent, 0) == WAIT_OBJECT_0)
+            break;
+        setStatus(LinkState::Searching,
+                  problem.empty() ? "waiting for the RAF 3D panel in After Effects" : problem);
+        if (problem != lastLogged && !problem.empty()) {
+            log("not connected: " + problem);
+            lastLogged = problem;
+        }
+    }
+    CloseHandle(connectEvent);
+    CloseHandle(pipe);
+}
+
 void PipeClient::run()
 {
+    if (m_config.listen) {
+        runListening();
+        return;
+    }
     std::int64_t backoff = m_config.reconnectInitialMs;
     std::string lastLogged;
     for (;;) {
@@ -331,12 +429,9 @@ void PipeClient::run()
                           " (pid " + std::to_string(serverPid) + "), not After Effects; refusing to connect";
             } else {
                 log("pipe opened; server pid " + std::to_string(serverPid) + " (" + toUtf8(image) + ")");
-                Handler handler(*this, serverPid);
-                const std::string reason = runConnection(pipe, m_stopEvent, m_wakeEvent, handler);
-                handler.connectionLost(reason);
-                problem = reason;
-                log("connection closed: " + reason);
-                if (handler.wasConnected())
+                bool wasConnected = false;
+                problem = serve(pipe, serverPid, wasConnected);
+                if (wasConnected)
                     backoff = m_config.reconnectInitialMs; // was healthy: retry quickly
             }
             CloseHandle(pipe);

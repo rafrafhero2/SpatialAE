@@ -19,10 +19,33 @@ namespace raf3d::ipc::win {
 // Executable names each side requires of the other.
 inline constexpr wchar_t kClientImage[] = L"RAF3D.exe";
 inline constexpr wchar_t kServerImage[] = L"AfterFX.exe";
+// After Effects runs CEP panels, and their Node.js, in this process.
+inline constexpr wchar_t kCepImage[] = L"CEPHtmlEngine.exe";
 
 // \\.\pipe\raf3d-ae-v1-s<id>, one per Windows logon session (pipe names are
 // machine-wide, so two signed-in users must not share one).
 std::wstring defaultPipeName();
+
+// \\.\pipe\raf3d-cep-v1-<user>: the pipe RAF 3D creates for the CEP panel
+// in After Effects (docs/ipc-protocol.md, "CEP fallback"). The panel's
+// JavaScript cannot read the logon session id, so the name uses the user
+// name: ASCII letters and digits lowercased, '.', '_' and '-' kept, every
+// other UTF-16 unit replaced by '_'. The panel computes the same name.
+std::wstring cepPipeName();
+// The same rule, for tests.
+std::wstring cepPipeNameFor(const std::wstring &userName);
+
+// Creates a byte-mode, overlapped, single-instance pipe that only the
+// current user can open, that remote clients cannot reach and that fails
+// instead of joining a pipe someone else created. INVALID_HANDLE_VALUE
+// (as nullptr) and `error` on failure.
+void *createPrivatePipe(const std::wstring &name, std::string &error);
+
+// The executable names of a process's ancestors, parent first, at most
+// `depth` levels (stops at a process that has exited).
+std::vector<std::wstring> ancestorImages(unsigned long pid, int depth);
+// The Windows session of a process; -1 when it cannot be read.
+long processSession(unsigned long pid);
 
 // File name of a process's executable ("AfterFX.exe"), empty on failure.
 std::wstring processImageName(unsigned long pid);

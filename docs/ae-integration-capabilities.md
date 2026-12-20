@@ -28,14 +28,15 @@ project, inside its own scratch comp.
 
 | Capability | Native AEGP | CEP fallback | Notes |
 | --- | --- | --- | --- |
-| Read composition | **Verified** | Not yet tested | Comp settings, layer count and AE's default camera distance (2666.67 for 1920 wide). |
-| Read layers | **Verified** | Not yet tested | Enumeration, object type, AE layer id, 3D and null flags, parent. Layer name needs the source-name fallback. |
-| Read transforms | **Verified** | Not yet tested | All transform properties with match names and keyframe counts, plus the layer-to-world matrix. |
-| Read cameras | **Verified** | Not yet tested | Camera type, film size, zoom, focus distance; light type, intensity, cone angle. |
-| Write transforms | **Verified** | Not yet tested | Position, rotation X, orientation and camera zoom set and read back exactly. |
-| Write keyframes | **Verified** | Not yet tested | Batch add on 3D spatial, 3-dimension and 1D properties; time and value round-trip. |
-| Preserve interpolation | **Verified** | Not yet tested | Linear, Bezier, hold, eases and spatial tangents round-trip and survive value edits. |
-| Detect project changes | **Partially supported** | Not yet tested | No change event; idle polling and the command hook only catch coarse changes. |
+| Read composition | **Verified** | **Verified** on one comp: `--ae-cep-test` 25/25 in AE 26.3, settings and project identity equal to the native read ([sync-live-ae26.3.txt](../tests/fixtures/ae-measurements/sync-live-ae26.3.txt)) | Comp settings, layer count and AE's default camera distance (2666.67 for 1920 wide). |
+| Read layers | **Verified** | **Verified** on one comp (8 layers: solids, null, parent chain, locked, expression, 2D); text, shape, camera and light layers not compared | Enumeration, object type, AE layer id, 3D and null flags, parent. Layer name needs the source-name fallback. |
+| Read transforms | **Verified** | **Verified** on the same comp, equal to the native read within 1e-4 (keyframe times in seconds only, no world matrix) | All transform properties with match names and keyframe counts, plus the layer-to-world matrix. |
+| Read cameras | **Verified** | Not yet tested (built; no camera type or film size): the compared comp had no camera or light | Camera type, film size, zoom, focus distance; light type, intensity, cone angle. |
+| Write transforms | **Verified** | **Unsupported** by design: the panel never writes | Position, rotation X, orientation and camera zoom set and read back exactly. |
+| Write keyframes | **Verified** | **Unsupported** by design | Batch add on 3D spatial, 3-dimension and 1D properties; time and value round-trip. |
+| Preserve interpolation | **Verified** | **Unsupported** by design (read only) | Linear, Bezier, hold, eases and spatial tangents round-trip and survive value edits. |
+| Detect project changes | **Verified** (polling) | **Partially supported**: its `ae.compState` matches the native one and its own reads in AE; live polling with the panel as the only link not tested | No change event exists. RAF 3D polls `ae.compState` (per-layer fingerprints) and re-reads only changed layers; see [sync.md](sync.md). Live in AE 26.3: rename, delete, value change, reparenting, undo, comp switch, Save As, quit and restart were each picked up in about a second with 0.1–0.2 ms of AE time ([sync-live-ae26.3.txt](../tests/fixtures/ae-measurements/sync-live-ae26.3.txt)). |
+| Active camera | **Unsupported** (no AEGP API outside rendering; RAF 3D derives it) | **Partially supported**: `CompItem.activeCamera`; in a comp with no camera layer AE 26.3 returns its hidden "Default" camera (id 3, not a layer of the comp), which the panel ignores. Comps with camera layers not yet tested | When the panel is open RAF 3D shows AE's answer and logs when its own rule differs. |
 
 Notes on each row:
 
@@ -103,9 +104,11 @@ Notes on each row:
 | Main-thread requests from RAF 3D | **Verified** (read-only) | Idle-hook dispatch; see below. |
 | Read the active comp into RAF 3D (`ae.readComp`) | **Partially supported** | Verified live on two comps (20 layers): cameras, lights, parent chains, shear, text, shape, 2D layers. Not reproduced: auto-orient along path, orient towards camera. The 0.9091 pixel aspect comp is not yet read live. See below. |
 | Active camera | **Partially supported** | No AEGP API outside rendering; RAF 3D applies AE's rule (topmost camera that is on at the current time) and labels it "derived". Matched on the live comp. |
-| Keyframes into RAF 3D animation | **Not yet tested** | Read as counts and expression state only; not imported as animation. |
+| Keyframes into RAF 3D animation | **Not yet tested** | Read as counts, expression state and keyframe lists (time, value, interpolation, eases, flags) for editing; not imported as RAF 3D animation. |
+| Commit edits from RAF 3D (`ae.applyEdits`) | **Verified** | Position, Anchor Point, Scale, Orientation, X/Y/Z Rotation; keyframe insert, change, delete (down to none); interpolation and ease; parenting keeping values and keeping position. `RAF3D.exe --ae-write-test`: 43 PASS in AE 26.3 ([write-live-ae26.3.txt](../tests/fixtures/ae-measurements/write-live-ae26.3.txt)); every commit verified by a full re-read, keep-position parenting leaves AE's own world matrix unchanged (max difference 5.7e-14). A commit from the editor (Inspector edit, Commit to AE) was made live on 2026-12-20: one undo step, verified by the re-read, and every layer matched AE's matrices after a restart and fresh read. Camera Point of Interest writes are unit-tested only. See below. |
+| Refuse unsafe writes | **Verified** | Live: a stale edit is refused as `conflict`; locked layer, enabled expression and 2D Orientation are refused as `rejected`; a request with one refused op writes nothing; invalid labels and properties are refused. The comp was re-read unchanged after each. Scale of cameras and lights is refused in RAF 3D and the Bridge (unit-tested). |
 | Reconnect across AE quit and restart | **Verified** | See below. |
-| `host_busy` when AE's main thread is busy | **Not yet tested** live | Tested in-process only. |
+| `host_busy` when AE's main thread is busy | **Verified** (once) | Observed live while AE was opening a project after a restart: the read was answered `host_busy` after 4 s, and the next poll read the comp ([sync-live-ae26.3.txt](../tests/fixtures/ae-measurements/sync-live-ae26.3.txt)). |
 
 Details:
 
@@ -205,9 +208,60 @@ Details:
   dialogs are not tested. Any method that writes to the project must first
   check that AE is in a safe state; see [ipc-protocol.md](ipc-protocol.md).
 
+### Writing edits (AE 26.3, 2026-12-20)
+
+Measured by `--ae-write-test` (MEASURED lines in the log):
+
+- **Orientation is wrapped by AE**: [10, 380, 0] reads back as [10, 20, 0].
+  X/Y/Z Rotation is not: 405 stays 405. RAF 3D compares Orientation modulo
+  360°.
+- **Inserted keys** (`AEGP_InsertKeyframe`) get linear in and out, speed
+  from the neighbouring keys and 16.67 % influence; spatial keys are marked
+  `spatialContinuous`. RAF 3D does not choose an interpolation for new keys.
+- **Deleting every key** leaves the property static at the value of the last
+  key deleted (X Position: 900, the value of the key at 1 s, while the value
+  at the current time had been 300). RAF 3D deletes keys in time order, so
+  this is the latest key's value, and its preview shows that value before
+  the commit (`tst_aeedits`, `previewWithOneKeyOrNone`).
+- **Hold sides keep their ease**: setting a key to hold out leaves its
+  outgoing ease unchanged (first run: sent 33 %, read 16.67 %). It has no
+  effect, so RAF 3D and the Bridge no longer compare the ease of a Hold side.
+  The first run failed on this (41 PASS, 2 FAIL); the run after the fix
+  passed 43 of 43.
+- Commits took 0.3–22 ms in AE; the slowest was deleting keys.
+
 ## CEP fallback
 
-No CEP panel exists yet, so every CEP cell is **Not yet tested**.
+The RAF 3D CEP panel (`integration/cep`, installed by
+`scripts/install-cep-panel.ps1`) is built: a Node-side protocol module that
+plays the server role over a pipe RAF 3D creates, and an ExtendScript reader
+that returns the Bridge's JSON shape. It covers the gap the AEGP API leaves
+(AE's active camera) and reads the project when the Bridge is not loaded;
+it never writes. Design and the native/fallback split: [sync.md](sync.md).
+Protocol: [ipc-protocol.md](ipc-protocol.md), "CEP fallback transport".
+
+Tested so far:
+
+- `tst_cepprotocol`: the panel's protocol module (Node) against RAF 3D's
+  listening client: handshake with pid check, method list, Unicode, a read
+  the parser accepts, fingerprints that agree with the sync planner, errors,
+  `host_busy` after 4 s, goodbye. **Passes** (Debug and Release).
+- The ExtendScript reader was run against fake After Effects objects in
+  Node (every method, paging, partial reads, separated dimensions, errors).
+  This checks its code paths, **not** After Effects' answers.
+- **In After Effects 26.3** ([sync-live-ae26.3.txt](../tests/fixtures/ae-measurements/sync-live-ae26.3.txt)): the panel loads (unsigned,
+  PlayerDebugMode=1), passes RAF 3D's peer checks (CEPHtmlEngine.exe under
+  AfterFX.exe, `process.pid` equal to the pipe peer), refuses
+  `ae.applyEdits`, and `RAF3D.exe --ae-cep-test` passes 25/25 on an 8-layer
+  comp: project info, every layer, settings and `ae.compState` equal to the
+  native read. It reconnected by itself after AE restarted. AE's time: CEP
+  read 14–26 ms vs native 0.7–1.9 ms; CEP compState 4–5 ms vs native under 1 ms.
+- Fixed from that run: item count (the Bridge counts the root folder), the
+  active item's type (a chained `?:` over `instanceof` gave "footage" for a
+  comp in ExtendScript), and AE's hidden default camera.
+- **Not yet tested:** cameras, lights, text and shape layers through the
+  panel; the active camera in a comp with camera layers; live sync with the
+  panel as the only link.
 
 The ExtendScript probes (`probe1-5.jsx`, run from AE's Scripts menu) already
 read comps, layers, transforms, cameras and keyframes with interpolation. They
@@ -221,7 +275,8 @@ CEP, or change detection.
   measuring scratch layers created by the PoC, plus whatever the user's AE had
   loaded.
 - **Not tested:**
-  - layer ids across save and reopen;
+  - layer ids across save and reopen of more than one project (one
+    project kept its comp and 8 layer ids across Save As, quit and reopen);
   - text, shape and 3D-model layers;
   - time-remapped or stretched layers;
   - layers inside precomps;

@@ -37,13 +37,16 @@ class AppViewModel final : public QObject
     Q_PROPERTY(QString hostStatusText READ hostStatusText NOTIFY hostConnectedChanged)
     // Longer explanation for a tooltip: why it is not connected, or the round trip.
     Q_PROPERTY(QString hostDetail READ hostDetail NOTIFY hostDetailChanged)
+    // The CEP panel (fallback adapter): "off", "waiting" or "connected".
+    Q_PROPERTY(QString cepState READ cepState NOTIFY cepChanged)
+    Q_PROPERTY(QString cepDetail READ cepDetail NOTIFY cepChanged)
     Q_PROPERTY(bool hostTestRunning READ hostTestRunning NOTIFY hostTestRunningChanged)
     Q_PROPERTY(int errorCount READ errorCount NOTIFY errorCountChanged)
 
 public:
-    // `aeLink` may be null (no After Effects connection in this process).
-    explicit AppViewModel(diagnostics::ErrorReporter &errorReporter, ae::AeLink *aeLink, QString logFilePath,
-                          bool diagnosticsEnabled, QObject *parent = nullptr);
+    // `aeLink` (the native Bridge) and `cepLink` (the CEP panel) may be null.
+    explicit AppViewModel(diagnostics::ErrorReporter &errorReporter, ae::AeLink *aeLink, ae::AeLink *cepLink,
+                          QString logFilePath, bool diagnosticsEnabled, QObject *parent = nullptr);
 
     [[nodiscard]] QString applicationName() const;
     [[nodiscard]] QString version() const;
@@ -56,6 +59,8 @@ public:
     [[nodiscard]] QString hostState() const;
     [[nodiscard]] QString hostStatusText() const;
     [[nodiscard]] QString hostDetail() const;
+    [[nodiscard]] QString cepState() const;
+    [[nodiscard]] QString cepDetail() const;
     [[nodiscard]] bool hostTestRunning() const { return m_hostTestRunning; }
     [[nodiscard]] int errorCount() const { return m_errorCount; }
 
@@ -79,6 +84,7 @@ signals:
     void hostConnectedChanged();
     void hostDetailChanged();
     void hostTestRunningChanged();
+    void cepChanged();
     void errorCountChanged();
     // Emitted for Warning and worse, for transient presentation (toasts).
     void errorRaised(int severity, const QString &source, const QString &message);
@@ -88,6 +94,7 @@ private:
 
     QPointer<diagnostics::ErrorReporter> m_errorReporter;
     QPointer<ae::AeLink> m_aeLink;
+    QPointer<ae::AeLink> m_cepLink;
     bool m_hostTestRunning = false;
     QString m_logFilePath;
     QString m_statusMessage;

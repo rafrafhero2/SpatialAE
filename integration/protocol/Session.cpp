@@ -105,6 +105,11 @@ SessionOutput ServerSession::handleHello(const Message &m)
     timing.set("serverSilenceTimeoutMs", m_config.silenceTimeoutMs);
     timing.set("hostDispatchTimeoutMs", kHostDispatchTimeoutMs);
     result.set("timing", timing);
+    // Every method this server answers, so a client can route by capability.
+    Json::Array methods{Json(method::kPing), Json(method::kEcho)};
+    for (const std::string &name : m_config.applicationMethods)
+        methods.emplace_back(name);
+    result.set("methods", Json(std::move(methods)));
     out.send.push_back(makeResponse(m.id, result));
     return out;
 }

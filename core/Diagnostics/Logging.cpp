@@ -66,8 +66,10 @@ void writeToSinks(LoggingState &s, QtMsgType type, const QString &line)
 
     if (s.file && s.file->isOpen()) {
         s.file->write(utf8);
-        // Flush warnings and worse immediately so they survive a crash.
-        if (type != QtDebugMsg && type != QtInfoMsg)
+        // Flush everything but debug lines at once: the log must be
+        // readable while RAF 3D runs (diagnosing a live session) and survive
+        // a crash. Info lines are rare (no per-frame or per-poll logging).
+        if (type != QtDebugMsg)
             s.file->flush();
     }
 

@@ -16,6 +16,7 @@ class SceneViewModel;
 }
 namespace raf3d::ae {
 class AeLink;
+class AeRouter;
 }
 
 namespace raf3d::app {
@@ -48,7 +49,9 @@ private:
     CommandLineResult m_commandLine;
     std::unique_ptr<QGuiApplication> m_qtApp;
     std::unique_ptr<diagnostics::ErrorReporter> m_errorReporter;
-    std::unique_ptr<ae::AeLink> m_aeLink;
+    std::unique_ptr<ae::AeLink> m_aeLink;  // the native AEGP Bridge (primary)
+    std::unique_ptr<ae::AeLink> m_cepLink; // the CEP panel (fallback)
+    std::unique_ptr<ae::AeRouter> m_aeRouter;
     std::unique_ptr<ui::AppViewModel> m_appViewModel;
     std::unique_ptr<ui::SceneViewModel> m_sceneViewModel;
     std::unique_ptr<QQmlApplicationEngine> m_engine;

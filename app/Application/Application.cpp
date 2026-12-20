@@ -1,7 +1,10 @@
 #include "Application/Application.h"
 
 #include "AeLink.h"
+#include "AeRouter.h"
+#include "Application/AeCepSelfTest.h"
 #include "Application/AeLinkSelfTest.h"
+#include "Application/AeWriteSelfTest.h"
 #include "Application/CrashHandler.h"
 #include "Application/FatalError.h"
 #include "Diagnostics/ErrorReporter.h"
@@ -124,7 +127,9 @@ Application::~Application()
     m_engine.reset();
     m_sceneViewModel.reset();
     m_appViewModel.reset();
-    // Says goodbye to After Effects and joins the link's I/O thread.
+    // Says goodbye to After Effects and joins the links' I/O threads.
+    m_aeRouter.reset();
+    m_cepLink.reset();
     m_aeLink.reset();
     m_errorReporter.reset();
     m_qtApp.reset();
@@ -190,6 +195,11 @@ int Application::exec(int &argc, char **argv)
     ae::AeLink::Options linkOptions;
     linkOptions.clientVersion = build::kVersion;
     m_aeLink = std::make_unique<ae::AeLink>(linkOptions);
+    ae::AeLink::Options cepOptions;
+    cepOptions.clientVersion = build::kVersion;
+    cepOptions.cepPanel = true;
+    m_cepLink = std::make_unique<ae::AeLink>(cepOptions);
+    m_aeRouter = std::make_unique<ae::AeRouter>(m_aeLink.get(), m_cepLink.get());
 
     if (m_commandLine.options.aeLinkTest) {
         m_aeLink->start();
@@ -199,16 +209,36 @@ int Application::exec(int &argc, char **argv)
         m_aeLink->stop(QStringLiteral("self-test finished"));
         return result;
     }
-    // The smoke test stays independent of a running After Effects.
-    if (!m_commandLine.options.noAeLink && !m_commandLine.options.smokeTest)
+    if (m_commandLine.options.aeCepTest) {
         m_aeLink->start();
+        m_cepLink->start();
+        const int result = runAeCepSelfTest(*m_aeLink, *m_cepLink);
+        m_cepLink->stop(QStringLiteral("CEP self-test finished"));
+        m_aeLink->stop(QStringLiteral("CEP self-test finished"));
+        return result;
+    }
+    if (m_commandLine.options.aeWriteTest) {
+        m_aeLink->start();
+        const int result = runAeWriteSelfTest(*m_aeLink);
+        m_aeLink->stop(QStringLiteral("write self-test finished"));
+        return result;
+    }
+    // The smoke test stays independent of a running After Effects.
+    const bool liveLink = !m_commandLine.options.noAeLink && !m_commandLine.options.smokeTest;
+    if (liveLink) {
+        m_aeLink->start();
+        m_cepLink->start();
+    }
 
     const bool isReleaseBuild = qstrcmp(build::kConfiguration, "Release") == 0;
     m_appViewModel = std::make_unique<ui::AppViewModel>(
-        *m_errorReporter, m_aeLink.get(), Logging::currentLogFilePath(),
+        *m_errorReporter, m_aeLink.get(), m_cepLink.get(), Logging::currentLogFilePath(),
         /*diagnosticsEnabled=*/!isReleaseBuild || m_commandLine.options.verbose);
     m_sceneViewModel = std::make_unique<ui::SceneViewModel>(
-        m_aeLink.get(), [this](const QString &status) { m_appViewModel->setStatusMessage(status); });
+        m_aeRouter.get(), [this](const QString &status) { m_appViewModel->setStatusMessage(status); });
+    // Pending edits survive a closed or crashed RAF 3D (docs/sync.md).
+    if (liveLink && m_commandLine.options.aeCompFile.isEmpty())
+        m_sceneViewModel->setRecoveryFile(QDir(dataRoot()).filePath(QStringLiteral("recovery/pending-edits.json")));
     if (!m_commandLine.options.saveAeCompFile.isEmpty()) {
         const QString path = m_commandLine.options.saveAeCompFile;
         m_sceneViewModel->setRawCompSink([this, path](const QJsonObject &data) {
@@ -348,14 +378,52 @@ int Application::runSmokeTest()
         const QVector3D eye = view.position();
         scene.pick(eye, eye + view.rotation().rotatedVector(QVector3D(0, 0, -1)));
         const bool lookedThrough = view.lookThroughCamera();
+        // Edits (pending only: there is no After Effects here): move a
+        // layer, key its Z Rotation, reparent it keeping its place, undo the
+        // reparent. The edited layer stays selected for the screenshot.
+        const QList<scene::ObjectId> order = scene.scene().depthFirstOrder();
+        qint64 edited = 0;
+        for (const scene::ObjectId id : order) {
+            // An edit rebuilds the scene: take what is needed first.
+            const scene::SceneObject *o = scene.scene().object(id);
+            const qint64 layer = o ? o->sync.hostLayerId : 0;
+            const qint64 want = m_commandLine.options.smokeLayerId;
+            if (layer == 0 || (want != 0 && layer != want))
+                continue;
+            // Separated Position is edited per dimension.
+            if (scene.setComponent(static_cast<qint64>(id.value), QStringLiteral("position"), -1, 0, 123.0).isEmpty() ||
+                scene.setComponent(static_cast<qint64>(id.value), QStringLiteral("position"), 0, 0, 123.0).isEmpty()) {
+                edited = layer;
+                break;
+            }
+        }
+        QStringList editNotes;
+        if (edited != 0) {
+            auto objectOf = [&](qint64 layer) {
+                for (const scene::ObjectId id : scene.scene().depthFirstOrder())
+                    if (scene.scene().object(id)->sync.hostLayerId == layer)
+                        return static_cast<qint64>(id.value);
+                return qint64(0);
+            };
+            editNotes << scene.toggleKeyAtCurrentTime(objectOf(edited), QStringLiteral("rotationZ"), -1);
+            editNotes << scene.setParent(objectOf(edited), 0, true);
+            const int before = scene.editCount();
+            scene.undoEdit();
+            editNotes << QStringLiteral("undo %1 -> %2").arg(before).arg(scene.editCount());
+            scene.select(objectOf(edited));
+        }
+        qCInfo(lcApp).noquote() << "Smoke test edits: layer" << edited << "pending" << scene.editCount()
+                                << editNotes.join(QStringLiteral(" | ")) << "::"
+                                << scene.editSummary().join(QStringLiteral(" | "));
+
         // Final state, for --smoke-screenshot: an angled view of the whole
-        // comp with the first layer selected.
+        // comp with the edited (else the first) layer selected.
+        const qint64 keep = scene.selectedId();
         scene.select(0);
         view.resetToComp();
         view.orbit(-100, -40);
         view.frameSelection();
-        const QList<scene::ObjectId> order = scene.scene().depthFirstOrder();
-        scene.select(order.isEmpty() ? 0 : static_cast<qint64>(order.first().value));
+        scene.select(keep != 0 ? keep : (order.isEmpty() ? 0 : static_cast<qint64>(order.first().value)));
         frameRendered = false;
         QObject::connect(window, &QQuickWindow::frameSwapped, &loop, [&] {
             frameRendered = true;

@@ -188,6 +188,79 @@ AeLayerKind kindFromName(const QString &name)
     return AeLayerKind::Unknown;
 }
 
+std::optional<AeTime> readTime(Reader &r, const QJsonObject &o, const QString &key, const QString &path,
+                               bool required)
+{
+    const QJsonValue v = o.value(key);
+    if (v.isUndefined() || v.isNull()) {
+        if (required)
+            r.fail(Reader::join(path, key), QStringLiteral("missing"));
+        return std::nullopt;
+    }
+    const QJsonArray a = v.toArray();
+    // A_Time: a 32-bit value over a 32-bit scale > 0.
+    if (!v.isArray() || a.size() != 2 || !a[0].isDouble() || !a[1].isDouble() ||
+        a[0].toDouble() != std::floor(a[0].toDouble()) || a[1].toDouble() != std::floor(a[1].toDouble()) ||
+        std::fabs(a[0].toDouble()) > 2147483647.0 || a[1].toDouble() < 1.0 || a[1].toDouble() > 4294967295.0) {
+        r.fail(Reader::join(path, key), QStringLiteral("must be [value, scale] integers with scale > 0"));
+        return std::nullopt;
+    }
+    return AeTime{static_cast<qint64>(a[0].toDouble()), static_cast<qint64>(a[1].toDouble())};
+}
+
+QList<AeEase> readEases(Reader &r, const QJsonObject &o, const QString &key, const QString &path)
+{
+    QList<AeEase> out;
+    const QJsonArray a = o.value(key).toArray();
+    for (qsizetype i = 0; i < a.size(); ++i) {
+        const QJsonObject e = a[i].toObject();
+        const QString ep = Reader::at(Reader::join(path, key), i);
+        out.push_back({r.number(e, QStringLiteral("speed"), ep, 0.0, true),
+                       r.number(e, QStringLiteral("influence"), ep, 0.0, true, 0.0, 100.0)});
+    }
+    return out;
+}
+
+// Keyframes in strictly increasing time order.
+QList<AeKeyframe> readKeyframes(Reader &r, const QJsonObject &o, const QString &path)
+{
+    QList<AeKeyframe> keys;
+    const QJsonValue v = o.value(QStringLiteral("keyframes"));
+    if (v.isUndefined())
+        return keys;
+    if (!v.isArray()) {
+        r.fail(Reader::join(path, QStringLiteral("keyframes")), QStringLiteral("must be an array"));
+        return keys;
+    }
+    const QJsonArray a = v.toArray();
+    for (qsizetype i = 0; i < a.size(); ++i) {
+        const QString kp = Reader::at(Reader::join(path, QStringLiteral("keyframes")), i);
+        const QJsonObject k = a[i].toObject();
+        AeKeyframe key;
+        if (k.contains(QStringLiteral("t")) || !k.contains(QStringLiteral("time"))) {
+            key.t = readTime(r, k, QStringLiteral("t"), kp, true).value_or(AeTime{});
+        } else {
+            // Reads through the CEP panel: ExtendScript gives keyframe times
+            // in seconds only. Kept to 10 microseconds (scale 100000: up to
+            // about 6 hours) and marked inexact; such reads are never edited.
+            const double seconds = r.number(k, QStringLiteral("time"), kp, 0.0, true, -21000.0, 21000.0);
+            key.t = AeTime{static_cast<qint64>(std::llround(seconds * 100000.0)), 100000};
+            key.exactTime = false;
+        }
+        key.value = r.numbers(k, QStringLiteral("value"), kp, 1, 4);
+        key.in = r.string(k, QStringLiteral("in"), kp, true);
+        key.out = r.string(k, QStringLiteral("out"), kp, true);
+        key.inEase = readEases(r, k, QStringLiteral("inEase"), kp);
+        key.outEase = readEases(r, k, QStringLiteral("outEase"), kp);
+        for (const QJsonValue &f : k.value(QStringLiteral("flags")).toArray())
+            key.flags.push_back(f.toString());
+        if (!keys.isEmpty() && !(keys.back().t < key.t))
+            r.fail(kp, QStringLiteral("keyframe times must increase"));
+        keys.push_back(std::move(key));
+    }
+    return keys;
+}
+
 AeProperty readProperty(Reader &r, const QJsonObject &group, const QString &key, const QString &path)
 {
     AeProperty p;
@@ -212,15 +285,29 @@ AeProperty readProperty(Reader &r, const QJsonObject &group, const QString &key,
         p.expressionEnabled = r.boolean(e, QStringLiteral("enabled"), ep, false);
         p.expressionTruncated = r.boolean(e, QStringLiteral("truncated"), ep, false);
     }
+    p.keyframesListed = o.contains(QStringLiteral("keyframes"));
+    p.keyframes = readKeyframes(r, o, pp);
+    p.keyframesTruncated = r.boolean(o, QStringLiteral("keyframesTruncated"), pp, false);
     // Expressions on separated dimensions count as the property's.
     const QJsonArray dims = o.value(QStringLiteral("dimensions")).toArray();
-    for (const QJsonValue &d : dims) {
-        const QJsonObject e = d.toObject().value(QStringLiteral("expression")).toObject();
+    for (qsizetype i = 0; i < dims.size(); ++i) {
+        const QJsonObject dj = dims[i].toObject();
+        const QString dp = Reader::at(Reader::join(pp, QStringLiteral("dimensions")), i);
+        AeDimension d;
+        d.value = r.numbers(dj, QStringLiteral("value"), dp, 1, 1);
+        d.keys = static_cast<int>(r.integer(dj, QStringLiteral("keys"), dp, 0, false, 0, 1000000000));
+        d.keyframes = readKeyframes(r, dj, dp);
+        if (dj.contains(QStringLiteral("keyframes")))
+            p.keyframesListed = true;
+        const QJsonObject e = dj.value(QStringLiteral("expression")).toObject();
         if (!e.isEmpty()) {
+            d.hasExpression = !e.value(QStringLiteral("text")).toString().isEmpty();
+            d.expressionEnabled = e.value(QStringLiteral("enabled")).toBool();
             p.hasExpression = true;
-            p.expressionEnabled = p.expressionEnabled || e.value(QStringLiteral("enabled")).toBool();
+            p.expressionEnabled = p.expressionEnabled || d.expressionEnabled;
             p.expressionTruncated = p.expressionTruncated || e.value(QStringLiteral("truncated")).toBool();
         }
+        p.dimensions.push_back(std::move(d));
     }
     return p;
 }
@@ -353,6 +440,10 @@ AeParseResult parseAeComp(const QJsonObject &json)
     if (c.contains(QStringLiteral("defaultCameraDistance")))
         comp.defaultCameraDistance = r.number(c, QStringLiteral("defaultCameraDistance"), cp, 0.0, false, 1e-6);
     comp.layerCount = static_cast<int>(r.integer(c, QStringLiteral("layerCount"), cp, 0, true, 0, 1000000));
+    comp.frameDurationExact = readTime(r, c, QStringLiteral("frameDurationExact"), cp, false);
+    comp.currentTimeExact = readTime(r, c, QStringLiteral("currentTimeExact"), cp, false);
+    if (comp.frameDurationExact && comp.frameDurationExact->value <= 0)
+        r.fail(Reader::join(cp, QStringLiteral("frameDurationExact")), QStringLiteral("must be positive"));
 
     const QJsonValue layersValue = json.value(QStringLiteral("layers"));
     if (!layersValue.isArray())

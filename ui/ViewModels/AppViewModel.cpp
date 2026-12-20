@@ -21,11 +21,12 @@ using diagnostics::ErrorReport;
 using diagnostics::ErrorReporter;
 using diagnostics::Severity;
 
-AppViewModel::AppViewModel(ErrorReporter &errorReporter, ae::AeLink *aeLink, QString logFilePath,
-                           bool diagnosticsEnabled, QObject *parent)
+AppViewModel::AppViewModel(ErrorReporter &errorReporter, ae::AeLink *aeLink, ae::AeLink *cepLink,
+                           QString logFilePath, bool diagnosticsEnabled, QObject *parent)
     : QObject(parent)
     , m_errorReporter(&errorReporter)
     , m_aeLink(aeLink)
+    , m_cepLink(cepLink)
     , m_logFilePath(std::move(logFilePath))
     , m_statusMessage(tr("Ready"))
     , m_diagnosticsEnabled(diagnosticsEnabled)
@@ -44,11 +45,37 @@ AppViewModel::AppViewModel(ErrorReporter &errorReporter, ae::AeLink *aeLink, QSt
         });
         connect(aeLink, &ae::AeLink::roundTripChanged, this, &AppViewModel::hostDetailChanged);
     }
+    if (cepLink)
+        connect(cepLink, &ae::AeLink::stateChanged, this, [this] {
+            emit cepChanged();
+            emit hostConnectedChanged(); // the text names the adapter in use
+            emit hostDetailChanged();
+        });
+}
+
+QString AppViewModel::cepState() const
+{
+    if (!m_cepLink || m_cepLink->state() == ae::AeLink::State::Stopped)
+        return QStringLiteral("off");
+    return m_cepLink->state() == ae::AeLink::State::Connected ? QStringLiteral("connected") : QStringLiteral("waiting");
+}
+
+QString AppViewModel::cepDetail() const
+{
+    const QString state = cepState();
+    if (state == QLatin1String("connected"))
+        return tr("The RAF 3D panel in After Effects is connected: it reports AE's active camera, and reads the "
+                  "project when the RAF 3D plug-in is not loaded.");
+    if (state == QLatin1String("waiting"))
+        return tr("Waiting for the RAF 3D panel (Window > Extensions > RAF 3D in After Effects). Optional: the "
+                  "plug-in does everything else.");
+    return m_cepLink && !m_cepLink->detail().isEmpty() ? m_cepLink->detail() : tr("The CEP panel link is off.");
 }
 
 bool AppViewModel::hostConnected() const
 {
-    return m_aeLink && m_aeLink->state() == ae::AeLink::State::Connected;
+    return (m_aeLink && m_aeLink->state() == ae::AeLink::State::Connected) ||
+           (m_cepLink && m_cepLink->state() == ae::AeLink::State::Connected);
 }
 
 QString AppViewModel::hostState() const
@@ -69,6 +96,8 @@ QString AppViewModel::hostStatusText() const
     const QString state = hostState();
     if (state == QLatin1String("connected"))
         return tr("%1: connected").arg(m_aeLink->hostDisplayName());
+    if (cepState() == QLatin1String("connected"))
+        return tr("After Effects: CEP panel only (read-only)");
     if (state == QLatin1String("connecting"))
         return tr("After Effects: connecting");
     if (state == QLatin1String("searching"))
@@ -92,7 +121,7 @@ void AppViewModel::testHostConnection()
 {
     if (!m_aeLink || m_hostTestRunning)
         return;
-    if (!hostConnected()) {
+    if (hostState() != QLatin1String("connected")) {
         setStatusMessage(tr("Not connected to After Effects: %1").arg(hostDetail()));
         return;
     }

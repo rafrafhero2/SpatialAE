@@ -30,6 +30,7 @@ inline constexpr int kMinProtocolVersion = 1; // oldest version it accepts
 // Names exchanged in the handshake; each side checks the other's.
 inline constexpr char kClientName[] = "RAF 3D";
 inline constexpr char kServerName[] = "RAF 3D AEGP Bridge";
+inline constexpr char kCepServerName[] = "RAF 3D CEP Panel"; // the fallback adapter (integration/cep)
 
 inline constexpr std::uint32_t kMaxFrameBytes = 1024 * 1024;
 inline constexpr std::int64_t kMaxId = (std::int64_t{1} << 53) - 1; // exact in JSON
@@ -57,6 +58,9 @@ inline constexpr std::string_view kEcho = "test.echo";    // request, returns pa
 inline constexpr std::string_view kHostEcho = "test.hostEcho";   // request, answered on AE's main thread
 inline constexpr std::string_view kProjectInfo = "ae.getProjectInfo"; // request, AE main thread
 inline constexpr std::string_view kReadComp = "ae.readComp";  // request, AE main thread, paged
+inline constexpr std::string_view kApplyEdits = "ae.applyEdits"; // request, AE main thread, one undo group
+inline constexpr std::string_view kCompState = "ae.compState"; // request, AE main thread: fingerprints only
+inline constexpr std::string_view kActiveCamera = "ae.getActiveCamera"; // request: CEP panel only (no AEGP API)
 inline constexpr std::string_view kGoodbye = "goodbye";   // event, either side, before closing
 } // namespace method
 
@@ -73,6 +77,8 @@ enum class ErrorCode {
     HostBusy,      // After Effects' main thread did not reach the request in time (render, long script)
     HostError,     // an After Effects API call failed
     NotFound,      // the requested item (composition, layer) does not exist
+    Conflict,      // After Effects changed since the client read it; nothing was written
+    Rejected,      // the change is not allowed (locked layer, expression, ...); nothing was written
     ShuttingDown,  // the server is closing
     Timeout,       // local: no response in time (never sent on the wire)
     Disconnected,  // local: connection lost before the response (never sent)

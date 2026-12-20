@@ -10,6 +10,11 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <sddl.h>
+#include <tlhelp32.h>
+
+#include <iterator>
+#include <vector>
 
 namespace raf3d::ipc::win {
 
@@ -19,6 +24,109 @@ std::wstring defaultPipeName()
     if (!ProcessIdToSessionId(GetCurrentProcessId(), &session))
         session = 0;
     return L"\\\\.\\pipe\\raf3d-ae-v1-s" + std::to_wstring(session);
+}
+
+std::wstring cepPipeNameFor(const std::wstring &userName)
+{
+    std::wstring safe;
+    for (const wchar_t c : userName) {
+        if ((c >= L'a' && c <= L'z') || (c >= L'0' && c <= L'9') || c == L'.' || c == L'_' || c == L'-')
+            safe += c;
+        else if (c >= L'A' && c <= L'Z')
+            safe += static_cast<wchar_t>(c - L'A' + L'a');
+        else
+            safe += L'_';
+    }
+    return L"\\\\.\\pipe\\raf3d-cep-v1-" + safe;
+}
+
+std::wstring cepPipeName()
+{
+    wchar_t name[257] = {};
+    DWORD size = static_cast<DWORD>(std::size(name));
+    if (!GetUserNameW(name, &size))
+        return cepPipeNameFor(L"unknown");
+    return cepPipeNameFor(name);
+}
+
+void *createPrivatePipe(const std::wstring &name, std::string &error)
+{
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+        error = "OpenProcessToken: " + win32ErrorText(GetLastError());
+        return nullptr;
+    }
+    DWORD size = 0;
+    GetTokenInformation(token, TokenUser, nullptr, 0, &size);
+    std::vector<unsigned char> buffer(size);
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    if (GetTokenInformation(token, TokenUser, buffer.data(), size, &size)) {
+        const auto *user = reinterpret_cast<const TOKEN_USER *>(buffer.data());
+        wchar_t *sid = nullptr;
+        if (ConvertSidToStringSidW(user->User.Sid, &sid)) {
+            // Protected DACL: full access for this user, nobody else.
+            const std::wstring sddl = std::wstring(L"D:P(A;;GA;;;") + sid + L")";
+            LocalFree(sid);
+            if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &descriptor,
+                                                                      nullptr))
+                error = "security descriptor: " + win32ErrorText(GetLastError());
+        } else {
+            error = "ConvertSidToStringSid: " + win32ErrorText(GetLastError());
+        }
+    } else {
+        error = "GetTokenInformation: " + win32ErrorText(GetLastError());
+    }
+    CloseHandle(token);
+    if (!descriptor)
+        return nullptr;
+    SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), descriptor, FALSE};
+    const HANDLE pipe = CreateNamedPipeW(
+        name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+        PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, kPipeBufferBytes,
+        kPipeBufferBytes, 0, &sa);
+    const DWORD createError = GetLastError();
+    LocalFree(descriptor);
+    if (pipe == INVALID_HANDLE_VALUE) {
+        error = createError == ERROR_ACCESS_DENIED || createError == ERROR_PIPE_BUSY
+                    ? "pipe " + toUtf8(name) + " is already in use"
+                    : "CreateNamedPipe: " + win32ErrorText(createError);
+        return nullptr;
+    }
+    return pipe;
+}
+
+std::vector<std::wstring> ancestorImages(unsigned long pid, int depth)
+{
+    std::vector<std::wstring> out;
+    const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE)
+        return out;
+    std::vector<PROCESSENTRY32W> all;
+    PROCESSENTRY32W e{};
+    e.dwSize = sizeof(e);
+    for (BOOL more = Process32FirstW(snap, &e); more; more = Process32NextW(snap, &e))
+        all.push_back(e);
+    CloseHandle(snap);
+    auto find = [&](DWORD id) -> const PROCESSENTRY32W * {
+        for (const PROCESSENTRY32W &p : all)
+            if (p.th32ProcessID == id)
+                return &p;
+        return nullptr;
+    };
+    const PROCESSENTRY32W *p = find(pid);
+    for (int i = 0; p && i < depth; ++i) {
+        p = find(p->th32ParentProcessID);
+        if (!p)
+            break;
+        out.emplace_back(p->szExeFile);
+    }
+    return out;
+}
+
+long processSession(unsigned long pid)
+{
+    DWORD session = 0;
+    return ProcessIdToSessionId(pid, &session) ? static_cast<long>(session) : -1;
 }
 
 std::wstring processImageName(unsigned long pid)

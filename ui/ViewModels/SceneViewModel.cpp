@@ -1,14 +1,25 @@
 #include "SceneViewModel.h"
 
 #include "AeCompReader.h"
+#include "AeCompWriter.h"
+#include "AeCompWatcher.h"
 #include "AeLink.h"
+#include "AeRouter.h"
+#include "Protocol.h"
+#include "Sync/AeSync.h"
 #include "Camera/CameraMath.h"
 #include "SceneTreeModel.h"
 #include "Selection/ScenePicking.h"
 #include "ViewportController.h"
 
+#include <QtCore/QDateTime>
+#include <QtCore/QDir>
+#include <QtCore/QFile>
+#include <QtCore/QFileInfo>
 #include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtCore/QSaveFile>
 #include <QtCore/QLoggingCategory>
 
 #include <algorithm>
@@ -20,8 +31,10 @@ namespace raf3d::ui {
 
 using math::Vec3;
 using namespace raf3d::scene;
+using sync::AeEditProperty;
 using sync::AeLayer;
 using sync::AeProperty;
+using sync::AeTarget;
 
 namespace {
 
@@ -136,9 +149,9 @@ QString onOff(bool v)
 
 // --- SceneViewModel --------------------------------------------------------------
 
-SceneViewModel::SceneViewModel(ae::AeLink *link, StatusSink status, QObject *parent)
+SceneViewModel::SceneViewModel(ae::AeRouter *router, StatusSink status, QObject *parent)
     : QObject(parent),
-      m_link(link),
+      m_router(router),
       m_status(std::move(status)),
       m_tree(std::make_unique<SceneTreeModel>())
 {
@@ -146,12 +159,29 @@ SceneViewModel::SceneViewModel(ae::AeLink *link, StatusSink status, QObject *par
     m_tree->reset(&m_scene, {});
     m_compFrame = viewport::drawCompFrame(m_scene.settings());
     m_grid = viewport::drawGrid(m_scene.settings());
-    if (m_link) {
-        m_reader = std::make_unique<ae::AeCompReader>(m_link.data());
+    if (m_router) {
+        m_reader = std::make_unique<ae::AeCompReader>(m_router.data());
         connect(m_reader.get(), &ae::AeCompReader::finished, this, &SceneViewModel::onReadFinished);
         connect(m_reader.get(), &ae::AeCompReader::failed, this, &SceneViewModel::onReadFailed);
-        connect(m_link.data(), &ae::AeLink::stateChanged, this, &SceneViewModel::onLinkState);
+        m_writer = std::make_unique<ae::AeCompWriter>(m_router.data());
+        connect(m_writer.get(), &ae::AeCompWriter::finished, this, &SceneViewModel::onWriteFinished);
+        connect(m_writer.get(), &ae::AeCompWriter::failed, this, &SceneViewModel::onWriteFailed);
+        m_watcher = std::make_unique<ae::AeCompWatcher>(m_router.data(), [this]() -> const sync::AeCompSnapshot * {
+            return m_edits.hasBase() ? &m_edits.base() : nullptr;
+        });
+        connect(m_watcher.get(), &ae::AeCompWatcher::stateRead, this, &SceneViewModel::onSyncState);
+        connect(m_watcher.get(), &ae::AeCompWatcher::updated, this, &SceneViewModel::onSyncUpdated);
+        connect(m_watcher.get(), &ae::AeCompWatcher::fullReadNeeded, this, &SceneViewModel::onSyncFullRead);
+        connect(m_watcher.get(), &ae::AeCompWatcher::failed, this, [](const QString &code, const QString &message) {
+            qCInfo(lcScene, "sync poll failed (%s): %s", qUtf8Printable(code), qUtf8Printable(message));
+        });
+        connect(m_router.data(), &ae::AeRouter::changed, this, &SceneViewModel::onLinkState);
     }
+    m_recoveryTimer = new QTimer(this);
+    m_recoveryTimer->setSingleShot(true);
+    m_recoveryTimer->setInterval(500);
+    connect(m_recoveryTimer, &QTimer::timeout, this, &SceneViewModel::saveRecovery);
+    connect(this, &SceneViewModel::editsChanged, m_recoveryTimer, qOverload<>(&QTimer::start));
     rebuildInspector();
 }
 
@@ -188,7 +218,15 @@ bool SceneViewModel::reading() const
 
 bool SceneViewModel::canRead() const
 {
-    return m_link && m_link->state() == ae::AeLink::State::Connected && !reading();
+    return m_router && m_router->canRequest(QString::fromLatin1(ipc::method::kReadComp)) && !reading() &&
+           !committing();
+}
+
+bool SceneViewModel::canCommit() const
+{
+    return m_edits.hasEdits() && m_writer && m_router &&
+           m_router->canRequest(QString::fromLatin1(ipc::method::kApplyEdits)) && !reading() && !committing() &&
+           !m_edits.hasConflicts() && m_stale.isEmpty();
 }
 
 qint64 SceneViewModel::selectedId() const
@@ -211,41 +249,81 @@ double SceneViewModel::defaultCameraDistance() const
 void SceneViewModel::onLinkState()
 {
     emit canReadChanged();
-    if (!m_link || m_link->state() != ae::AeLink::State::Connected) {
+    emit editsChanged();
+    emit syncChanged();
+    const bool canReadNow = m_router && m_router->canRequest(QString::fromLatin1(ipc::method::kReadComp));
+    if (!canReadNow) {
+        if (m_commitPhase != CommitPhase::None) {
+            // The transaction may or may not have run: the edits stay
+            // pending, and the next read (rebase) shows what AE holds.
+            m_reader->cancel();
+            setCommitPhase(CommitPhase::None);
+            emit readingChanged();
+            setCommitReport({QStringLiteral("The connection to After Effects was lost during the commit: it may or may "
+                                            "not have been applied. Reconnect and refresh to see what AE holds.")},
+                            false);
+            return;
+        }
         if (m_reader && m_reader->busy()) {
             m_reader->cancel();
             emit readingChanged();
-            setReadStatus(QStringLiteral("Reading stopped: the connection to After Effects was lost"), true);
         }
+        if (m_hasScene)
+            setReadStatus(m_edits.hasEdits()
+                              ? QStringLiteral("After Effects disconnected: showing the last read; %1 pending edit%2 "
+                                               "kept")
+                                    .arg(m_edits.editCount())
+                                    .arg(m_edits.editCount() == 1 ? QString() : QStringLiteral("s"))
+                              : QStringLiteral("After Effects disconnected: showing the last read"),
+                          true);
+        updateWatcher();
         return;
     }
-    // Read once per connection, so the editor shows the comp right away.
-    if (m_autoReadConnection != m_link->connectionCount()) {
-        m_autoReadConnection = m_link->connectionCount();
+    // Read once per connection (and per adapter), so the editor shows the
+    // comp right away; with edits pending this is the rebase that finds what
+    // changed in AE meanwhile.
+    if (m_autoReadEpoch != m_router->readEpoch()) {
+        m_autoReadEpoch = m_router->readEpoch();
         readActiveComp();
     }
+    updateWatcher();
+    requestActiveCamera();
 }
 
 void SceneViewModel::readActiveComp()
 {
-    if (!m_reader || !m_link || m_link->state() != ae::AeLink::State::Connected) {
+    if (!m_reader || !m_router || !m_router->canRequest(QString::fromLatin1(ipc::method::kReadComp))) {
         setReadStatus(QStringLiteral("Not connected to After Effects"), true);
         return;
     }
-    m_reader->read(0);
-    emit readingChanged();
-    emit canReadChanged();
-    setReadStatus(QStringLiteral("Reading the active composition\u2026"), false);
+    if (committing())
+        return;
+    // With edits pending, refresh the comp they belong to, whichever comp
+    // is active in AE.
+    const qint64 comp = m_edits.hasEdits() ? m_edits.base().comp.id : 0;
+    startRead(comp);
+    setReadStatus(comp != 0 ? QStringLiteral("Reading \u201c%1\u201d\u2026").arg(m_edits.base().comp.name)
+                            : QStringLiteral("Reading the active composition\u2026"),
+                  false);
 }
 
 void SceneViewModel::onReadFinished(const QJsonObject &data)
 {
+    updateWatcher();
     emit readingChanged();
     emit canReadChanged();
+    emit editsChanged();
     if (m_rawSink)
         m_rawSink(data);
+    const bool verifyingCommit = m_commitPhase == CommitPhase::Verifying;
     if (!loadAeComp(data))
         return;
+    if (verifyingCommit) { // the status bar keeps the commit's result
+        m_readStatus = m_commitReport.value(0);
+        m_readFailed = !m_commitReportOk;
+        emit readStatusChanged();
+        return;
+    }
     QString text = QStringLiteral("Read \u201c%1\u201d: %2 layers at %3 (After Effects %4 ms, total %5 ms)")
                        .arg(m_scene.settings().name)
                        .arg(m_snapshot.layers.size())
@@ -259,8 +337,17 @@ void SceneViewModel::onReadFinished(const QJsonObject &data)
 
 void SceneViewModel::onReadFailed(const QString &code, const QString &message)
 {
+    updateWatcher();
     emit readingChanged();
     emit canReadChanged();
+    if (m_commitPhase == CommitPhase::Verifying) {
+        setCommitPhase(CommitPhase::None);
+        setCommitReport({QStringLiteral("After Effects answered the commit, but reading the comp back failed (%1: %2): "
+                                        "the result is not verified. Refresh to check.")
+                             .arg(code, message)},
+                        false);
+    }
+    emit editsChanged();
     QString text;
     if (code == QLatin1String("not_found"))
         text = message.isEmpty() ? QStringLiteral("No composition is active in After Effects") : message;
@@ -268,6 +355,12 @@ void SceneViewModel::onReadFailed(const QString &code, const QString &message)
         text = QStringLiteral("After Effects is busy (%1); try again").arg(message);
     else
         text = QStringLiteral("Reading the composition failed (%1): %2").arg(code, message);
+    if (code == QLatin1String("not_found") && m_edits.hasEdits())
+        setStale(QStringLiteral("\u201c%1\u201d is no longer in After Effects: the %2 pending edit%3 cannot be "
+                                "committed. Undo the deletion in After Effects, or discard the edits.")
+                     .arg(m_edits.base().comp.name)
+                     .arg(m_edits.editCount())
+                     .arg(m_edits.editCount() == 1 ? QString() : QStringLiteral("s")));
     // Keep showing the last scene; it is still a valid (older) snapshot.
     setReadStatus(text, true);
 }
@@ -276,26 +369,81 @@ bool SceneViewModel::loadAeComp(const QJsonObject &data)
 {
     sync::AeParseResult parsed = sync::parseAeComp(data);
     if (!parsed.snapshot) {
-        qCWarning(lcScene, "comp data rejected: %s", qPrintable(parsed.error));
+        qCWarning(lcScene, "comp data rejected: %s", qUtf8Printable(parsed.error));
         setReadStatus(QStringLiteral("After Effects sent composition data RAF 3D cannot use: %1").arg(parsed.error),
                       true);
+        if (m_commitPhase == CommitPhase::Verifying) {
+            setCommitPhase(CommitPhase::None);
+            setCommitReport({QStringLiteral("The commit could not be verified: %1").arg(parsed.error)}, false);
+        }
         return false;
     }
-    sync::AeImportResult imported = sync::importAeComp(*parsed.snapshot);
+    // Keep the view and selection when the same comp is read again. Ids
+    // are unique only inside a project: the project must match too.
+    const auto projectA = m_edits.hasBase() ? sync::projectOf(m_edits.base().comp) : std::nullopt;
+    const auto projectB = sync::projectOf(parsed.snapshot->comp);
+    // Within one connection, a new project name or path with the same comp
+    // (id and name) is the project being saved (Save, Save As): AE keeps
+    // one project open per session, and opening another closes this one
+    // and its comps' ids would rarely line up with the same names.
+    const bool savedAs = m_edits.hasBase() && m_router && m_baseEpoch == m_router->readEpoch() &&
+                         m_edits.base().comp.id == parsed.snapshot->comp.id &&
+                         m_edits.base().comp.name == parsed.snapshot->comp.name;
+    const bool sameProject = (!projectA && !projectB) || sync::sameProject(projectA, projectB) || savedAs;
+    if (savedAs && projectA && projectB && !sync::sameProject(projectA, projectB))
+        qCInfo(lcScene, "sync: the project was saved as \"%s\" (%s)", qUtf8Printable(projectB->name),
+               qUtf8Printable(projectB->path));
+    const bool sameComp = m_hasScene && m_edits.hasBase() && m_edits.base().comp.id == parsed.snapshot->comp.id &&
+                          sameProject;
+    const qint64 reselectLayer = sameComp ? layerIdOf(selectedId()) : 0;
+    if (!sameComp && m_edits.hasEdits() && m_commitPhase == CommitPhase::None) {
+        // Pending edits pin their comp: never drop them for another read.
+        setStale(QStringLiteral("After Effects shows \u201c%1\u201d%2, but the %3 pending edit%4 belong to "
+                                "\u201c%5\u201d: open it in After Effects, or discard the edits.")
+                     .arg(parsed.snapshot->comp.name,
+                          sameProject ? QString() : QStringLiteral(" of another project"))
+                     .arg(m_edits.editCount())
+                     .arg(m_edits.editCount() == 1 ? QString() : QStringLiteral("s"))
+                     .arg(m_edits.base().comp.name));
+        return false;
+    }
+
+    if (m_commitPhase == CommitPhase::Verifying) {
+        finishVerification(*parsed.snapshot);
+    } else if (sameComp && m_edits.hasEdits()) {
+        // Edits are pending: conflicts where AE changed what they touch.
+        reportRebase(m_edits.rebase(*parsed.snapshot));
+    } else {
+        m_edits.setBase(*parsed.snapshot);
+    }
+    if (!sameComp) {
+        m_activeCameraFromAe = false;
+        m_aeActiveCameraLayer = -1;
+        m_lastSyncChange.clear();
+    }
+    setStale({});
+    if (m_router)
+        m_baseEpoch = m_router->readEpoch();
+    if (m_watcher)
+        m_watcher->knownChanged();
+    if (!showPreview(sameComp, reselectLayer))
+        return false;
+    emit editsChanged();
+    emit syncChanged();
+    requestActiveCamera();
+    return true;
+}
+
+bool SceneViewModel::showPreview(bool keepView, qint64 reselectLayer)
+{
+    sync::AeCompSnapshot snapshot = m_edits.preview();
+    sync::AeImportResult imported = sync::importAeComp(snapshot);
     if (!imported.ok()) {
-        qCWarning(lcScene, "comp import failed: %s", qPrintable(imported.error));
+        qCWarning(lcScene, "comp import failed: %s", qUtf8Printable(imported.error));
         setReadStatus(QStringLiteral("The composition could not be shown: %1").arg(imported.error), true);
         return false;
     }
-
-    // Keep the view when the same comp is read again (refresh).
-    const bool sameComp = m_hasScene && m_scene.settings().hostCompId == imported.scene.settings().hostCompId;
-    const qint64 previousSelection = sameComp ? selectedId() : 0;
-    qint64 reselectLayer = 0;
-    if (previousSelection != 0)
-        reselectLayer = m_scene.object(ObjectId(static_cast<quint64>(previousSelection)))->sync.hostLayerId;
-
-    m_snapshot = std::move(*parsed.snapshot);
+    m_snapshot = std::move(snapshot);
     m_scene = std::move(imported.scene);
     m_hasScene = true;
     m_layerIndex.clear();
@@ -304,30 +452,402 @@ bool SceneViewModel::loadAeComp(const QJsonObject &data)
     m_matrixChecks = std::move(imported.matrixChecks);
     m_issues = std::move(imported.issues);
     m_activeCamera = imported.activeCamera;
+    if (m_activeCameraFromAe && m_aeActiveCameraLayer >= 0) // After Effects said which (CEP panel)
+        m_activeCamera = m_aeActiveCameraLayer == 0 ? ObjectId{} : imported.objectForLayer.value(m_aeActiveCameraLayer);
     m_sampleTime = imported.sampleTime;
     if (reselectLayer != 0 && imported.objectForLayer.contains(reselectLayer))
         m_scene.select({imported.objectForLayer.value(reselectLayer)});
     m_scene.takeChanges();
 
-    QSet<ObjectId> warned;
+    QSet<ObjectId> warned, edited;
     for (const sync::AeImportIssue &i : m_issues) {
         if (i.layerId != 0)
             warned.insert(imported.objectForLayer.value(i.layerId));
     }
-    m_tree->reset(&m_scene, warned);
+    for (const AeLayer &l : m_snapshot.layers) {
+        if (m_edits.hasEdits(l.id))
+            edited.insert(imported.objectForLayer.value(l.id));
+    }
+    m_tree->reset(&m_scene, warned, edited);
     m_compFrame = viewport::drawCompFrame(m_scene.settings());
     m_grid = viewport::drawGrid(m_scene.settings());
     rebuildDrawing();
-    m_view->sceneReplaced(sameComp);
-    qCInfo(lcScene, "showing comp \"%s\" (%lld): %d layers, %d matrices checked, %d differ",
-           qPrintable(m_scene.settings().name), static_cast<long long>(m_scene.settings().hostCompId),
-           static_cast<int>(m_snapshot.layers.size()), imported.matricesChecked, imported.matricesMismatched);
+    m_view->sceneReplaced(keepView);
+    qCInfo(lcScene, "showing comp \"%s\" (%lld): %d layers, %d edits pending, %d matrices checked, %d differ",
+           qUtf8Printable(m_scene.settings().name), static_cast<long long>(m_scene.settings().hostCompId),
+           static_cast<int>(m_snapshot.layers.size()), m_edits.editCount(), imported.matricesChecked,
+           imported.matricesMismatched);
     for (const sync::AeImportIssue &i : m_issues)
-        qCInfo(lcScene, "import note: %s", qPrintable(i.message));
+        qCInfo(lcScene, "import note: %s", qUtf8Printable(i.message));
     emit sceneChanged();
     emit selectionChanged();
     rebuildInspector();
     return true;
+}
+
+// --- Edits ----------------------------------------------------------------------
+
+qint64 SceneViewModel::layerIdOf(qint64 objectId) const
+{
+    const AeLayer *l = objectId != 0 ? layerFor(ObjectId(static_cast<quint64>(objectId))) : nullptr;
+    return l ? l->id : 0;
+}
+
+std::optional<AeTarget> SceneViewModel::targetOf(qint64 objectId, const QString &property, int dimension) const
+{
+    const qint64 layer = layerIdOf(objectId);
+    const auto p = sync::aeEditPropertyFromName(property);
+    if (layer == 0 || !p || dimension < -1 || dimension > 2)
+        return std::nullopt;
+    return AeTarget{layer, *p, dimension};
+}
+
+QString SceneViewModel::edited(const QString &error)
+{
+    if (!error.isEmpty()) {
+        qCInfo(lcScene, "edit refused: %s", qUtf8Printable(error));
+        return error;
+    }
+    showPreview(true, layerIdOf(selectedId()));
+    emit editsChanged();
+    return {};
+}
+
+QString SceneViewModel::setComponent(qint64 objectId, const QString &property, int dimension, int component,
+                                     double value)
+{
+    if (const QString blocked = editBlocked(); !blocked.isEmpty())
+        return blocked;
+    const auto t = targetOf(objectId, property, dimension);
+    const AeLayer *l = layerFor(ObjectId(static_cast<quint64>(objectId)));
+    if (!t || !l)
+        return QStringLiteral("nothing to edit");
+    const AeProperty &p = sync::aeLayerProperty(*l, t->property);
+    QList<double> v;
+    if (t->dimension >= 0) {
+        v = {value};
+    } else {
+        v = p.value;
+        if (component < 0 || component >= v.size())
+            return QStringLiteral("no such value");
+        v[component] = value;
+    }
+    return edited(m_edits.setValue(*t, v));
+}
+
+QString SceneViewModel::toggleKeyAtCurrentTime(qint64 objectId, const QString &property, int dimension)
+{
+    if (const QString blocked = editBlocked(); !blocked.isEmpty())
+        return blocked;
+    const auto t = targetOf(objectId, property, dimension);
+    const AeLayer *l = layerFor(ObjectId(static_cast<quint64>(objectId)));
+    if (!t || !l)
+        return QStringLiteral("nothing to edit");
+    if (!m_snapshot.comp.currentTimeExact)
+        return QStringLiteral("keyframes need the comp's exact time: install the current RAF 3D Bridge");
+    const sync::AeTime now = *m_snapshot.comp.currentTimeExact;
+    for (const sync::AeKeyframe &k : m_edits.keyframes(*t)) {
+        if (k.t == now)
+            return edited(m_edits.deleteKey(*t, now));
+    }
+    const AeProperty &p = sync::aeLayerProperty(*l, t->property);
+    QList<double> v = p.value;
+    if (t->dimension >= 0) {
+        if (t->dimension >= v.size())
+            return QStringLiteral("no such dimension");
+        v = {v[t->dimension]};
+    }
+    return edited(m_edits.setKey(*t, now, v));
+}
+
+QString SceneViewModel::deleteKey(qint64 objectId, const QString &property, int dimension, int keyIndex)
+{
+    if (const QString blocked = editBlocked(); !blocked.isEmpty())
+        return blocked;
+    const auto t = targetOf(objectId, property, dimension);
+    if (!t)
+        return QStringLiteral("nothing to edit");
+    const QList<sync::AeKeyframe> keys = m_edits.keyframes(*t);
+    if (keyIndex < 0 || keyIndex >= keys.size())
+        return QStringLiteral("no such keyframe");
+    return edited(m_edits.deleteKey(*t, keys[keyIndex].t));
+}
+
+QString SceneViewModel::setKeyInterpolation(qint64 objectId, const QString &property, int dimension, int keyIndex,
+                                            const QString &in, const QString &out)
+{
+    if (const QString blocked = editBlocked(); !blocked.isEmpty())
+        return blocked;
+    const auto t = targetOf(objectId, property, dimension);
+    if (!t)
+        return QStringLiteral("nothing to edit");
+    const QList<sync::AeKeyframe> keys = m_edits.keyframes(*t);
+    if (keyIndex < 0 || keyIndex >= keys.size())
+        return QStringLiteral("no such keyframe");
+    sync::AeKeyInterpolation interp;
+    interp.in = in;
+    interp.out = out;
+    return edited(m_edits.setInterpolation(*t, keys[keyIndex].t, interp));
+}
+
+QString SceneViewModel::easyEase(qint64 objectId, const QString &property, int dimension, int keyIndex)
+{
+    if (const QString blocked = editBlocked(); !blocked.isEmpty())
+        return blocked;
+    const auto t = targetOf(objectId, property, dimension);
+    if (!t)
+        return QStringLiteral("nothing to edit");
+    const QList<sync::AeKeyframe> keys = m_edits.keyframes(*t);
+    if (keyIndex < 0 || keyIndex >= keys.size())
+        return QStringLiteral("no such keyframe");
+    const sync::AeKeyframe &k = keys[keyIndex];
+    const qsizetype dims = !k.inEase.isEmpty() ? k.inEase.size()
+                                               : (t->property == AeEditProperty::Scale && t->dimension < 0 ? 3 : 1);
+    sync::AeKeyInterpolation interp;
+    interp.in = interp.out = QStringLiteral("bezier");
+    // AE's Easy Ease (F9): speed 0, influence 33.33 %.
+    interp.inEase = interp.outEase = QList<sync::AeEase>(dims, sync::AeEase{0.0, 100.0 / 3.0});
+    return edited(m_edits.setInterpolation(*t, k.t, interp));
+}
+
+QVariantList SceneViewModel::parentChoices(qint64 objectId) const
+{
+    QVariantList list{QVariantMap{{QStringLiteral("id"), qint64(0)}, {QStringLiteral("name"), QStringLiteral("None")}}};
+    const qint64 layer = layerIdOf(objectId);
+    if (layer == 0)
+        return list;
+    // Not the layer itself and none of its descendants (as previewed).
+    QHash<qint64, qint64> parentOf;
+    for (const AeLayer &l : m_snapshot.layers)
+        parentOf.insert(l.id, l.parentId);
+    for (const AeLayer &l : m_snapshot.layers) {
+        bool below = false;
+        for (qint64 p = l.id, guard = 0; p != 0 && guard <= m_snapshot.layers.size(); p = parentOf.value(p), ++guard) {
+            if (p == layer) {
+                below = true;
+                break;
+            }
+        }
+        if (below)
+            continue;
+        const auto it = std::find_if(m_layerIndex.cbegin(), m_layerIndex.cend(),
+                                     [&](int index) { return m_snapshot.layers[index].id == l.id; });
+        if (it == m_layerIndex.cend())
+            continue;
+        list << QVariantMap{{QStringLiteral("id"), static_cast<qint64>(it.key().value)},
+                            {QStringLiteral("name"), QStringLiteral("%1. %2").arg(l.index + 1).arg(l.displayName())}};
+    }
+    return list;
+}
+
+QString SceneViewModel::setParent(qint64 objectId, qint64 parentObjectId, bool keepPosition)
+{
+    if (const QString blocked = editBlocked(); !blocked.isEmpty())
+        return blocked;
+    const qint64 layer = layerIdOf(objectId);
+    const qint64 parent = parentObjectId == 0 ? 0 : layerIdOf(parentObjectId);
+    if (layer == 0 || (parentObjectId != 0 && parent == 0))
+        return QStringLiteral("nothing to edit");
+    return edited(m_edits.setParent(layer, parent,
+                                    keepPosition ? sync::AeParentMode::KeepPosition : sync::AeParentMode::KeepValues));
+}
+
+void SceneViewModel::undoEdit()
+{
+    if (committing() || !m_edits.undo())
+        return;
+    showPreview(true, layerIdOf(selectedId()));
+    emit editsChanged();
+}
+
+void SceneViewModel::discardEdits()
+{
+    if (committing() || !m_edits.hasEdits())
+        return;
+    m_edits.discard();
+    showPreview(true, layerIdOf(selectedId()));
+    setCommitReport({}, true);
+    emit editsChanged();
+}
+
+void SceneViewModel::commitEdits()
+{
+    if (const QString why = m_edits.whyNotCommittable(); !why.isEmpty()) {
+        setCommitReport({QStringLiteral("Not committed: %1.").arg(why)}, false);
+        return;
+    }
+    if (!m_stale.isEmpty()) {
+        setCommitReport({QStringLiteral("Not committed: %1").arg(m_stale)}, false);
+        return;
+    }
+    if (!canCommit())
+        return;
+    const int count = m_edits.editCount();
+    // Printable ASCII, at most 63 characters: AE's Edit menu shows it.
+    m_commitLabel = QStringLiteral("RAF 3D Edit (%1 change%2)").arg(count).arg(count == 1 ? QString() : QStringLiteral("s"));
+    const sync::AeCommitPlan plan = m_edits.plan(m_commitLabel);
+    m_commitResult = {};
+    m_commitUncertain = false;
+    if (!m_writer->apply(plan.params)) {
+        setCommitReport({QStringLiteral("Could not send the edits to After Effects")}, false);
+        return;
+    }
+    setCommitPhase(CommitPhase::Writing);
+    qCInfo(lcScene, "committing %d edits as %d ops", count, plan.opCount);
+    setCommitReport({QStringLiteral("Committing %1 change%2 to After Effects\u2026")
+                         .arg(count)
+                         .arg(count == 1 ? QString() : QStringLiteral("s"))},
+                    true);
+    emit canReadChanged();
+    emit editsChanged();
+}
+
+void SceneViewModel::onWriteFinished(const QJsonObject &result)
+{
+    if (m_commitPhase != CommitPhase::Writing)
+        return;
+    m_commitResult = result;
+    // A successful answer is not proof: read the comp again and compare.
+    setCommitPhase(CommitPhase::Verifying);
+    m_reader->read(m_edits.base().comp.id);
+    emit readingChanged();
+    emit editsChanged();
+}
+
+void SceneViewModel::onWriteFailed(const QString &code, const QString &message)
+{
+    if (m_commitPhase != CommitPhase::Writing)
+        return;
+    const bool nothingWritten = code == QLatin1String("conflict") || code == QLatin1String("rejected") ||
+                                code == QLatin1String("host_busy") || code == QLatin1String("invalid_params");
+    if (nothingWritten) {
+        setCommitPhase(CommitPhase::None);
+        QStringList lines;
+        if (code == QLatin1String("conflict"))
+            lines << QStringLiteral("Not committed: %1. Nothing was changed in After Effects; refresh to take AE's "
+                                    "changes (edits that touch them are dropped).")
+                         .arg(message);
+        else if (code == QLatin1String("host_busy"))
+            lines << QStringLiteral("Not committed: After Effects is busy (%1). Nothing was changed; try again.")
+                         .arg(message);
+        else
+            lines << QStringLiteral("Not committed: After Effects refused the edits (%1). Nothing was changed.")
+                         .arg(message);
+        setCommitReport(lines, false);
+        emit canReadChanged();
+        emit editsChanged();
+        if (code == QLatin1String("conflict"))
+            readActiveComp(); // rebase on what AE holds now
+        return;
+    }
+    // host_error (possibly partly written), timeout, disconnected: find out.
+    m_commitUncertain = true;
+    m_commitResult = {{QStringLiteral("error"), QStringLiteral("%1: %2").arg(code, message)}};
+    if (m_router && m_router->canRequest(QString::fromLatin1(ipc::method::kReadComp))) {
+        setCommitPhase(CommitPhase::Verifying);
+        m_reader->read(m_edits.base().comp.id);
+        emit readingChanged();
+    } else {
+        setCommitPhase(CommitPhase::None);
+        setCommitReport({QStringLiteral("The commit failed (%1: %2); it may have been partly applied. Reconnect and "
+                                        "refresh to see what After Effects holds.")
+                             .arg(code, message)},
+                        false);
+        emit canReadChanged();
+    }
+    emit editsChanged();
+}
+
+void SceneViewModel::finishVerification(const sync::AeCompSnapshot &after)
+{
+    setCommitPhase(CommitPhase::None);
+    const sync::AeVerification v = m_edits.verify(after);
+    const int count = m_edits.editCount();
+    QStringList lines;
+    bool ok = v.ok;
+    if (m_commitUncertain) {
+        const QString error = m_commitResult.value(QStringLiteral("error")).toString();
+        if (v.unexpected.isEmpty() && v.notApplied.size() == v.checked) {
+            // Nothing reached AE: keep the edits pending.
+            m_edits.rebase(after);
+            setCommitReport({QStringLiteral("The commit failed (%1) and a new read shows nothing was changed; the "
+                                            "edits are still pending.")
+                                 .arg(error)},
+                            false);
+            return;
+        }
+        lines << QStringLiteral("The commit failed (%1).").arg(error);
+        ok = false;
+    }
+    if (ok) {
+        lines << QStringLiteral("Committed %1 change%2 as one After Effects undo step (\u201c%3\u201d); a new read "
+                                "matches every change.")
+                     .arg(count)
+                     .arg(count == 1 ? QString() : QStringLiteral("s"))
+                     .arg(m_commitLabel);
+    } else if (!m_commitUncertain) {
+        lines << QStringLiteral("Committed (\u201c%1\u201d), but a new read differs from what RAF 3D asked: Edit > Undo "
+                                "in After Effects reverts the commit.")
+                     .arg(m_commitLabel);
+    }
+    if (!m_commitUncertain && !m_commitResult.value(QStringLiteral("verified")).toBool(true))
+        lines << QStringLiteral("The Bridge's own read-back also differed.");
+    for (const QString &l : v.notApplied)
+        lines << QStringLiteral("Not applied: %1").arg(l);
+    for (const QString &l : v.unexpected)
+        lines << QStringLiteral("Also changed: %1").arg(l);
+    for (const QString &l : std::as_const(lines))
+        qCInfo(lcScene, "commit: %s", qUtf8Printable(l));
+    // AE now holds the result; RAF 3D shows exactly that.
+    m_edits.setBase(after);
+    setCommitReport(lines, ok);
+}
+
+// Every change of the commit phase goes through here: canRead, canCommit,
+// committing and the Inspector's editable flags all depend on it.
+void SceneViewModel::reportRebase(const sync::AeRebaseResult &r)
+{
+    if (r.empty() && !r.undoCleared)
+        return;
+    QStringList lines;
+    const auto plural = [](qsizetype n) { return n == 1 ? QString() : QStringLiteral("s"); };
+    if (!r.conflicts.isEmpty())
+        lines << QStringLiteral("After Effects changed what %1 pending edit%2 touch%3: keep yours or take AE's in the "
+                                "Inspector before committing.")
+                     .arg(r.conflicts.size())
+                     .arg(plural(r.conflicts.size()))
+                     .arg(r.conflicts.size() == 1 ? QStringLiteral("es") : QString())
+              << r.conflicts;
+    if (!r.dropped.isEmpty())
+        lines << QStringLiteral("%1 pending edit%2 dropped:").arg(r.dropped.size()).arg(plural(r.dropped.size()))
+              << r.dropped;
+    if (!r.alreadyInAe.isEmpty())
+        lines << QStringLiteral("Already in After Effects, no longer pending:") << r.alreadyInAe;
+    if (r.undoCleared)
+        lines << QStringLiteral("RAF 3D's undo history was cleared: it named something After Effects changed.");
+    for (const QString &l : std::as_const(lines))
+        qCInfo(lcScene, "sync: %s", qUtf8Printable(l));
+    setCommitReport(lines, r.conflicts.isEmpty() && r.dropped.isEmpty());
+}
+
+void SceneViewModel::setCommitPhase(CommitPhase phase)
+{
+    if (m_commitPhase == phase)
+        return;
+    m_commitPhase = phase;
+    updateWatcher();
+    emit canReadChanged();
+    emit editsChanged();
+}
+
+void SceneViewModel::setCommitReport(QStringList lines, bool ok)
+{
+    m_commitReport = std::move(lines);
+    m_commitReportOk = ok;
+    if (m_status && !m_commitReport.isEmpty())
+        m_status(m_commitReport.first());
+    rebuildInspector(); // editable flags follow the commit state
+    emit editsChanged();
 }
 
 void SceneViewModel::setReadStatus(const QString &text, bool failed)
@@ -552,7 +1072,29 @@ void SceneViewModel::rebuildInspector()
                 parent = QStringLiteral("%1 (%2)").arg(p.displayName()).arg(p.index + 1);
         }
     }
-    layer << row(QStringLiteral("Parent"), parent);
+    {
+        QVariantMap r = row(QStringLiteral("Parent"), parent);
+        const QString why = m_edits.whyNotEditableLayer(l->id);
+        qint64 parentObject = 0;
+        if (const SceneObject *po = m_scene.object(o->parent))
+            parentObject = static_cast<qint64>(po->id.value);
+        r.insert(QStringLiteral("kind"), QStringLiteral("parent"));
+        r.insert(QStringLiteral("objectId"), static_cast<qint64>(o->id.value));
+        r.insert(QStringLiteral("parentObjectId"), parentObject);
+        r.insert(QStringLiteral("editable"), why.isEmpty() && !committing());
+        r.insert(QStringLiteral("reason"), why);
+        r.insert(QStringLiteral("edited"), m_edits.isParentEdited(l->id));
+        r.insert(QStringLiteral("conflict"), m_edits.isParentConflicted(l->id));
+        QString baseParent = QStringLiteral("None");
+        for (const AeLayer &b : m_edits.base().layers) {
+            if (b.id == l->id && b.parentId != 0)
+                for (const AeLayer &p : m_edits.base().layers)
+                    if (p.id == b.parentId)
+                        baseParent = QStringLiteral("%1 (%2)").arg(p.displayName()).arg(p.index + 1);
+        }
+        r.insert(QStringLiteral("baseParent"), baseParent);
+        layer << r;
+    }
     layer << row(QStringLiteral("Video"), onOff(l->videoActive));
     layer << row(QStringLiteral("Locked"), l->locked ? QStringLiteral("Yes") : QStringLiteral("No"));
     if (!cameraOrLight)
@@ -576,24 +1118,13 @@ void SceneViewModel::rebuildInspector()
     }
     m_inspectorSections << section(QStringLiteral("Layer"), layer);
 
-    QVariantList t;
-    const int n = flat ? 2 : 3;
-    addProperty(t, cameraOrLight ? QStringLiteral("Point of Interest") : QStringLiteral("Anchor Point"),
-                l->anchorPoint, cameraOrLight ? 3 : n);
-    addProperty(t, QStringLiteral("Position"), l->position, n);
-    if (!cameraOrLight)
-        addProperty(t, QStringLiteral("Scale"), l->scale, n, 2, QStringLiteral(" %"));
-    if (!flat) {
-        addProperty(t, QStringLiteral("Orientation"), l->orientation, 3, 2, QStringLiteral("\u00b0"));
-        addProperty(t, QStringLiteral("X Rotation"), l->rotationX, 1, 2, QStringLiteral("\u00b0"));
-        addProperty(t, QStringLiteral("Y Rotation"), l->rotationY, 1, 2, QStringLiteral("\u00b0"));
-        addProperty(t, QStringLiteral("Z Rotation"), l->rotationZ, 1, 2, QStringLiteral("\u00b0"));
-    } else {
-        addProperty(t, QStringLiteral("Rotation"), l->rotationZ, 1, 2, QStringLiteral("\u00b0"));
-    }
+    QVariantList t = transformRows(*l, static_cast<qint64>(o->id.value));
     if (!cameraOrLight)
         addProperty(t, QStringLiteral("Opacity"), l->opacity, 1, 1, QStringLiteral(" %"));
     m_inspectorSections << section(QStringLiteral("Transform at %1").arg(timecode(m_sampleTime, fps)), t);
+    const QVariantList keys = keyframeRows(*l, static_cast<qint64>(o->id.value));
+    if (!keys.isEmpty())
+        m_inspectorSections << section(QStringLiteral("Keyframes"), keys);
 
     if (l->isCamera()) {
         QVariantList c;
@@ -612,7 +1143,9 @@ void SceneViewModel::rebuildInspector()
         addProperty(c, QStringLiteral("Blur level"), l->blurLevel, 1, 1, QStringLiteral(" %"));
         c << row(QStringLiteral("Active"), o->id == m_activeCamera ? QStringLiteral("Yes (renders the comp)")
                                                                    : QStringLiteral("No"),
-                 o->id == m_activeCamera ? QStringList{QStringLiteral("derived")} : QStringList{});
+                 o->id == m_activeCamera ? QStringList{m_activeCameraFromAe ? QStringLiteral("from AE (CEP)")
+                                                                            : QStringLiteral("derived")}
+                                         : QStringList{});
         m_inspectorSections << section(QStringLiteral("Camera"), c);
     } else if (l->isLight()) {
         QVariantList c;
@@ -678,6 +1211,521 @@ void SceneViewModel::rebuildInspector()
     if (!notes.isEmpty())
         m_inspectorSections << section(QStringLiteral("Notes"), notes);
     emit inspectorChanged();
+}
+
+// The properties RAF 3D edits, as AE shows them, one row per property (or
+// per dimension of a separated Position).
+QVariantList SceneViewModel::transformRows(const AeLayer &l, qint64 objectId) const
+{
+    const bool cameraOrLight = l.isCamera() || l.isLight();
+    const bool flat = !l.is3D && !cameraOrLight;
+    const std::optional<sync::AeTime> now = m_snapshot.comp.currentTimeExact;
+    QVariantList rows;
+    for (const AeEditProperty prop : sync::kAeEditProperties) {
+        if (cameraOrLight && prop == AeEditProperty::Scale)
+            continue;
+        if (flat && (prop == AeEditProperty::Orientation || prop == AeEditProperty::RotationX ||
+                     prop == AeEditProperty::RotationY))
+            continue;
+        const AeProperty &p = sync::aeLayerProperty(l, prop);
+        if (!p.present)
+            continue;
+        const bool angle = prop == AeEditProperty::Orientation || prop == AeEditProperty::RotationX ||
+                           prop == AeEditProperty::RotationY || prop == AeEditProperty::RotationZ;
+        const int shown = prop == AeEditProperty::Orientation ? 3
+                        : angle                               ? 1
+                        : (flat ? 2 : 3);
+        const int dims = p.separated && prop == AeEditProperty::Position ? std::min<int>(shown, 3) : 0;
+        for (int d = dims > 0 ? 0 : -1; d < std::max(dims, 0); ++d) {
+            const AeTarget target{l.id, prop, d};
+            QList<double> v;
+            if (d >= 0)
+                v = {d < p.value.size() ? p.value[d] : qQNaN()};
+            else
+                v = p.value.mid(0, shown);
+            QVariantList numbers;
+            for (const double x : v)
+                numbers << x;
+            const QList<sync::AeKeyframe> keys = m_edits.keyframes(target);
+            bool keyHere = false;
+            if (now)
+                for (const sync::AeKeyframe &k : keys)
+                    keyHere = keyHere || k.t == *now;
+            QString why = m_edits.whyNotEditable(target);
+            const QString whyNoKeys = m_edits.whyNoKeyEdits(target);
+            if (why.isEmpty() && !keys.isEmpty() && !whyNoKeys.isEmpty())
+                why = whyNoKeys; // a keyed property is edited through keyframes
+            QStringList badges;
+            const int readKeys = d >= 0 ? (d < p.dimensions.size() ? p.dimensions[d].keys : 0) : p.keys;
+            if (!keys.isEmpty() || readKeys > 0) {
+                const int n = keys.isEmpty() ? readKeys : static_cast<int>(keys.size());
+                badges << (n == 1 ? QStringLiteral("1 key") : QStringLiteral("%1 keys").arg(n));
+            }
+            const bool hasExpression = d >= 0 && d < p.dimensions.size() ? p.dimensions[d].hasExpression : p.hasExpression;
+            const bool expressionOn = d >= 0 && d < p.dimensions.size() ? p.dimensions[d].expressionEnabled
+                                                                        : p.expressionEnabled;
+            if (hasExpression)
+                badges << (expressionOn ? QStringLiteral("expression") : QStringLiteral("expression off"));
+            if (m_edits.previewApproximate(target))
+                badges << QStringLiteral("approximate");
+            QVariantMap r = row(sync::aeEditPropertyLabel(prop, l, d), values(v, static_cast<int>(v.size())), badges,
+                                (!keys.isEmpty() || p.animated()) ? QStringLiteral("muted") : QString());
+            r.insert(QStringLiteral("kind"), QStringLiteral("values"));
+            r.insert(QStringLiteral("numbers"), numbers);
+            r.insert(QStringLiteral("unit"), angle ? QStringLiteral("\u00b0")
+                                             : prop == AeEditProperty::Scale ? QStringLiteral("%")
+                                                                              : QString());
+            r.insert(QStringLiteral("objectId"), objectId);
+            r.insert(QStringLiteral("property"), sync::aeEditPropertyName(prop));
+            r.insert(QStringLiteral("dimension"), d);
+            r.insert(QStringLiteral("editable"), why.isEmpty() && !committing());
+            r.insert(QStringLiteral("reason"), why);
+            r.insert(QStringLiteral("edited"), m_edits.isEdited(target));
+            r.insert(QStringLiteral("conflict"), m_edits.isConflicted(target));
+            r.insert(QStringLiteral("keyed"), !keys.isEmpty());
+            r.insert(QStringLiteral("keyHere"), keyHere);
+            r.insert(QStringLiteral("canKey"), m_edits.whyNotEditable(target).isEmpty() && whyNoKeys.isEmpty() &&
+                                                   now.has_value() && !committing());
+            rows << r;
+        }
+    }
+    return rows;
+}
+
+// Every keyframe of the edited properties, as it will be after the commit.
+QVariantList SceneViewModel::keyframeRows(const AeLayer &l, qint64 objectId) const
+{
+    const double fps = m_scene.settings().frameRate;
+    QVariantList rows;
+    for (const QVariant &v : transformRows(l, objectId)) {
+        const QVariantMap prop = v.toMap();
+        const auto p = sync::aeEditPropertyFromName(prop.value(QStringLiteral("property")).toString());
+        const int d = prop.value(QStringLiteral("dimension")).toInt();
+        const AeTarget target{l.id, *p, d};
+        const AeProperty &ap = sync::aeLayerProperty(l, *p);
+        const QList<sync::AeKeyframe> keys = m_edits.keyframes(target);
+        const QString whyNot = m_edits.whyNotEditable(target).isEmpty() ? m_edits.whyNoKeyEdits(target)
+                                                                         : m_edits.whyNotEditable(target);
+        if (keys.isEmpty()) {
+            const int readKeys = d >= 0 ? (d < ap.dimensions.size() ? ap.dimensions[d].keys : 0) : ap.keys;
+            if (readKeys > 0) // keyed, but the Bridge sent no list
+                rows << row(prop.value(QStringLiteral("label")).toString(),
+                            QStringLiteral("%1 keys: %2").arg(readKeys).arg(whyNot), {}, QStringLiteral("muted"));
+            continue;
+        }
+        const int count = static_cast<int>(prop.value(QStringLiteral("numbers")).toList().size());
+        for (int i = 0; i < keys.size(); ++i) {
+            const sync::AeKeyframe &k = keys[i];
+            const qint64 frame = fps > 0.0 ? std::llround(k.t.seconds() * fps) : 0;
+            QVariantMap r = row(prop.value(QStringLiteral("label")).toString(),
+                                QStringLiteral("Frame %1 \u00b7 %2").arg(frame).arg(values(k.value, count)));
+            r.insert(QStringLiteral("kind"), QStringLiteral("key"));
+            r.insert(QStringLiteral("objectId"), objectId);
+            r.insert(QStringLiteral("property"), sync::aeEditPropertyName(*p));
+            r.insert(QStringLiteral("dimension"), d);
+            r.insert(QStringLiteral("keyIndex"), i);
+            r.insert(QStringLiteral("in"), k.in);
+            r.insert(QStringLiteral("out"), k.out);
+            r.insert(QStringLiteral("edited"), m_edits.isKeyEdited(target, k.t));
+            r.insert(QStringLiteral("editable"), whyNot.isEmpty() && !committing());
+            r.insert(QStringLiteral("reason"), whyNot);
+            rows << r;
+        }
+    }
+    return rows;
+}
+
+// --- Live sync ----------------------------------------------------------------------
+
+void SceneViewModel::startRead(qint64 compId)
+{
+    if (!m_reader)
+        return;
+    m_reader->read(compId);
+    updateWatcher();
+    emit readingChanged();
+    emit canReadChanged();
+    emit editsChanged();
+}
+
+void SceneViewModel::updateWatcher()
+{
+    if (!m_watcher)
+        return;
+    m_watcher->setPaused(reading() || committing());
+    // Also before any comp was read: the first poll that finds an active
+    // comp reads it (the user opened one after connecting).
+    const bool enabled = m_liveSync;
+    if (m_watcher->enabled() != enabled)
+        m_watcher->setEnabled(enabled);
+    emit syncChanged();
+}
+
+void SceneViewModel::setLiveSync(bool on)
+{
+    if (m_liveSync == on)
+        return;
+    m_liveSync = on;
+    qCInfo(lcScene, "live sync %s", on ? "on" : "off");
+    updateWatcher();
+}
+
+void SceneViewModel::setStale(const QString &reason)
+{
+    if (m_stale == reason)
+        return;
+    m_stale = reason;
+    if (!reason.isEmpty())
+        qCInfo(lcScene, "sync: stale: %s", qUtf8Printable(reason));
+    else
+        qCInfo(lcScene, "sync: the comp is reachable again");
+    emit syncChanged();
+    emit editsChanged();
+}
+
+QString SceneViewModel::syncStatus() const
+{
+    if (!m_router)
+        return {};
+    if (!m_stale.isEmpty())
+        return QStringLiteral("Sync stopped: %1").arg(m_stale);
+    const QString source = m_router->readSource();
+    if (source.isEmpty())
+        return m_hasScene ? QStringLiteral("Not syncing: After Effects is not connected") : QString();
+    if (!m_liveSync)
+        return QStringLiteral("Live sync off: use Refresh Comp to read After Effects");
+    if (!m_watcher || !m_watcher->enabled())
+        return {};
+    if (committing())
+        return QStringLiteral("Live sync paused during the commit");
+    QString text = QStringLiteral("Live sync every %1 ms (After Effects %2 ms)")
+                       .arg(m_watcher->intervalMs())
+                       .arg(m_watcher->lastAeMs(), 0, 'f', 1);
+    if (source == QLatin1String("cep"))
+        text += QStringLiteral(" through the CEP panel: read-only");
+    if (!m_lastSyncChange.isEmpty())
+        text += QStringLiteral(". Last change: ") + m_lastSyncChange;
+    return text;
+}
+
+void SceneViewModel::onSyncState(const sync::AeCompState &state, const sync::AeSyncPlan &plan)
+{
+    const int edits = m_edits.editCount();
+    const QString pending = QStringLiteral("the %1 pending edit%2").arg(edits).arg(edits == 1 ? QString() : QStringLiteral("s"));
+    const QString compName = m_edits.hasBase() ? m_edits.base().comp.name : QString();
+    switch (plan.action) {
+    case sync::AeSyncAction::ProjectChanged:
+        // The project saved under a new name or path (same connection, the
+        // comp still there under its name): read it; loadAeComp accepts it.
+        if (m_router && m_baseEpoch == m_router->readEpoch() && state.hasComp && m_edits.hasBase() &&
+            state.compId == m_edits.base().comp.id && state.compName == m_edits.base().comp.name) {
+            if (!reading())
+                startRead(m_edits.base().comp.id);
+            return;
+        }
+        [[fallthrough]];
+    case sync::AeSyncAction::NoProject:
+    case sync::AeSyncAction::CompGone: {
+        if (!m_edits.hasEdits() && state.activeCompId != 0 && !reading()) {
+            // Nothing pending: follow After Effects to what it shows now.
+            qCInfo(lcScene, "sync: %s; reading the active comp", qUtf8Printable(plan.reason));
+            startRead(0);
+            return;
+        }
+        QString reason;
+        if (plan.action == sync::AeSyncAction::CompGone)
+            reason = QStringLiteral("\u201c%1\u201d was deleted in After Effects").arg(compName);
+        else if (plan.action == sync::AeSyncAction::ProjectChanged)
+            reason = QStringLiteral("After Effects has another project open (%1)").arg(state.project.name);
+        else
+            reason = QStringLiteral("no project is open in After Effects");
+        if (edits > 0)
+            reason += QStringLiteral(": %1 cannot be committed. Bring the comp back in After Effects (undo, or reopen "
+                                     "the project), or discard the edits.")
+                          .arg(pending);
+        else
+            reason += QStringLiteral(": showing the last read");
+        setStale(reason);
+        return;
+    }
+    default:
+        break;
+    }
+    if (!m_stale.isEmpty()) {
+        setStale({});
+        if (m_edits.hasEdits() && !reading())
+            startRead(m_edits.base().comp.id); // rebase: find what changed while it was away
+        return;
+    }
+    // Follow the comp the user activates in After Effects, unless edits pin
+    // the current one.
+    if (m_liveSync && !m_edits.hasEdits() && state.activeCompId != 0 && m_edits.hasBase() &&
+        state.activeCompId != m_edits.base().comp.id && !reading()) {
+        qCInfo(lcScene, "sync: After Effects activated another comp (%lld)", static_cast<long long>(state.activeCompId));
+        startRead(state.activeCompId);
+        return;
+    }
+    emit syncChanged();
+}
+
+void SceneViewModel::onSyncUpdated(const QJsonObject &data, const QString &reason)
+{
+    if (reading() || committing())
+        return; // a full read or the commit's own read will show it
+    const sync::AeCompSnapshot before = m_edits.base();
+    if (!loadAeComp(data))
+        return;
+    const sync::AeSyncDelta delta = sync::diffSnapshots(before, m_edits.base());
+    const QStringList lines = sync::describeDelta(delta, before, m_edits.base());
+    const bool timeOnly = !delta.empty() && delta.changed.isEmpty() && !delta.structural() &&
+                          !delta.compSettingsChanged;
+    if (lines.isEmpty() || timeOnly) {
+        qCDebug(lcScene, "sync: %s (%s)", qUtf8Printable(lines.join(QStringLiteral("; "))), qUtf8Printable(reason));
+        emit syncChanged();
+        return;
+    }
+    m_lastSyncChange = lines.join(QStringLiteral("; "));
+    qCInfo(lcScene, "sync: After Effects changed: %s (%s, %.1f ms in AE)", qUtf8Printable(m_lastSyncChange),
+           qUtf8Printable(reason), data.value(QStringLiteral("readMs")).toDouble());
+    setReadStatus(QStringLiteral("After Effects: %1").arg(m_lastSyncChange), false);
+    emit syncChanged();
+}
+
+void SceneViewModel::onSyncFullRead(qint64 compId, const QString &reason)
+{
+    if (reading() || committing())
+        return;
+    qCInfo(lcScene, "sync: reading the whole comp: %s", qUtf8Printable(reason));
+    startRead(m_edits.hasEdits() ? m_edits.base().comp.id : compId);
+}
+
+void SceneViewModel::requestActiveCamera()
+{
+    const QString method = QString::fromLatin1(ipc::method::kActiveCamera);
+    if (!m_router || !m_hasScene || !m_router->canRequest(method))
+        return;
+    ipc::Json params(ipc::Json::Object{});
+    params.set("compId", static_cast<std::int64_t>(m_snapshot.comp.id));
+    const qint64 compId = m_snapshot.comp.id;
+    m_router->request(method, std::move(params), this, [this, compId](const ipc::Message &r, qint64) {
+        if (r.isError() || compId != m_snapshot.comp.id)
+            return;
+        const auto layer = r.result["layerId"].asInteger(0, (std::int64_t{1} << 53));
+        if (!layer)
+            return;
+        m_aeActiveCameraLayer = *layer;
+        ObjectId fromAe;
+        for (auto it = m_layerIndex.cbegin(); it != m_layerIndex.cend(); ++it)
+            if (m_snapshot.layers.value(it.value()).id == *layer)
+                fromAe = it.key();
+        if (*layer != 0 && !fromAe.isValid())
+            return;
+        if (fromAe != m_activeCamera)
+            qCInfo(lcScene, "sync: After Effects' active camera (CEP) is layer %lld; RAF 3D's rule picked object %llu",
+                   static_cast<long long>(*layer), static_cast<unsigned long long>(m_activeCamera.value));
+        const bool changed = fromAe != m_activeCamera || !m_activeCameraFromAe;
+        m_activeCamera = fromAe;
+        m_activeCameraFromAe = true;
+        if (changed) {
+            rebuildDrawing();
+            rebuildInspector();
+        }
+    });
+}
+
+// --- Conflicts --------------------------------------------------------------------
+
+QVariantList SceneViewModel::conflicts() const
+{
+    QVariantList out;
+    int index = 0;
+    for (const sync::AeConflict &c : m_edits.conflicts())
+        out << QVariantMap{{QStringLiteral("index"), index++},
+                           {QStringLiteral("label"), c.label},
+                           {QStringLiteral("message"), c.message},
+                           {QStringLiteral("parent"), c.parent}};
+    return out;
+}
+
+QString SceneViewModel::keepMine(int index)
+{
+    const QList<sync::AeConflict> all = m_edits.conflicts();
+    if (committing() || index < 0 || index >= all.size())
+        return QStringLiteral("nothing to resolve");
+    const QString why = m_edits.keepMine(all[index]);
+    if (!why.isEmpty())
+        return why;
+    qCInfo(lcScene, "conflict resolved, keeping the RAF 3D edit: %s", qUtf8Printable(all[index].label));
+    return edited({});
+}
+
+void SceneViewModel::takeAe(int index)
+{
+    const QList<sync::AeConflict> all = m_edits.conflicts();
+    if (committing() || index < 0 || index >= all.size())
+        return;
+    m_edits.takeAe(all[index]);
+    qCInfo(lcScene, "conflict resolved, taking After Effects' change: %s", qUtf8Printable(all[index].label));
+    edited({});
+}
+
+QString SceneViewModel::resolveAllConflicts(bool keepMineAll)
+{
+    if (committing())
+        return QStringLiteral("a commit is in progress");
+    const QStringList failed = m_edits.resolveAll(keepMineAll);
+    edited({});
+    return failed.join(QLatin1Char('\n'));
+}
+
+QString SceneViewModel::editBlocked() const
+{
+    if (committing())
+        return QStringLiteral("a commit is in progress");
+    if (!m_recovery.isEmpty())
+        return QStringLiteral("restore or discard the edits from your last session first");
+    // Reads through the CEP panel lack exact keyframe times and AE's own
+    // matrices, and the panel cannot write: edit only native reads.
+    if (m_edits.hasBase() && m_edits.base().comp.record.value(QStringLiteral("adapter")).toString() == QLatin1String("cep"))
+        return QStringLiteral("editing needs the RAF 3D plug-in: After Effects is connected only through the CEP "
+                              "panel, which reads but does not write");
+    if (!m_stale.isEmpty())
+        return QStringLiteral("the pending edits' comp is not available in After Effects");
+    return {};
+}
+
+// --- Recovery ----------------------------------------------------------------------
+
+void SceneViewModel::setRecoveryFile(const QString &path)
+{
+    m_recoveryPath = path;
+    m_recovery = {};
+    if (path.isEmpty())
+        return;
+    QFile file(path);
+    if (!file.exists())
+        return;
+    QJsonParseError error{};
+    const QJsonObject json = file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll(), &error).object()
+                                                            : QJsonObject{};
+    if (json.value(QStringLiteral("format")).toString() != QLatin1String("raf3d-ae-edits")) {
+        qCWarning(lcScene, "recovery file %s is unreadable; ignored", qUtf8Printable(path));
+        return;
+    }
+    m_recovery = json;
+    qCInfo(lcScene, "recovery: %s", qUtf8Printable(recoveryOffer()));
+    emit syncChanged();
+    emit editsChanged();
+}
+
+QString SceneViewModel::recoveryOffer() const
+{
+    if (m_recovery.isEmpty())
+        return {};
+    const QJsonObject base = m_recovery.value(QStringLiteral("base")).toObject();
+    const QJsonObject comp = base.value(QStringLiteral("comp")).toObject();
+    const QString compName = comp.value(QStringLiteral("name")).toString();
+    const QString project = comp.value(QStringLiteral("project")).toObject().value(QStringLiteral("name")).toString();
+    const int n = static_cast<int>(m_recovery.value(QStringLiteral("values")).toArray().size() +
+                                   m_recovery.value(QStringLiteral("keys")).toArray().size() +
+                                   m_recovery.value(QStringLiteral("parents")).toArray().size());
+    QString text = QStringLiteral("%1 uncommitted edit%2 to \u201c%3\u201d%4 from %5")
+                       .arg(n)
+                       .arg(n == 1 ? QString() : QStringLiteral("s"))
+                       .arg(compName, project.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(project),
+                            m_recovery.value(QStringLiteral("savedAt")).toString().isEmpty()
+                                ? QStringLiteral("an earlier session")
+                                : QStringLiteral("your session of %1")
+                                      .arg(m_recovery.value(QStringLiteral("savedAt")).toString()));
+    if (!canRestoreRecovery())
+        text += QStringLiteral(". Open that comp in After Effects to restore them.");
+    return text;
+}
+
+bool SceneViewModel::canRestoreRecovery() const
+{
+    if (m_recovery.isEmpty() || !m_hasScene || !m_edits.hasBase() || m_edits.hasEdits() || committing())
+        return false;
+    const QJsonObject comp =
+        m_recovery.value(QStringLiteral("base")).toObject().value(QStringLiteral("comp")).toObject();
+    sync::AeComp saved;
+    saved.record = comp;
+    return static_cast<qint64>(comp.value(QStringLiteral("id")).toDouble()) == m_edits.base().comp.id &&
+           sync::sameProject(sync::projectOf(saved), sync::projectOf(m_edits.base().comp));
+}
+
+QString SceneViewModel::restoreRecovery()
+{
+    if (!canRestoreRecovery())
+        return QStringLiteral("open the comp the edits belong to in After Effects first");
+    sync::AeEditSession restored;
+    QString error;
+    const QStringList failed = restored.importEdits(m_recovery, &error);
+    if (!error.isEmpty())
+        return error;
+    const sync::AeCompSnapshot current = m_edits.base();
+    m_edits = std::move(restored);
+    const sync::AeRebaseResult r = m_edits.rebase(current); // what AE changed while RAF 3D was closed
+    m_recovery = {};
+    qCInfo(lcScene, "recovery: restored %d edits (%d could not be)", m_edits.editCount(),
+           static_cast<int>(failed.size()));
+    QStringList lines{QStringLiteral("Restored %1 edit%2 from your last session.")
+                          .arg(m_edits.editCount())
+                          .arg(m_edits.editCount() == 1 ? QString() : QStringLiteral("s"))};
+    if (!failed.isEmpty())
+        lines << QStringLiteral("Not restored:") << failed;
+    showPreview(true, layerIdOf(selectedId()));
+    reportRebase(r);
+    if (r.empty())
+        setCommitReport(lines, failed.isEmpty());
+    else
+        setCommitReport(lines + m_commitReport, false);
+    emit editsChanged();
+    emit syncChanged();
+    saveRecovery();
+    return {};
+}
+
+void SceneViewModel::discardRecovery()
+{
+    if (m_recovery.isEmpty())
+        return;
+    m_recovery = {};
+    QFile::remove(m_recoveryPath);
+    qCInfo(lcScene, "recovery: discarded the edits from the last session");
+    emit syncChanged();
+    emit editsChanged();
+}
+
+void SceneViewModel::saveRecovery()
+{
+    if (m_recoveryPath.isEmpty() || !m_recovery.isEmpty())
+        return; // disabled, or an offer from the last session is still open
+    if (!m_edits.hasEdits()) {
+        if (QFile::exists(m_recoveryPath) && !QFile::remove(m_recoveryPath))
+            qCWarning(lcScene, "could not remove the recovery file %s", qUtf8Printable(m_recoveryPath));
+        return;
+    }
+    QJsonObject json = m_edits.exportEdits();
+    json.insert(QStringLiteral("savedAt"), QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm")));
+    QDir().mkpath(QFileInfo(m_recoveryPath).absolutePath());
+    QSaveFile file(m_recoveryPath);
+    if (!file.open(QIODevice::WriteOnly) || file.write(QJsonDocument(json).toJson(QJsonDocument::Compact)) < 0 ||
+        !file.commit())
+        qCWarning(lcScene, "could not write the recovery file %s: %s", qUtf8Printable(m_recoveryPath),
+                  qUtf8Printable(file.errorString()));
+}
+
+void SceneViewModel::prepareToClose(bool keepEdits)
+{
+    m_recoveryTimer->stop();
+    if (!keepEdits && m_edits.hasEdits()) {
+        qCInfo(lcScene, "closing: discarding %d pending edits", m_edits.editCount());
+        m_edits.discard();
+    } else if (m_edits.hasEdits()) {
+        qCInfo(lcScene, "closing: %d pending edits kept for the next session", m_edits.editCount());
+    }
+    saveRecovery();
 }
 
 } // namespace raf3d::ui

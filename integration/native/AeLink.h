@@ -41,7 +41,14 @@ public:
         std::wstring pipeName;            // empty: the default pipe of this logon session
         bool requireAfterEffects = true;  // false only for tests: accept any server executable
         std::string clientVersion;        // sent in hello
+        // The CEP panel (docs/ipc-protocol.md, "CEP fallback"): RAF 3D creates
+        // the pipe and the panel connects; the peer must be After Effects'
+        // CEP engine, and say it is the RAF 3D CEP panel.
+        bool cepPanel = false;
     };
+
+    // Which adapter this link talks to.
+    [[nodiscard]] bool isCepPanel() const { return m_options.cepPanel; }
 
     explicit AeLink(Options options, QObject *parent = nullptr);
     ~AeLink() override;
@@ -58,6 +65,9 @@ public:
     [[nodiscard]] const ipc::Json &serverHello() const { return m_serverHello; }
     [[nodiscard]] qint64 roundTripMs() const { return m_roundTripMs; }
     [[nodiscard]] quint64 connectionCount() const { return m_connections; }
+    // Connected, and the peer listed `method` in its hello (peers that list
+    // nothing answer the version 1 methods).
+    [[nodiscard]] bool supports(const QString &method) const;
 
     using ResponseHandler = std::function<void(const ipc::Message &response, qint64 roundTripMs)>;
 

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RAF 3D</title>
+<style>
+  html, body { margin: 0; background: #232323; color: #d6d6d6; font: 12px "Segoe UI", sans-serif; }
+  main { padding: 10px 12px; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .dot { width: 8px; height: 8px; border-radius: 4px; background: #6b6b6b; flex: none; }
+  .dot.connected { background: #4caf7a; }
+  .dot.handshaking { background: #d9a441; }
+  #state { font-weight: 600; }
+  #detail, #stats, .note { color: #9a9a9a; margin-top: 6px; line-height: 1.4; }
+  .note { margin-top: 10px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="row"><span id="dot" class="dot"></span><span id="state">Starting&hellip;</span></div>
+  <div id="detail"></div>
+  <div id="stats"></div>
+  <div class="note">Keep this panel open while you use RAF 3D. It only reads the project; RAF 3D writes through
+    its After Effects plug-in.</div>
+</main>
+<script src="js/panel.js"></script>
+</body>
+</html>

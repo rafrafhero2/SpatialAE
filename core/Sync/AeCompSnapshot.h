@@ -22,6 +22,46 @@ namespace raf3d::sync {
 // indices in order and parents inside the comp. A record that fails is
 // rejected whole; nothing half-read reaches the scene.
 
+// An exact After Effects time (A_Time): value / scale seconds.
+struct AeTime
+{
+    qint64 value = 0;
+    qint64 scale = 1; // > 0
+    [[nodiscard]] double seconds() const { return static_cast<double>(value) / static_cast<double>(scale); }
+    // Exact comparison across scales.
+    friend bool operator==(const AeTime &a, const AeTime &b) { return a.value * b.scale == b.value * a.scale; }
+    friend bool operator<(const AeTime &a, const AeTime &b) { return a.value * b.scale < b.value * a.scale; }
+};
+
+// Temporal ease of one keyframe in one temporal dimension. Influence is in
+// percent (0.1-100), as AE's UI shows it.
+struct AeEase
+{
+    double speed = 0.0;
+    double influence = 16.666667;
+    bool operator==(const AeEase &) const = default;
+};
+
+struct AeKeyframe
+{
+    AeTime t;            // comp time
+    bool exactTime = true; // false: derived from seconds (CEP reads)
+    QList<double> value; // 1-4 numbers
+    QString in, out;     // "linear", "bezier", "hold" (or "other")
+    QList<AeEase> inEase, outEase; // one per temporal dimension
+    QStringList flags;   // "temporalContinuous", "temporalAutoBezier", "spatialContinuous", ...
+};
+
+// One separated dimension of a property (X, Y or Z Position).
+struct AeDimension
+{
+    QList<double> value;
+    int keys = 0;
+    bool hasExpression = false;
+    bool expressionEnabled = false;
+    QList<AeKeyframe> keyframes;
+};
+
 // One layer property (a stream).
 struct AeProperty
 {
@@ -36,6 +76,12 @@ struct AeProperty
     bool expressionEnabled = false;
     bool expressionTruncated = false; // the text was cut; never write it back
     QString expression;
+    // Listed for transform properties: the property's keyframes (empty when
+    // separated: see `dimensions`). Older captures list none.
+    QList<AeKeyframe> keyframes;
+    bool keyframesListed = false;   // the record had a "keyframes" list
+    bool keyframesTruncated = false; // more keys exist than were listed
+    QList<AeDimension> dimensions;  // separated: one per dimension
 
     // First 3 values (missing ones from `fallback`).
     [[nodiscard]] math::Vec3 vec3(const math::Vec3 &fallback = {}) const;
@@ -148,6 +194,9 @@ struct AeComp
     double currentTime = 0.0; // the time every value was read at
     double displayStartTime = 0.0;
     std::optional<double> defaultCameraDistance; // AE's default camera zoom for this comp
+    // Exact times, needed to place keyframes on frames (absent in older captures).
+    std::optional<AeTime> frameDurationExact;
+    std::optional<AeTime> currentTimeExact;
     int layerCount = 0;
     QJsonObject record;
 };

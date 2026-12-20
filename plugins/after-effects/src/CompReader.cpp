@@ -1,5 +1,8 @@
 #include "CompReader.h"
 
+#include "Streams.h"
+
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <limits>
@@ -20,10 +23,31 @@ constexpr double kPageBudgetMs = 100.0;
 // A longer expression is cut and marked "truncated": it is kept for display,
 // never for writing back.
 constexpr std::size_t kMaxExpressionBytes = 200 * 1024;
+// Keyframes listed per transform property; more are counted, not listed.
+constexpr std::size_t kMaxListedKeys = 1000;
 
 const Suites &S()
 {
     return g_suites;
+}
+
+// Most layers a single ae.readComp may name in "layerIds".
+constexpr std::size_t kMaxLayerIds = 100;
+
+// FNV-1a, 64 bits, as 16 hex digits. Json objects keep their keys sorted, so
+// the same record always gives the same text and the same fingerprint.
+std::string fingerprint(const Json &record)
+{
+    std::uint64_t h = 1469598103934665603ull;
+    for (const unsigned char c : record.dump()) {
+        h ^= c;
+        h *= 1099511628211ull;
+    }
+    static const char digits[] = "0123456789abcdef";
+    std::string out(16, '0');
+    for (int i = 15; i >= 0; --i, h >>= 4)
+        out[static_cast<std::size_t>(i)] = digits[h & 0xF];
+    return out;
 }
 
 // Non-fatal problems while reading one layer: the layer is still returned,
@@ -144,25 +168,6 @@ Json layerFlags(AEGP_LayerFlags flags)
     return Json(std::move(names));
 }
 
-class Stream
-{
-public:
-    Stream() = default;
-    explicit Stream(AEGP_StreamRefH h) : m_h(h) {}
-    ~Stream()
-    {
-        if (m_h)
-            S().streams->AEGP_DisposeStream(m_h);
-    }
-    Stream(const Stream &) = delete;
-    Stream &operator=(const Stream &) = delete;
-    AEGP_StreamRefH *out() { return &m_h; }
-    AEGP_StreamRefH get() const { return m_h; }
-
-private:
-    AEGP_StreamRefH m_h = nullptr;
-};
-
 // The stream's value at comp time `t`, or null for types RAF 3D does not
 // read (markers, masks, text documents, arbitrary data).
 Json streamValue(AEGP_StreamRefH h, AEGP_StreamType type, const A_Time &t, bool preExpression, Notes &notes)
@@ -220,6 +225,19 @@ Json expression(AEGP_StreamRefH h, Notes &notes)
     return e;
 }
 
+// Adds "keyframes" (and "keyframesTruncated") to a property record.
+void listKeyframes(Json &p, AEGP_StreamRefH s, AEGP_StreamType type, Notes &notes)
+{
+    try {
+        bool truncated = false;
+        p.set("keyframes", readKeyframes(s, type, kMaxListedKeys, &truncated));
+        if (truncated)
+            p.set("keyframesTruncated", true);
+    } catch (const HostFailure &f) {
+        notes.list.emplace_back("keyframes: " + f.message);
+    }
+}
+
 std::int64_t keyCount(AEGP_StreamRefH h)
 {
     A_long n = 0;
@@ -231,7 +249,7 @@ std::int64_t keyCount(AEGP_StreamRefH h)
 // One layer property: {"streamType", "value", "keys", "varying",
 // "expression"?, "preExpressionValue"?, "separated"?, "dimensions"?}.
 // Null when the property does not exist on this layer.
-Json property(AEGP_LayerH layer, AEGP_LayerStream which, const A_Time &t, Notes &notes)
+Json property(AEGP_LayerH layer, AEGP_LayerStream which, const A_Time &t, Notes &notes, bool listKeys)
 {
     A_Boolean legal = FALSE;
     if (S().streams->AEGP_IsStreamLegal(layer, which, &legal) != A_Err_NONE || !legal)
@@ -249,6 +267,8 @@ Json property(AEGP_LayerH layer, AEGP_LayerStream which, const A_Time &t, Notes 
     A_Boolean varying = FALSE;
     NOTE_OK(notes, S().streams->AEGP_IsStreamTimevarying(s.get(), &varying));
     p.set("varying", varying != FALSE);
+    if (listKeys && keys > 0)
+        listKeyframes(p, s.get(), type, notes);
 
     Json expr = expression(s.get(), notes);
     if (!expr.isNull()) {
@@ -274,7 +294,13 @@ Json property(AEGP_LayerH layer, AEGP_LayerStream which, const A_Time &t, Notes 
                 if (NOTE_OK(notes, S().dynamic->AEGP_GetSeparationFollower(s.get(), d, f.out())) && f.get()) {
                     const std::int64_t fk = keyCount(f.get());
                     keys += fk;
+                    AEGP_StreamType ft = AEGP_StreamType_NO_DATA;
+                    NOTE_OK(notes, S().streams->AEGP_GetStreamType(f.get(), &ft));
+                    fj.set("streamType", streamTypeName(ft));
+                    fj.set("value", streamValue(f.get(), ft, t, false, notes));
                     fj.set("keys", fk);
+                    if (listKeys && fk > 0)
+                        listKeyframes(fj, f.get(), ft, notes);
                     Json fe = expression(f.get(), notes);
                     if (!fe.isNull())
                         fj.set("expression", std::move(fe));
@@ -338,7 +364,6 @@ Json readLayer(AEGP_CompH comp, A_long index, const A_Time &t)
     AE_CHECK(S().layers->AEGP_GetCompLayerByIndex(comp, index, &layer));
     Notes notes;
     Json L(Json::Object{});
-    L.set("index", integer(index));
 
     AEGP_LayerIDVal id = 0;
     AE_CHECK(S().layers->AEGP_GetLayerID(layer, &id));
@@ -425,10 +450,10 @@ Json readLayer(AEGP_CompH comp, A_long index, const A_Time &t)
         const char *name;
         AEGP_LayerStream stream;
     };
-    auto readProps = [&](std::initializer_list<Prop> props) {
+    auto readProps = [&](std::initializer_list<Prop> props, bool listKeys = false) {
         Json group(Json::Object{});
         for (const Prop &p : props) {
-            Json value = property(layer, p.stream, t, notes);
+            Json value = property(layer, p.stream, t, notes, listKeys);
             if (!value.isNull())
                 group.set(p.name, std::move(value));
         }
@@ -443,7 +468,8 @@ Json readLayer(AEGP_CompH comp, A_long index, const A_Time &t)
                                   {"rotationX", AEGP_LayerStream_ROTATE_X},
                                   {"rotationY", AEGP_LayerStream_ROTATE_Y},
                                   {"rotationZ", AEGP_LayerStream_ROTATE_Z},
-                                  {"opacity", AEGP_LayerStream_OPACITY}}));
+                                  {"opacity", AEGP_LayerStream_OPACITY}},
+                                 true));
 
     if (objectType == AEGP_ObjectType_CAMERA && S().cameras) {
         Json cam = readProps({{"zoom", AEGP_LayerStream_ZOOM},
@@ -508,40 +534,28 @@ Json readLayer(AEGP_CompH comp, A_long index, const A_Time &t)
 
     if (!notes.list.empty())
         L.set("readErrors", Json(std::move(notes.list)));
+    // Everything read, except the stack position: a layer inserted above
+    // moves the others without changing them.
+    L.set("fp", fingerprint(L));
+    L.set("index", integer(index));
     return L;
 }
 
-AEGP_ItemH findComp(std::int64_t compId)
+// The open project's name and file path (empty when never saved): item ids
+// are unique only inside one project, so RAF 3D checks this before reusing
+// ids it read earlier.
+Json projectIdentity()
 {
-    if (compId == 0) {
-        AEGP_ItemH active = nullptr;
-        AE_CHECK(S().items->AEGP_GetActiveItem(&active));
-        AEGP_ItemType type = AEGP_ItemType_NONE;
-        if (active)
-            AE_CHECK(S().items->AEGP_GetItemType(active, &type));
-        if (!active || type != AEGP_ItemType_COMP)
-            throw NotFound{"no composition is active in After Effects; open one in the Composition panel"};
-        return active;
-    }
+    Json p(Json::Object{});
     AEGP_ProjectH project = nullptr;
     AE_CHECK(S().proj->AEGP_GetProjectByIndex(0, &project));
-    AEGP_ItemH item = nullptr;
-    AE_CHECK(S().items->AEGP_GetFirstProjItem(project, &item));
-    while (item) {
-        A_long id = 0;
-        AE_CHECK(S().items->AEGP_GetItemID(item, &id));
-        if (id == compId) {
-            AEGP_ItemType type = AEGP_ItemType_NONE;
-            AE_CHECK(S().items->AEGP_GetItemType(item, &type));
-            if (type != AEGP_ItemType_COMP)
-                break;
-            return item;
-        }
-        AEGP_ItemH next = nullptr;
-        AE_CHECK(S().items->AEGP_GetNextProjItem(project, item, &next));
-        item = next;
-    }
-    throw NotFound{format("composition %lld no longer exists", static_cast<long long>(compId))};
+    A_char name[AEGP_MAX_PROJ_NAME_SIZE] = {};
+    AE_CHECK(S().proj->AEGP_GetProjectName(project, name));
+    AEGP_MemHandle path = nullptr;
+    AE_CHECK(S().proj->AEGP_GetProjectPath(project, &path));
+    p.set("name", std::string(name));
+    p.set("path", takeString(path));
+    return p;
 }
 
 Json compRecord(AEGP_ItemH item, AEGP_CompH comp, A_Time &currentTime)
@@ -566,10 +580,12 @@ Json compRecord(AEGP_ItemH item, AEGP_CompH comp, A_Time &currentTime)
     A_Time frame{}, duration{}, displayStart{}, workStart{}, workDuration{};
     AE_CHECK(S().comps->AEGP_GetCompFrameDuration(comp, &frame));
     c.set("frameDuration", number(seconds(frame)));
+    c.set("frameDurationExact", timeJson(frame));
     AE_CHECK(S().items->AEGP_GetItemDuration(item, &duration));
     c.set("duration", timeValue(duration));
     AE_CHECK(S().items->AEGP_GetItemCurrentTime(item, &currentTime));
     c.set("currentTime", timeValue(currentTime));
+    c.set("currentTimeExact", timeJson(currentTime));
     if (S().comps->AEGP_GetCompDisplayStartTime(comp, &displayStart) == A_Err_NONE)
         c.set("displayStartTime", timeValue(displayStart));
     if (S().comps->AEGP_GetCompWorkAreaStart(comp, &workStart) == A_Err_NONE &&
@@ -591,6 +607,8 @@ Json compRecord(AEGP_ItemH item, AEGP_CompH comp, A_Time &currentTime)
     A_long layers = 0;
     AE_CHECK(S().layers->AEGP_GetCompNumLayers(comp, &layers));
     c.set("layerCount", integer(layers));
+    c.set("project", projectIdentity());
+    c.set("fp", fingerprint(c));
     return c;
 }
 
@@ -614,6 +632,23 @@ Json readComp(const Json &params)
             throw ParamsError{"startIndex must be an integer >= 0"};
         start = *v;
     }
+    std::vector<AEGP_LayerIDVal> ids;
+    const bool someLayers = params.contains("layerIds");
+    if (someLayers) {
+        if (params.contains("startIndex"))
+            throw ParamsError{"layerIds and startIndex cannot be combined"};
+        if (!params["layerIds"].isArray() || params["layerIds"].asArray().size() > kMaxLayerIds)
+            throw ParamsError{format("layerIds must be an array of at most %zu layer ids", kMaxLayerIds)};
+        for (const Json &v : params["layerIds"].asArray()) {
+            const auto id = v.asInteger(1, std::numeric_limits<A_long>::max());
+            if (!id)
+                throw ParamsError{"layerIds must hold layer ids (integers >= 1)"};
+            for (const AEGP_LayerIDVal seen : ids)
+                if (seen == static_cast<AEGP_LayerIDVal>(*id))
+                    throw ParamsError{"layerIds names a layer twice"};
+            ids.push_back(static_cast<AEGP_LayerIDVal>(*id));
+        }
+    }
 
     const auto began = std::chrono::steady_clock::now();
     QuietErrors quiet;
@@ -625,6 +660,32 @@ Json readComp(const Json &params)
     const std::int64_t count = compJson["layerCount"].asInteger(0, std::numeric_limits<A_long>::max()).value_or(0);
 
     Json::Array layers;
+    if (someLayers) {
+        // Only the named layers, in stack order; ids AE no longer has are
+        // listed in "missingIds". No pages: the list is short.
+        std::vector<std::pair<A_long, AEGP_LayerIDVal>> found;
+        Json::Array missing;
+        for (const AEGP_LayerIDVal id : ids) {
+            AEGP_LayerH layer = nullptr;
+            A_long index = -1;
+            if (S().layers->AEGP_GetLayerFromLayerID(comp, id, &layer) == A_Err_NONE && layer &&
+                S().layers->AEGP_GetLayerIndex(layer, &index) == A_Err_NONE && index >= 0 && index < count)
+                found.emplace_back(index, id);
+            else
+                missing.emplace_back(static_cast<std::int64_t>(id));
+        }
+        std::sort(found.begin(), found.end());
+        for (const auto &[index, id] : found)
+            layers.push_back(readLayer(comp, index, now));
+        Json result(Json::Object{});
+        result.set("comp", std::move(compJson));
+        result.set("layers", Json(std::move(layers)));
+        result.set("missingIds", Json(std::move(missing)));
+        result.set("nextIndex", Json());
+        result.set("readMs",
+                   number(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count()));
+        return result;
+    }
     std::size_t bytes = 0;
     std::int64_t index = start;
     while (index < count) {
@@ -642,6 +703,78 @@ Json readComp(const Json &params)
     result.set("startIndex", integer(start));
     result.set("layers", Json(std::move(layers)));
     result.set("nextIndex", index < count ? Json(index) : Json());
+    result.set("readMs", number(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count()));
+    return result;
+}
+
+Json compState(const Json &params)
+{
+    if (!params.isObject())
+        throw ParamsError{"params must be an object"};
+    std::int64_t compId = 0;
+    if (params.contains("compId")) {
+        const auto v = params["compId"].asInteger(0, std::numeric_limits<A_long>::max());
+        if (!v)
+            throw ParamsError{"compId must be an integer >= 0"};
+        compId = *v;
+    }
+    const auto began = std::chrono::steady_clock::now();
+    QuietErrors quiet;
+    Json result(Json::Object{});
+    A_long projects = 0;
+    AE_CHECK(S().proj->AEGP_GetNumProjects(&projects));
+    if (projects <= 0) {
+        result.set("project", Json());
+        result.set("activeCompId", Json());
+        result.set("comp", Json());
+        result.set("layers", Json(Json::Array{}));
+        return result;
+    }
+    result.set("project", projectIdentity());
+
+    AEGP_ItemH active = nullptr;
+    AE_CHECK(S().items->AEGP_GetActiveItem(&active));
+    AEGP_ItemType activeType = AEGP_ItemType_NONE;
+    if (active)
+        AE_CHECK(S().items->AEGP_GetItemType(active, &activeType));
+    if (active && activeType == AEGP_ItemType_COMP) {
+        A_long id = 0;
+        AE_CHECK(S().items->AEGP_GetItemID(active, &id));
+        result.set("activeCompId", integer(id));
+    } else {
+        result.set("activeCompId", Json());
+    }
+
+    AEGP_ItemH item = nullptr;
+    try {
+        item = findComp(compId);
+    } catch (const NotFound &) {
+        item = nullptr; // no active comp, or the comp is gone: "comp" is null
+    }
+    Json::Array layers;
+    if (!item) {
+        result.set("comp", Json());
+    } else {
+        AEGP_CompH comp = nullptr;
+        AE_CHECK(S().comps->AEGP_GetCompFromItem(item, &comp));
+        A_Time now{};
+        const Json record = compRecord(item, comp, now);
+        Json c(Json::Object{});
+        c.set("id", record["id"]);
+        c.set("name", record["name"]);
+        c.set("fp", record["fp"]);
+        c.set("layerCount", record["layerCount"]);
+        result.set("comp", std::move(c));
+        const std::int64_t count = record["layerCount"].asInteger(0, std::numeric_limits<A_long>::max()).value_or(0);
+        for (std::int64_t i = 0; i < count; ++i) {
+            const Json layer = readLayer(comp, static_cast<A_long>(i), now);
+            Json entry(Json::Object{});
+            entry.set("id", layer["id"]);
+            entry.set("fp", layer["fp"]);
+            layers.push_back(std::move(entry));
+        }
+    }
+    result.set("layers", Json(std::move(layers)));
     result.set("readMs", number(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count()));
     return result;
 }

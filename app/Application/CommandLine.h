@@ -20,6 +20,11 @@ struct CommandLineOptions
     // Connect to a running After Effects, exchange test messages, report and
     // exit (0 = all checks passed). No user interface.
     bool aeLinkTest = false;
+    bool aeCepTest = false;
+    // Connect to After Effects, commit test edits to the comp named "RAF 3D
+    // Write Test" (only that comp), verify each by reading back, report and
+    // exit (0 = all checks passed). No user interface.
+    bool aeWriteTest = false;
     // With aeLinkTest: keep sending for this many seconds afterwards.
     int aeLinkSoakSeconds = 0;
     // Show this saved composition (ae.readComp data as JSON) at startup:
@@ -30,6 +35,9 @@ struct CommandLineOptions
     QString saveAeCompFile;
     // With smokeTest: save the rendered window to this PNG before exiting.
     QString smokeScreenshot;
+    // With smokeTest and a composition: the AE layer id to edit (pending,
+    // never committed) and leave selected; 0 = the first editable layer.
+    qint64 smokeLayerId = 0;
 };
 
 struct CommandLineResult

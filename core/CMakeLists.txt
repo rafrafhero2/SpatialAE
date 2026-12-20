@@ -38,8 +38,12 @@ qt_add_library(raf3d_core STATIC
     Serialization/SceneSerializer.h
     Sync/AeCompSnapshot.cpp
     Sync/AeCompSnapshot.h
+    Sync/AeEdits.cpp
+    Sync/AeEdits.h
     Sync/AeSceneImport.cpp
     Sync/AeSceneImport.h
+    Sync/AeSync.cpp
+    Sync/AeSync.h
 )
 add_library(raf3d::core ALIAS raf3d_core)
 

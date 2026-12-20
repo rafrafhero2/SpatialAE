@@ -1,6 +1,7 @@
 #include "AeCompReader.h"
 
 #include "AeLink.h"
+#include "AeRouter.h"
 #include "Json.h"
 #include "Protocol.h"
 
@@ -31,7 +32,7 @@ QJsonValue toQJsonValue(const ipc::Json &value)
     return {};
 }
 
-AeCompReader::AeCompReader(AeLink *link, QObject *parent) : QObject(parent), m_link(link) {}
+AeCompReader::AeCompReader(AeRouter *router, QObject *parent) : QObject(parent), m_router(router) {}
 
 void AeCompReader::read(qint64 compId)
 {
@@ -58,7 +59,7 @@ void AeCompReader::restart(const QString &why)
                  QStringLiteral("the composition kept changing while it was read (%1); try again").arg(why));
             return;
         }
-        qCInfo(lcAeLink, "comp read restarts (attempt %d): %s", m_attempt, qPrintable(why));
+        qCInfo(lcAeLink, "comp read restarts (attempt %d): %s", m_attempt, qUtf8Printable(why));
     }
     m_comp = {};
     m_layers = {};
@@ -69,7 +70,7 @@ void AeCompReader::restart(const QString &why)
 
 void AeCompReader::requestPage(int startIndex)
 {
-    if (!m_link || m_link->state() != AeLink::State::Connected) {
+    if (!m_router || !m_router->canRequest(QString::fromLatin1(ipc::method::kReadComp.data()))) {
         fail(QStringLiteral("disconnected"), QStringLiteral("not connected to After Effects"));
         return;
     }
@@ -81,8 +82,8 @@ void AeCompReader::requestPage(int startIndex)
         params.set("compId", static_cast<std::int64_t>(comp));
     params.set("startIndex", startIndex);
     const quint64 generation = m_generation;
-    m_link->request(
-        QString::fromLatin1(ipc::method::kReadComp), std::move(params), this,
+    m_router->request(
+        QString::fromLatin1(ipc::method::kReadComp.data()), std::move(params), this,
         [this, generation](const ipc::Message &response, qint64) { onPage(generation, response); }, kPageTimeoutMs);
 }
 
@@ -149,7 +150,7 @@ void AeCompReader::fail(const QString &code, const QString &message)
     ++m_generation;
     m_comp = {};
     m_layers = {};
-    qCWarning(lcAeLink, "comp read failed (%s): %s", qPrintable(code), qPrintable(message));
+    qCWarning(lcAeLink, "comp read failed (%s): %s", qUtf8Printable(code), qUtf8Printable(message));
     emit failed(code, message);
 }
 

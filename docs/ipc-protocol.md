@@ -94,6 +94,8 @@ bytes of UTF-8 JSON (one object).
 | `host_busy` | After Effects' main thread did not reach the request within 4 s |
 | `host_error` | an After Effects API call failed; the message names it and its `A_Err` |
 | `not_found` | the requested item does not exist: no active composition, or a comp id that is gone |
+| `conflict` | `ae.applyEdits`: AE no longer holds what the request expects (the user changed it); nothing was written |
+| `rejected` | `ae.applyEdits`: a target cannot be written (locked layer, enabled expression, a property a 2D layer does not use, ...); nothing was written |
 | `shutting_down` | reserved |
 | `timeout`, `disconnected` | local only, never sent: no response in time / connection lost |
 
@@ -107,17 +109,28 @@ bytes of UTF-8 JSON (one object).
 | `test.hostEcho` | request | **AE main thread** | `{"params", "mainThread": true}` |
 | `ae.getProjectInfo` | request | **AE main thread** | `{"open", "name", "path", "dirty", "itemCount", "compCount", "activeItem"}` |
 | `ae.readComp` | request | **AE main thread** | one page of a composition and its layers; see below |
+| `ae.applyEdits` | request | **AE main thread** | writes transform values, keyframes and parents as one undo step; see below |
+| `ae.compState` | request | **AE main thread** | fingerprints of a comp and its layers, for change detection; see below |
+| `ae.getActiveCamera` | request | **AE main thread** | CEP panel only: `{"compId", "layerId", "time"}`, AE's active camera (`layerId` 0: none) |
 | `goodbye` | event, either side | — | `{"reason"}`; the sender then closes |
 
-Both `ae.*` methods are read-only. Version 1 changes nothing in the project.
+`ae.applyEdits` is the only method that changes the project; every other one
+only reads. Not every server answers every method: the `hello` answer lists
+the methods it does (`methods`), and RAF 3D routes by that list
+([sync.md](sync.md), "Adapters"). A server from before the list is taken to
+answer `ae.getProjectInfo`, `ae.readComp` and `ae.applyEdits`.
 
 ### `ae.readComp`
 
-Params: `{"compId"?, "startIndex"?}`. `compId` 0 or absent means the active
-composition (the active item, when it is a comp); `startIndex` is the first
-layer to send (0-based, default 0).
+Params: `{"compId"?, "startIndex"?, "layerIds"?}`. `compId` 0 or absent means
+the active composition (the active item, when it is a comp); `startIndex` is
+the first layer to send (0-based, default 0). `layerIds` (at most 100 unique
+layer ids, not with `startIndex`) reads only those layers, in stack order, in
+one answer; ids no longer in the comp are listed in `missingIds`. Live sync
+uses it to read only what changed.
 
-Result: `{"comp", "startIndex", "layers", "nextIndex", "readMs"}`.
+Result: `{"comp", "startIndex", "layers", "nextIndex", "readMs"}` (with
+`layerIds`: `{"comp", "layers", "missingIds", "nextIndex": null, "readMs"}`).
 `nextIndex` is null on the last page; otherwise the client asks again with
 `compId` set to `comp.id`, so the read stays on the same comp when the user
 activates another one in between. A page ends after 384 KB of JSON or 100 ms of
@@ -132,9 +145,13 @@ Everything is read at the comp's **current time**. Values are AE's, in AE units
 and axes, converted to RAF 3D only in `core/Sync/AeSceneImport`.
 
 `comp`: `id`, `name`, `width`, `height`, `pixelAspect`, `frameRate`,
-`frameDuration`, `duration`, `currentTime`, `displayStartTime`,
+`frameDuration`, `duration`, `currentTime`, `frameDurationExact` and
+`currentTimeExact` (AE's `A_Time` as `[value, scale]`, for keyframe times
+that must match exactly), `displayStartTime`,
 `workAreaStart`, `workAreaDuration`, `backgroundColor` `[r,g,b,a]`, `flagBits`,
-`defaultCameraDistance` (AE's default camera zoom for this comp), `layerCount`.
+`defaultCameraDistance` (AE's default camera zoom for this comp), `layerCount`,
+`project` (`{"name", "path"}`: item ids are unique only within a project),
+`fp` (fingerprint, below).
 
 Each layer:
 
@@ -155,6 +172,7 @@ Each layer:
 | `light` | `lightType`, `intensity`, `color`, `coneAngle`, `coneFeather`, `castsShadows`, shadow and falloff |
 | `toWorld` | `AEGP_GetLayerToWorldXform` at the read time: 16 numbers, row-major `A_Matrix4` (row vectors) |
 | `readErrors` | non-fatal notes: a property that could not be read |
+| `fp` | fingerprint of the record without `index` and `fp` (below) |
 
 For cameras and lights the `anchorPoint` stream **is the Point of Interest**
 (measured; see [coordinate-systems.md](coordinate-systems.md)).
@@ -165,12 +183,90 @@ Each property: `{"streamType", "value", "keys", "varying", "expression"?,
 enabled expression exists. `keys` counts keyframes (summed over separated
 dimensions; `dimensions` lists each one's keys and expression). `expression`
 is `{"text", "enabled", "truncated"?}`; text over 200 KB is cut at a UTF-8
-boundary and marked `truncated` (shown, never to be written back). A property
+boundary and marked `truncated` (shown, never to be written back).
+Transform properties also carry `keyframes` (and, per separated dimension,
+`dimensions[i].keyframes`): up to 1000 keys, `keyframesTruncated` beyond,
+each `{"t": [value, scale], "time", "value", "in", "out", "inEase",
+"outEase", "flags"}`. `in`/`out` are `linear`, `bezier`, `hold` (or `other`);
+eases are `{speed, influence}` per temporal dimension, influence in percent;
+`flags` name `AEGP_KeyframeFlags` (`temporalContinuous`,
+`temporalAutoBezier`, `spatialContinuous`, `spatialAutoBezier`, `roving`). A property
 the layer does not have is absent; one AE reports as not legal is null.
 
 The application keeps every layer record whole in
 `SyncInfo::preservedHostData`, so nothing AE sent is discarded. Keyframes,
 interpolation and expressions are reported but not imported as animation yet.
+
+### `ae.compState`
+
+Params: `{"compId"?}` (0 or absent: the active comp). Result:
+`{"project", "activeCompId", "comp", "layers", "readMs"}`:
+
+- `project`: `{"name", "path"}`, or null when no project is open;
+- `activeCompId`: the active item's id when it is a comp, else null;
+- `comp`: `{"id", "name", "fp", "layerCount"}`, or null when that comp does
+  not exist (no `not_found` error: a deleted comp is an answer here);
+- `layers`: `[{"id", "fp"}]` in stack order.
+
+A **fingerprint** is FNV-1a 64 over the record's JSON with sorted keys, as
+16 hex digits: the comp record's (which includes the current time), and each
+layer record's without `index`, so moving a layer in the stack does not
+change it. The server computes the whole record to fingerprint it, so this
+costs about as much main-thread time as a full read, but sends only a few
+bytes. Fingerprints are compared only with records from the same server.
+
+### `ae.applyEdits`
+
+Params: `{"compId", "label", "ops"}`. `compId` must be given (> 0): edits
+never follow the active comp. `label` (1–63 printable ASCII characters) names
+the step in AE's Edit > Undo menu. `ops`: 1–500 operations, applied in order:
+
+| `op` | Fields | Effect |
+| --- | --- | --- |
+| `setValue` | `layerId`, `property`, `dimension`?, `value` | static value; refused when the stream has keyframes |
+| `setKey` | `layerId`, `property`, `dimension`?, `time`, `value` | `AEGP_InsertKeyframe` when no key is at `time` (exact match), then `AEGP_SetKeyframeValue` |
+| `deleteKey` | `layerId`, `property`, `dimension`?, `time` | `AEGP_DeleteKeyframe`; the key must exist (or be added earlier in the request) |
+| `setInterpolation` | `layerId`, `property`, `dimension`?, `time`, `in`, `out`, `inEase`?, `outEase`?, `continuous`?, `autoBezier`? | `AEGP_SetKeyframeInterpolation`, temporal ease, flags |
+| `setParent` | `layerId`, `parentId` (0 = none) | `AEGP_SetLayerParent`: the layer keeps its values (measured: it moves with the new parent) |
+
+`property` is `position`, `anchorPoint` (the Point of Interest of cameras and
+lights), `scale`, `orientation`, `rotationX`, `rotationY` or `rotationZ`.
+`dimension` (0–2) addresses one separated Position dimension and is required
+when Position is separated. `time` is `[value, scale]` in comp time, within
+the comp. Values: a number for 1D streams, else an array; limits: coordinates
+±1e6, scale ±1e5 %, angles ±1e6°, speed ±1e7, influence 0.1–100 %.
+
+Each op may carry `expect`: `{"value"?, "keys"?, "parentId"?}`, what RAF 3D
+read (for key ops, the value of the key at `time`). If AE holds something
+else, the whole request fails with `conflict`.
+
+The Bridge works in three phases on AE's main thread:
+
+1. **Validate everything, write nothing.** The comp exists; no modal dialog
+   is open (`host_busy` otherwise); every layer exists (`not_found`), is not
+   locked, has the stream (`AEGP_IsStreamLegal`), and the stream is not driven
+   by an enabled expression; 2D layers only take Position, Anchor Point, Scale
+   and Z Rotation; cameras and lights have no Scale, and their Point of
+   Interest only when they aim at it; keys are inside the comp and the
+   stream can vary over time; interpolations are valid for the stream
+   (`AEGP_GetValidInterpolations`); ease counts match its temporal
+   dimensions; parents form no cycle; every `expect` holds. Any failure:
+   `rejected`, `conflict` or `invalid_params`, and **nothing is written**.
+2. **Write**, inside one `AEGP_StartUndoGroup(label)` … `EndUndoGroup`: one
+   step in AE's history. If an AE call fails part way, the Bridge stops and
+   answers `host_error` naming how many changes were made; Edit > Undo in AE
+   reverts them.
+3. **Read back** each op and compare (orientation modulo 360°, relative
+   tolerance 1e-6).
+
+Result: `{"applied", "results", "verified", "undoLabel", "writeMs"}`. One
+result per op: `{"ok", "value"? | "keyExists"? | "keyframe"? | "parentId"?,
+"final"}` (`final`: the last op on that target, the one whose read-back
+counts).
+
+The answer is not proof on its own: the application reads the comp again and
+compares it with the request and with everything it did not change
+(`AeEditSession::verify` in `core/Sync/AeEdits`).
 
 ## Handshake and identity
 
@@ -263,6 +359,42 @@ does not document this either way.
     before `DisconnectNamedPipe`.
   - The death hook waits at most 2 s for the I/O thread.
 
+## CEP fallback transport
+
+The RAF 3D CEP panel (`integration/cep`, [sync.md](sync.md)) speaks this
+protocol with the same roles: RAF 3D is the client (sends `hello`, heartbeats
+and requests), the panel is the server. Only the pipe's direction differs,
+because a panel cannot create a pipe RAF 3D could trust:
+
+- **RAF 3D creates** `\\.\pipe\raf3d-cep-v1-<user>` (Windows user name:
+  ASCII letters lowercased, digits, `.`, `_`, `-` kept, anything else `_`),
+  with `FILE_FLAG_FIRST_PIPE_INSTANCE`, `PIPE_REJECT_REMOTE_CLIENTS` and a
+  current-user DACL, and waits for one connection at a time. A second RAF 3D
+  cannot create it and reports that.
+- **The panel connects** with Node's `net.connect` from CEP's Node runtime,
+  and reconnects every 250 ms to 2 s while RAF 3D is not running.
+- **RAF 3D checks the panel's process** before reading anything: the
+  connecting process (`GetNamedPipeClientProcessId`) must be
+  `CEPHtmlEngine.exe`, have `AfterFX.exe` among its ancestors (up to 4
+  levels), and run in RAF 3D's Windows session. The `hello` answer must name
+  the server `"RAF 3D CEP Panel"` and give that process's pid.
+- **The panel checks** the protocol, version range and client name. It cannot
+  check the pipe server's process (Node has no API for it); the pipe's DACL
+  and first-instance flag are what it relies on.
+- The panel answers `ping` and `test.echo` itself. Application methods run in
+  ExtendScript through CEP's `evalScript`, one at a time; if After Effects
+  does not run the script within 4 s the panel answers `host_busy` (the script
+  may still run later: reads only, its answer is dropped).
+- The panel lists `ae.getProjectInfo`, `ae.readComp`, `ae.compState` and
+  `ae.getActiveCamera`. It does not answer `ae.applyEdits`
+  (`unknown_method`).
+- Its reads carry `"adapter": "cep"` in the comp record and keyframes with
+  `time` only (no exact `t`); see [sync.md](sync.md) for what else is absent.
+
+Tested by `tst_cepprotocol` (the panel's protocol module in Node against
+RAF 3D's listening client) and, with After Effects, `RAF3D.exe
+--ae-cep-test` (the same comp read through both adapters and compared).
+
 ## Versioning
 
 `v` is on every message. Each build speaks a version range: version 1 only,
@@ -279,6 +411,8 @@ changes to existing fields or meanings.
 | `tst_ipcprotocol` | JSON, schema, framing and both state machines, with simulated time |
 | `tst_ipcpipe` | real pipes in one process: concurrency (2,300 requests in flight, frames larger than the pipe buffer), `host_busy` while heartbeats continue, server restart and reconnection, a second client turned away, a second server refused, identity checks, junk and silent clients, a silent server, and `AeLink` delivering on the UI thread |
 | `RAF3D.exe --ae-link-test [--ae-link-soak S]` | the real application against a running After Effects with the Bridge installed (exit code 0 = all checks passed) |
+| `RAF3D.exe --ae-write-test` | commits test edits to the comp built by `tests/fixtures/ae-comps/build-write-test.jsx` (and no other) and verifies each by reading back |
+| `tst_aeedits` | the edit model: refusals, keyframe rules, the request it builds, keep-position parenting, verification, rebasing |
 
 Install the Bridge as described in
 [plugins/after-effects/README.md](../plugins/after-effects/README.md).

@@ -28,13 +28,18 @@ public:
         Is3DRole,
         WarningRole,  // the import reported something about this object
         SelectedRole,
+        EditedRole,   // has edits not yet committed to After Effects
     };
     Q_ENUM(Role)
 
     explicit SceneTreeModel(QObject *parent = nullptr);
 
-    // Rebuilds from `scene` (kept by pointer; must outlive the next reset).
-    void reset(const scene::SceneData *scene, QSet<scene::ObjectId> warnings);
+    // Shows `scene` (kept by pointer; must outlive the next reset). When the
+    // hierarchy is the same as before (same objects, parents and order; the
+    // common case for a live-sync update) the rows are updated in place, so
+    // the view keeps its expanded rows and scroll position.
+    // Returns true when the rows were updated in place.
+    bool reset(const scene::SceneData *scene, QSet<scene::ObjectId> warnings, QSet<scene::ObjectId> edited = {});
     // Updates SelectedRole after the scene's selection changed.
     void selectionChanged(const QSet<scene::ObjectId> &before, const QSet<scene::ObjectId> &after);
 
@@ -53,6 +58,8 @@ private:
 
     const scene::SceneData *m_scene = nullptr;
     QSet<scene::ObjectId> m_warnings;
+    QSet<scene::ObjectId> m_edited;
+    QList<quint64> m_shape; // depth-first (id, parent) pairs of the scene shown
 };
 
 } // namespace raf3d::ui

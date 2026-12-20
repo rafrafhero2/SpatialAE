@@ -5,10 +5,12 @@
 #include "Scene/SceneData.h"
 #include "Scene/SceneDrawing.h"
 #include "Sync/AeCompSnapshot.h"
+#include "Sync/AeEdits.h"
 #include "Sync/AeSceneImport.h"
 
 #include <QtCore/QObject>
 #include <QtCore/QPointer>
+#include <QtCore/QTimer>
 #include <QtCore/QVariantList>
 #include <QtGui/QVector3D>
 #include <QtQml/qqmlregistration.h>
@@ -17,17 +19,39 @@
 #include <memory>
 
 namespace raf3d::ae {
-class AeLink;
+class AeRouter;
 class AeCompReader;
+class AeCompWriter;
+class AeCompWatcher;
 } // namespace raf3d::ae
+
+namespace raf3d::sync {
+struct AeCompState;
+struct AeSyncPlan;
+} // namespace raf3d::sync
 
 namespace raf3d::ui {
 
-// The scene the editor shows, and reading it from After Effects.
+// The scene the editor shows, reading it from After Effects and committing
+// edits back.
 //
 // Owns the SceneData (the authoritative scene in RAF 3D). Reading a comp
-// replaces it with a new snapshot built by raf3d::sync::importAeComp; it is
-// read-only in this version (nothing is written back to AE).
+// replaces it with a snapshot built by raf3d::sync::importAeComp. Edits made
+// in RAF 3D are pending (sync::AeEditSession): the scene shows them as a
+// preview and nothing reaches After Effects until commitEdits(). A commit is
+// one ae.applyEdits transaction (one AE undo step), followed by a fresh read
+// that is compared with what was asked and with everything else
+// (AeEditSession::verify): the Bridge's answer alone is not trusted.
+//
+// Live sync (docs/sync.md): an AeCompWatcher polls After Effects for
+// changes and re-reads only changed layers. AE is the source of truth: its
+// changes replace the read; pending edits they touch become conflicts the
+// user resolves (keep mine / take AE's) before committing. Pending edits pin
+// the comp: while they exist RAF 3D stays on their comp, and when that comp
+// or its project is gone they are kept as stale until discarded. RAF 3D
+// never writes in response to a change it reads, so no sync loop can form.
+// Pending edits are saved to a recovery file and offered again after a
+// restart.
 //
 // Presents the scene to QML: the hierarchy (tree), the inspector content for
 // the selection (sections of label / value rows), the viewport drawing and
@@ -56,12 +80,33 @@ class SceneViewModel final : public QObject
     // [{title, rows: [{label, value, badges: [string], tone}]}]; tone is
     // "", "muted", "good" or "warning".
     Q_PROPERTY(QVariantList inspectorSections READ inspectorSections NOTIFY inspectorChanged)
+    // Pending edits.
+    Q_PROPERTY(int editCount READ editCount NOTIFY editsChanged)
+    Q_PROPERTY(bool canUndoEdit READ canUndoEdit NOTIFY editsChanged)
+    Q_PROPERTY(bool canCommit READ canCommit NOTIFY editsChanged)
+    Q_PROPERTY(bool committing READ committing NOTIFY editsChanged)
+    Q_PROPERTY(QStringList editSummary READ editSummary NOTIFY editsChanged)
+    // The last commit (or dropped edits): lines and whether all is well.
+    Q_PROPERTY(QStringList commitReport READ commitReport NOTIFY editsChanged)
+    Q_PROPERTY(bool commitReportOk READ commitReportOk NOTIFY editsChanged)
+    // Conflicts: [{index, label, message, parent}].
+    Q_PROPERTY(QVariantList conflicts READ conflicts NOTIFY editsChanged)
+    Q_PROPERTY(int conflictCount READ conflictCount NOTIFY editsChanged)
+    // Live sync.
+    Q_PROPERTY(bool liveSync READ liveSync WRITE setLiveSync NOTIFY syncChanged)
+    Q_PROPERTY(QString syncStatus READ syncStatus NOTIFY syncChanged)
+    // Non-empty: the comp the pending edits belong to cannot be reached.
+    Q_PROPERTY(QString staleReason READ staleReason NOTIFY syncChanged)
+    // Edits saved by an earlier RAF 3D session: what they are, and whether
+    // they can be restored now (the right comp is shown, no edits pending).
+    Q_PROPERTY(QString recoveryOffer READ recoveryOffer NOTIFY syncChanged)
+    Q_PROPERTY(bool canRestoreRecovery READ canRestoreRecovery NOTIFY syncChanged)
 
 public:
     using StatusSink = std::function<void(const QString &)>;
 
-    // `link` may be null (no After Effects connection in this process).
-    explicit SceneViewModel(ae::AeLink *link, StatusSink status = {}, QObject *parent = nullptr);
+    // `router` may be null (no After Effects connection in this process).
+    explicit SceneViewModel(ae::AeRouter *router, StatusSink status = {}, QObject *parent = nullptr);
     ~SceneViewModel() override;
 
     [[nodiscard]] bool hasScene() const { return m_hasScene; }
@@ -79,6 +124,21 @@ public:
     [[nodiscard]] QString inspectorTitle() const { return m_inspectorTitle; }
     [[nodiscard]] QString inspectorSubtitle() const { return m_inspectorSubtitle; }
     [[nodiscard]] QVariantList inspectorSections() const { return m_inspectorSections; }
+    [[nodiscard]] int editCount() const { return m_edits.editCount(); }
+    [[nodiscard]] bool canUndoEdit() const { return m_edits.canUndo() && !committing(); }
+    [[nodiscard]] bool canCommit() const;
+    [[nodiscard]] bool committing() const { return m_commitPhase != CommitPhase::None; }
+    [[nodiscard]] QStringList editSummary() const { return m_edits.describe(); }
+    [[nodiscard]] QStringList commitReport() const { return m_commitReport; }
+    [[nodiscard]] bool commitReportOk() const { return m_commitReportOk; }
+    [[nodiscard]] QVariantList conflicts() const;
+    [[nodiscard]] int conflictCount() const { return m_edits.conflictCount(); }
+    [[nodiscard]] bool liveSync() const { return m_liveSync; }
+    void setLiveSync(bool on);
+    [[nodiscard]] QString syncStatus() const;
+    [[nodiscard]] QString staleReason() const { return m_stale; }
+    [[nodiscard]] QString recoveryOffer() const;
+    [[nodiscard]] bool canRestoreRecovery() const;
 
     // Reads the comp that is active in After Effects.
     Q_INVOKABLE void readActiveComp();
@@ -87,6 +147,46 @@ public:
     // Selects what the view ray hits (origin and a second point on the ray,
     // world space); clears the selection when nothing is hit.
     Q_INVOKABLE void pick(const QVector3D &rayOrigin, const QVector3D &rayPoint);
+
+    // --- Edits (pending until commitEdits). Each returns an empty string on
+    // success, else why it was refused. `property` is an AE property name
+    // ("position", "rotationX", ...); `dimension` is -1, or 0-2 for one
+    // separated Position dimension. Object ids are the scene's.
+    // Sets one component of the value at the comp's current time (a keyframe
+    // there when the property is animated).
+    Q_INVOKABLE QString setComponent(qint64 objectId, const QString &property, int dimension, int component,
+                                     double value);
+    // Adds a keyframe at the current time with the current value, or removes
+    // the one there.
+    Q_INVOKABLE QString toggleKeyAtCurrentTime(qint64 objectId, const QString &property, int dimension);
+    Q_INVOKABLE QString deleteKey(qint64 objectId, const QString &property, int dimension, int keyIndex);
+    // in / out: "linear", "bezier" or "hold"; AE's eases are kept.
+    Q_INVOKABLE QString setKeyInterpolation(qint64 objectId, const QString &property, int dimension, int keyIndex,
+                                            const QString &in, const QString &out);
+    // AE's Easy Ease: Bezier, speed 0, 33.33 % influence on both sides.
+    Q_INVOKABLE QString easyEase(qint64 objectId, const QString &property, int dimension, int keyIndex);
+    // [{id, name}]: "None" (id 0), then every layer that can be the parent.
+    Q_INVOKABLE QVariantList parentChoices(qint64 objectId) const;
+    Q_INVOKABLE QString setParent(qint64 objectId, qint64 parentObjectId, bool keepPosition);
+    Q_INVOKABLE void undoEdit();
+    Q_INVOKABLE void discardEdits();
+    // Sends the pending edits to After Effects as one undo step.
+    Q_INVOKABLE void commitEdits();
+    Q_INVOKABLE void clearCommitReport() { setCommitReport({}, true); }
+    // Conflicts (index into `conflicts`). keepMine returns why it cannot.
+    Q_INVOKABLE QString keepMine(int index);
+    Q_INVOKABLE void takeAe(int index);
+    Q_INVOKABLE QString resolveAllConflicts(bool keepMine);
+    // Recovery of edits from an earlier session.
+    Q_INVOKABLE QString restoreRecovery();
+    Q_INVOKABLE void discardRecovery();
+    // Before the window closes: keep the pending edits for the next session
+    // (written now) or discard them.
+    Q_INVOKABLE void prepareToClose(bool keepEdits);
+
+    // Where pending edits are saved for recovery; empty (the default)
+    // disables recovery (tests, the smoke test). Reads an earlier file.
+    void setRecoveryFile(const QString &path);
 
     // Replaces the scene with an AE comp (ae.readComp data). Public for the
     // application's self-tests; QML uses readActiveComp().
@@ -112,9 +212,36 @@ signals:
     void selectionChanged();
     void inspectorChanged();
     void drawingChanged();
+    void editsChanged();
+    void syncChanged();
 
 private:
+    enum class CommitPhase { None, Writing, Verifying };
+
     void onLinkState();
+    void onSyncState(const sync::AeCompState &state, const sync::AeSyncPlan &plan);
+    void onSyncUpdated(const QJsonObject &data, const QString &reason);
+    void onSyncFullRead(qint64 compId, const QString &reason);
+    void startRead(qint64 compId);
+    void updateWatcher();
+    void setStale(const QString &reason);
+    void saveRecovery();
+    void requestActiveCamera();
+    [[nodiscard]] QString editBlocked() const;
+    void onWriteFinished(const QJsonObject &result);
+    void onWriteFailed(const QString &code, const QString &message);
+    void finishVerification(const sync::AeCompSnapshot &after);
+    void setCommitPhase(CommitPhase phase);
+    void reportRebase(const sync::AeRebaseResult &result);
+    // Rebuilds the scene from the edit session's preview.
+    bool showPreview(bool keepView, qint64 reselectLayer);
+    QString edited(const QString &error);
+    void setCommitReport(QStringList lines, bool ok);
+    [[nodiscard]] qint64 layerIdOf(qint64 objectId) const;
+    [[nodiscard]] std::optional<sync::AeTarget> targetOf(qint64 objectId, const QString &property,
+                                                         int dimension) const;
+    [[nodiscard]] QVariantList transformRows(const sync::AeLayer &l, qint64 objectId) const;
+    [[nodiscard]] QVariantList keyframeRows(const sync::AeLayer &l, qint64 objectId) const;
     void onReadFinished(const QJsonObject &data);
     void onReadFailed(const QString &code, const QString &message);
     void setReadStatus(const QString &text, bool failed);
@@ -122,15 +249,33 @@ private:
     void rebuildInspector();
     [[nodiscard]] const sync::AeLayer *layerFor(scene::ObjectId id) const;
 
-    QPointer<ae::AeLink> m_link;
+    QPointer<ae::AeRouter> m_router;
     std::unique_ptr<ae::AeCompReader> m_reader;
+    std::unique_ptr<ae::AeCompWriter> m_writer;
+    std::unique_ptr<ae::AeCompWatcher> m_watcher;
+    bool m_liveSync = true;
+    QString m_stale;
+    QString m_lastSyncChange; // what AE changed last, for the status
+    QString m_recoveryPath;
+    QJsonObject m_recovery; // offered edits from an earlier session
+    QTimer *m_recoveryTimer = nullptr;
+    qint64 m_aeActiveCameraLayer = -1; // from the CEP panel; -1: not known
+    sync::AeEditSession m_edits;
+    CommitPhase m_commitPhase = CommitPhase::None;
+    bool m_commitUncertain = false; // the transaction may or may not have run
+    QString m_commitLabel;
+    QJsonObject m_commitResult; // the Bridge's answer
+    QStringList m_commitReport;
+    bool m_commitReportOk = true;
     StatusSink m_status;
     std::function<void(const QJsonObject &)> m_rawSink;
-    quint64 m_autoReadConnection = 0; // the AeLink connection that was auto-read
+    quint64 m_autoReadEpoch = 0; // the AeRouter read epoch that was auto-read
+    quint64 m_baseEpoch = 0;     // the AeRouter read epoch the base was read in
+    bool m_activeCameraFromAe = false;
 
     scene::SceneData m_scene;
     bool m_hasScene = false;
-    sync::AeCompSnapshot m_snapshot;
+    sync::AeCompSnapshot m_snapshot; // the preview: last read + pending edits
     QHash<scene::ObjectId, int> m_layerIndex; // object -> m_snapshot.layers index
     QHash<scene::ObjectId, sync::AeMatrixCheck> m_matrixChecks;
     QList<sync::AeImportIssue> m_issues;

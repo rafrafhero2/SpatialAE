@@ -2,8 +2,9 @@
 //
 // An AEGP that serves the named pipe the RAF 3D application connects to
 // (docs/ipc-protocol.md): handshake, identity checks, heartbeats, test
-// messages and read-only queries (ae.getProjectInfo, ae.readComp in
-// CompReader.cpp). It does not change the project.
+// messages, read-only queries (ae.getProjectInfo, ae.readComp in
+// CompReader.cpp) and validated, undoable edits (ae.applyEdits in
+// EditWriter.cpp). It changes the project only through ae.applyEdits.
 //
 // Threading (docs/ae-sdk.md):
 // - The pipe runs on its own I/O thread (raf3d::ipc::win::PipeServer). That
@@ -19,6 +20,7 @@
 
 #include "BridgeCommon.h"
 #include "CompReader.h"
+#include "EditWriter.h"
 
 #include "PipeServer.h"
 #include "raf3d/BuildInfo.h"
@@ -245,6 +247,14 @@ void handle(const pipe::HostRequest &request)
             if (!g_suites.streams || !g_suites.dynamic || !g_suites.keys)
                 throw HostFailure{"this After Effects does not provide the stream suites ae.readComp needs"};
             g_server->respond(request, readComp(request.params));
+        } else if (request.method == ipc::method::kCompState) {
+            if (!g_suites.streams || !g_suites.dynamic || !g_suites.keys)
+                throw HostFailure{"this After Effects does not provide the stream suites ae.compState needs"};
+            g_server->respond(request, compState(request.params));
+        } else if (request.method == ipc::method::kApplyEdits) {
+            if (!g_suites.streams || !g_suites.dynamic || !g_suites.keys)
+                throw HostFailure{"this After Effects does not provide the stream suites ae.applyEdits needs"};
+            g_server->respond(request, applyEdits(request.params));
         } else {
             g_server->respondError(request, ErrorCode::UnknownMethod, "no handler for " + request.method);
         }
@@ -252,6 +262,14 @@ void handle(const pipe::HostRequest &request)
         g_server->respondError(request, ErrorCode::InvalidParams, request.method + ": " + e.message);
     } catch (const NotFound &e) {
         g_server->respondError(request, ErrorCode::NotFound, e.message);
+    } catch (const Conflict &e) {
+        logLine(request.method + ": conflict: " + e.message);
+        g_server->respondError(request, ErrorCode::Conflict, e.message);
+    } catch (const Rejected &e) {
+        logLine(request.method + ": rejected: " + e.message);
+        g_server->respondError(request, ErrorCode::Rejected, e.message);
+    } catch (const Busy &e) {
+        g_server->respondError(request, ErrorCode::HostBusy, e.message);
     } catch (const HostFailure &f) {
         ++g_hostErrors;
         logLine(request.method + ": " + f.message);
@@ -325,7 +343,8 @@ A_Err EntryPointFunc(struct SPBasicSuite *pica_basicP, A_long major_versionL, A_
         host.set("aegpApiVersion", format("%ld.%ld", static_cast<long>(major_versionL), static_cast<long>(minor_versionL)));
         config.session.hostInfo = host;
         config.session.applicationMethods = {std::string(ipc::method::kHostEcho), std::string(ipc::method::kProjectInfo),
-                                             std::string(ipc::method::kReadComp)};
+                                             std::string(ipc::method::kReadComp), std::string(ipc::method::kApplyEdits),
+                                             std::string(ipc::method::kCompState)};
         config.session.validateClient = [](const Json &hello) -> std::string {
             if (hello["client"]["name"].asString() != ipc::kClientName)
                 return "unexpected client name \"" + hello["client"]["name"].asString() + "\"";

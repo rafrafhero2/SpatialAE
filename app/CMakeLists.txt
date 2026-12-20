@@ -12,6 +12,10 @@ qt_add_executable(raf3d WIN32
     main.cpp
     Application/AeLinkSelfTest.cpp
     Application/AeLinkSelfTest.h
+    Application/AeCepSelfTest.cpp
+    Application/AeCepSelfTest.h
+    Application/AeWriteSelfTest.cpp
+    Application/AeWriteSelfTest.h
     Application/Application.cpp
     Application/Application.h
     Application/CommandLine.cpp

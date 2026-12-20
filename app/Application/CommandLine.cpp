@@ -30,6 +30,14 @@ struct ParserOptions
         QStringList{QStringLiteral("ae-link-soak")},
         QStringLiteral("With --ae-link-test: keep sending for <seconds> (to test reconnection)."),
         QStringLiteral("seconds")};
+    QCommandLineOption aeCepTest{
+        QStringList{QStringLiteral("ae-cep-test")},
+        QStringLiteral("Read the active After Effects comp through the native Bridge and through the RAF 3D CEP "
+                       "panel, compare, report and exit.")};
+    QCommandLineOption aeWriteTest{
+        QStringList{QStringLiteral("ae-write-test")},
+        QStringLiteral("Commit test edits to the open After Effects comp \"RAF 3D Write Test\" (built by "
+                       "build-write-test.jsx; no other comp), verify them, report and exit.")};
     QCommandLineOption aeComp{QStringList{QStringLiteral("ae-comp")},
                               QStringLiteral("Show a composition saved with --save-ae-comp."),
                               QStringLiteral("file")};
@@ -39,6 +47,9 @@ struct ParserOptions
     QCommandLineOption smokeScreenshot{QStringList{QStringLiteral("smoke-screenshot")},
                                        QStringLiteral("With --smoke-test: save the rendered window to <png>."),
                                        QStringLiteral("png")};
+    QCommandLineOption smokeLayer{QStringList{QStringLiteral("smoke-layer")},
+                                  QStringLiteral("With --smoke-test and --ae-comp: the AE layer id to edit (pending only) and select."),
+                                  QStringLiteral("id")};
 };
 
 void configure(QCommandLineParser &parser, const ParserOptions &o)
@@ -46,7 +57,7 @@ void configure(QCommandLineParser &parser, const ParserOptions &o)
     parser.setApplicationDescription(
         QStringLiteral("RAF 3D - native 3D editor for After Effects workflows"));
     parser.addOptions({o.verbose, o.logStderr, o.smokeTest, o.logDir, o.noAeLink, o.aeLinkTest, o.aeLinkSoak,
-                       o.aeComp, o.saveAeComp, o.smokeScreenshot});
+                       o.aeWriteTest, o.aeCepTest, o.aeComp, o.saveAeComp, o.smokeScreenshot, o.smokeLayer});
 }
 
 } // namespace
@@ -77,9 +88,17 @@ CommandLineResult parseCommandLine(const QStringList &arguments)
     result.options.logDirectory = parser.value(o.logDir);
     result.options.noAeLink = parser.isSet(o.noAeLink);
     result.options.aeLinkTest = parser.isSet(o.aeLinkTest);
+    result.options.aeWriteTest = parser.isSet(o.aeWriteTest);
+    result.options.aeCepTest = parser.isSet(o.aeCepTest);
     result.options.aeCompFile = parser.value(o.aeComp);
     result.options.saveAeCompFile = parser.value(o.saveAeComp);
     result.options.smokeScreenshot = parser.value(o.smokeScreenshot);
+    if (parser.isSet(o.smokeLayer)) {
+        bool ok = false;
+        result.options.smokeLayerId = parser.value(o.smokeLayer).toLongLong(&ok);
+        if (!ok || result.options.smokeLayerId <= 0)
+            result.errorText = QStringLiteral("--smoke-layer needs an After Effects layer id.");
+    }
     if (parser.isSet(o.aeLinkSoak)) {
         bool ok = false;
         result.options.aeLinkSoakSeconds = parser.value(o.aeLinkSoak).toInt(&ok);

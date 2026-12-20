@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Math/AeCoordinates.h"
 #include "Scene/SceneData.h"
 #include "Sync/AeCompSnapshot.h"
 
@@ -64,5 +65,11 @@ inline constexpr double kMatrixAxisTolerance = 1e-5;
 //   contribute only their current value, and are reported as such.
 // - Each object is checked against AE's own world matrix.
 AeImportResult importAeComp(const AeCompSnapshot &snapshot);
+
+// The transform values the import builds a layer's transform from: the AE
+// values, with cameras and lights given no anchor or scale (their Anchor
+// Point is the Point of Interest) and 2D layers flattened (no Z, only Z
+// rotation).
+math::AeTransformValues aeLayerTransformValues(const AeLayer &layer);
 
 } // namespace raf3d::sync

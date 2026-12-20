@@ -25,7 +25,7 @@ struct Message;
 
 namespace raf3d::ae {
 
-class AeLink;
+class AeRouter;
 
 class AeCompReader final : public QObject
 {
@@ -36,7 +36,7 @@ public:
     static constexpr int kPageTimeoutMs = 10000;
     static constexpr int kMaxPages = 10000;
 
-    explicit AeCompReader(AeLink *link, QObject *parent = nullptr);
+    explicit AeCompReader(AeRouter *router, QObject *parent = nullptr);
 
     // Starts reading `compId` (0: the active comp). Cancels a read in progress.
     void read(qint64 compId = 0);
@@ -58,7 +58,7 @@ private:
     void fail(const QString &code, const QString &message);
     void restart(const QString &why);
 
-    QPointer<AeLink> m_link;
+    QPointer<AeRouter> m_router;
     quint64 m_generation = 0;
     bool m_busy = false;
     qint64 m_requestedComp = 0;

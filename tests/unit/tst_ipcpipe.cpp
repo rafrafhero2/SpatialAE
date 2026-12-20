@@ -10,6 +10,7 @@
 #include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <map>
@@ -207,6 +208,92 @@ std::string bigText(std::size_t bytes)
     return s;
 }
 
+// Stands in for the CEP panel: connects to a pipe the client created and
+// plays the server side of the protocol (ping and test.echo only).
+class FakePanel
+{
+public:
+    ~FakePanel() { stop(); }
+
+    void start(const std::wstring &name)
+    {
+        m_stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        m_wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        m_thread = std::thread([this, name] { run(name); });
+    }
+    void stop()
+    {
+        if (m_thread.joinable()) {
+            SetEvent(m_stop);
+            m_thread.join();
+        }
+        for (HANDLE *h : {&m_stop, &m_wake})
+            if (*h) {
+                CloseHandle(*h);
+                *h = nullptr;
+            }
+    }
+    std::atomic<bool> connected{false};
+    std::string closeReason;
+
+private:
+    class Handler final : public ConnectionHandler
+    {
+    public:
+        explicit Handler(FakePanel &panel) : m_panel(panel), m_session(config()) { m_session.begin(monotonicMs()); }
+        SessionOutput onMessage(const Message &m, std::int64_t now) override
+        {
+            SessionOutput out = m_session.onMessage(m, now);
+            m_panel.connected = m_session.state() == ServerSession::State::Connected;
+            return out;
+        }
+        SessionOutput onDecodeError(const DecodeResult &e, std::int64_t now) override
+        {
+            return m_session.onDecodeError(e, now);
+        }
+        SessionOutput onPoll(std::int64_t now) override { return m_session.tick(now); }
+        SessionOutput onStop() override { return m_session.shutdown("panel closed"); }
+        void onDropped(const Message &, std::int64_t) override {}
+
+    private:
+        static ServerConfig config()
+        {
+            ServerConfig c;
+            Json server = obj();
+            server.set("name", kCepServerName);
+            server.set("version", "test");
+            server.set("pid", static_cast<std::int64_t>(GetCurrentProcessId()));
+            c.serverInfo = server;
+            Json host = obj();
+            host.set("application", "After Effects");
+            host.set("version", "test");
+            c.hostInfo = host;
+            return c;
+        }
+        FakePanel &m_panel;
+        ServerSession m_session;
+    };
+
+    void run(const std::wstring &name)
+    {
+        HANDLE pipe = INVALID_HANDLE_VALUE;
+        while (pipe == INVALID_HANDLE_VALUE) {
+            pipe = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                               FILE_FLAG_OVERLAPPED, nullptr);
+            if (pipe == INVALID_HANDLE_VALUE && WaitForSingleObject(m_stop, 20) == WAIT_OBJECT_0)
+                return;
+        }
+        Handler handler(*this);
+        closeReason = runConnection(pipe, m_stop, m_wake, handler);
+        connected = false;
+        CloseHandle(pipe);
+    }
+
+    HANDLE m_stop = nullptr;
+    HANDLE m_wake = nullptr;
+    std::thread m_thread;
+};
+
 } // namespace
 
 class TestIpcPipe : public QObject
@@ -214,6 +301,74 @@ class TestIpcPipe : public QObject
     Q_OBJECT
 
 private slots:
+    void cepPipeNames()
+    {
+        QCOMPARE(cepPipeNameFor(L"Ada L"), std::wstring(L"\\\\.\\pipe\\raf3d-cep-v1-ada_l"));
+        QCOMPARE(cepPipeNameFor(L"A.b_c-9"), std::wstring(L"\\\\.\\pipe\\raf3d-cep-v1-a.b_c-9"));
+        // One '_' per UTF-16 unit, so JavaScript computes the same name.
+        QCOMPARE(cepPipeNameFor(L"\u00dcser\U0001F600"), std::wstring(L"\\\\.\\pipe\\raf3d-cep-v1-_ser__"));
+    }
+
+    void listeningClientServesConnectingPanel()
+    {
+        const std::wstring name = uniquePipeName();
+        PipeClientConfig cc = clientConfig(name);
+        cc.listen = true;
+        PipeClient client(cc);
+        Results results(client);
+        client.start();
+        QVERIFY2(waitUntil([&] { return detailOf(client).contains(QStringLiteral("waiting")); }, 2000),
+                 qPrintable(detailOf(client)));
+        QCOMPARE(client.status().state, LinkState::Searching);
+
+        // A second RAF 3D cannot take the same pipe.
+        {
+            PipeClient second(cc);
+            second.start();
+            QVERIFY(waitUntil([&] { return second.status().state == LinkState::Stopped; }, 2000));
+            QVERIFY2(detailOf(second).contains(QStringLiteral("in use")), qPrintable(detailOf(second)));
+        }
+
+        for (int round = 1; round <= 2; ++round) {
+            FakePanel panel;
+            panel.start(name);
+            QVERIFY(waitUntil([&] { return connected(client); }, 5000));
+            QCOMPARE(client.status().connections, static_cast<std::uint64_t>(round));
+            const Json &hello = client.status().serverHello;
+            QCOMPARE(hello["server"]["name"].asString(), std::string(kCepServerName));
+            bool listsEcho = false;
+            for (const Json &m : hello["methods"].asArray())
+                listsEcho = listsEcho || m.asString() == "test.echo";
+            QVERIFY(listsEcho);
+            Json p = obj();
+            p.set("round", round);
+            const Message echo = results.call("test.echo", p);
+            QVERIFY(!echo.isError());
+            QCOMPARE(echo.result["round"].asNumber(), static_cast<double>(round));
+            // The panel closes (AE quits or the panel is closed): RAF 3D waits again.
+            panel.stop();
+            QVERIFY(waitUntil([&] { return client.status().state == LinkState::Searching; }, 5000));
+        }
+        client.stop("test done");
+    }
+
+    void listeningClientRefusesPanelsOutsideAfterEffects()
+    {
+        const std::wstring name = uniquePipeName();
+        PipeClientConfig cc = clientConfig(name);
+        cc.listen = true;
+        cc.requiredAncestorImages = {L"AfterFX.exe"}; // this test does not run inside AE
+        PipeClient client(cc);
+        client.start();
+        FakePanel panel;
+        panel.start(name);
+        QVERIFY(waitUntil([&] { return detailOf(client).contains(QStringLiteral("inside After Effects")); }, 5000));
+        QVERIFY(!connected(client));
+        QVERIFY(!panel.connected);
+        panel.stop();
+        client.stop("test done");
+    }
+
     void connectEchoAndHost()
     {
         const std::wstring name = uniquePipeName();

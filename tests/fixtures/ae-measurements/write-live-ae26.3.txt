@@ -1,0 +1,92 @@
+# RAF3D.exe --ae-write-test against After Effects 26.3.0.87, Bridge 0.1.0, 2026-12-20
+# Comp built by tests/fixtures/ae-comps/build-write-test.jsx. First run (before the Hold-ease fix): 41 passed, 2 failed;
+# see the note in ae-integration-capabilities.md. This is the run after the fix.
+﻿2026-12-20T13:50:43.658 [I] raf3d.app (31fc) RAF 3D 0.1.0 (Release) starting
+2026-12-20T13:50:43.658 [I] raf3d.app (31fc) Qt runtime 6.10.3 | built with Qt 6.10.3 | Windows 11 Version 26H2 x86_64
+2026-12-20T13:50:43.675 [I] raf3d.ae (31fc) Looking for After Effects
+2026-12-20T13:50:43.675 [I] raf3d.app (31fc) Write self-test: waiting for After Effects
+2026-12-20T13:50:43.675 [I] raf3d.ae (31fc) Not connected: starting
+2026-12-20T13:50:43.676 [I] raf3d.ae (75f4) pipe opened; server pid 20348 (AfterFX.exe)
+2026-12-20T13:50:43.677 [I] raf3d.ae (75f4) connected: {"host":{"aegpApiVersion":"126.3","application":"After Effects","version":"26.3.0.87"},"protocol":"raf3d-ae","protocolVersion":1,"server":{"name":"RAF 3D AEGP Bridge","pid":20348,"version":"0.1.0"},"timing":{"heartbeatIntervalMs":2000,"hostDispatchTimeoutMs":4000,"serverSilenceTimeoutMs":8000}}
+2026-12-20T13:50:43.677 [I] raf3d.ae (31fc) Connected to After Effects 26.3.0.87 | connection 1
+2026-12-20T13:50:43.678 [I] raf3d.app (31fc) Write self-test on comp 2 with 8 layers
+2026-12-20T13:50:43.678 [I] raf3d.app (31fc) PASS static edits accepted 
+2026-12-20T13:50:43.678 [I] raf3d.ae (31fc) sending ae.applyEdits: 8 ops, "RAF 3D write test: static values"
+2026-12-20T13:50:43.680 [I] raf3d.ae (31fc) ae.applyEdits: 8 applied, Bridge read-back matches, 1.4 ms in After Effects
+2026-12-20T13:50:43.680 [I] raf3d.app (31fc) PASS static values: ae.applyEdits 8 edits as 8 ops, 8 applied, 1.4 ms
+2026-12-20T13:50:43.680 [I] raf3d.app (31fc) PASS static values: Bridge read-back 
+2026-12-20T13:50:43.691 [I] raf3d.app (31fc) PASS static values: a new read matches (8 checked) 
+2026-12-20T13:50:43.691 [I] raf3d.app (31fc) MEASURED Orientation [10, 380, 0] reads back as [10, 20, 0]; Z Rotation 405 as [405]
+2026-12-20T13:50:43.692 [I] raf3d.app (31fc) PASS keyframe edits accepted 
+2026-12-20T13:50:43.692 [I] raf3d.ae (31fc) sending ae.applyEdits: 6 ops, "RAF 3D write test: keyframes"
+2026-12-20T13:50:43.697 [I] raf3d.ae (31fc) ae.applyEdits: 6 applied, Bridge read-back matches, 2.3 ms in After Effects
+2026-12-20T13:50:43.697 [I] raf3d.app (31fc) PASS keyframes: ae.applyEdits 5 edits as 6 ops, 6 applied, 2.3 ms
+2026-12-20T13:50:43.697 [I] raf3d.app (31fc) PASS keyframes: Bridge read-back 
+2026-12-20T13:50:43.702 [I] raf3d.app (31fc) PASS keyframes: a new read matches (5 checked) 
+2026-12-20T13:50:43.702 [I] raf3d.app (31fc) MEASURED W Keyed Position key t=0/25600 value [400, 540, 100] linear/linear (in 0/16.6667%, out 563.56/16.6667%) flags [spatialContinuous]
+2026-12-20T13:50:43.702 [I] raf3d.app (31fc) MEASURED W Keyed Position key t=25600/25600 value [900, 300, 0] linear/linear (in 563.56/16.6667%, out 646.22/16.6667%) flags [spatialContinuous]
+2026-12-20T13:50:43.702 [I] raf3d.app (31fc) MEASURED W Keyed Position key t=51200/25600 value [1500, 540, 0] bezier/hold (in 0/75%, out 0/16.6667%) flags [spatialContinuous]
+2026-12-20T13:50:43.702 [I] raf3d.app (31fc) MEASURED W Keyed Z Rotation key t=0/25600 value [0] linear/linear (in 0/16.6667%, out 45/16.6667%) flags []
+2026-12-20T13:50:43.702 [I] raf3d.app (31fc) MEASURED W Keyed Z Rotation key t=51200/25600 value [90] linear/linear (in 45/16.6667%, out 0/16.6667%) flags []
+2026-12-20T13:50:43.702 [I] raf3d.app (31fc) PASS key deletions accepted 
+2026-12-20T13:50:43.702 [I] raf3d.ae (31fc) sending ae.applyEdits: 3 ops, "RAF 3D write test: delete keys"
+2026-12-20T13:50:43.738 [I] raf3d.ae (31fc) ae.applyEdits: 3 applied, Bridge read-back matches, 22.0 ms in After Effects
+2026-12-20T13:50:43.738 [I] raf3d.app (31fc) PASS delete keys: ae.applyEdits 3 edits as 3 ops, 3 applied, 22.0 ms
+2026-12-20T13:50:43.738 [I] raf3d.app (31fc) PASS delete keys: Bridge read-back 
+2026-12-20T13:50:43.752 [I] raf3d.app (31fc) PASS delete keys: a new read matches (3 checked) 
+2026-12-20T13:50:43.752 [I] raf3d.app (31fc) MEASURED W Separated X Position after deleting every key: 0 keys, value 900 (at the current time before: 300)
+2026-12-20T13:50:43.752 [I] raf3d.app (31fc) PASS parent (keep values) accepted 
+2026-12-20T13:50:43.752 [I] raf3d.ae (31fc) sending ae.applyEdits: 1 ops, "RAF 3D write test: parent keep values"
+2026-12-20T13:50:43.757 [I] raf3d.ae (31fc) ae.applyEdits: 1 applied, Bridge read-back matches, 0.3 ms in After Effects
+2026-12-20T13:50:43.757 [I] raf3d.app (31fc) PASS parent keep values: ae.applyEdits 1 edits as 1 ops, 1 applied, 0.3 ms
+2026-12-20T13:50:43.757 [I] raf3d.app (31fc) PASS parent keep values: Bridge read-back 
+2026-12-20T13:50:43.775 [I] raf3d.app (31fc) PASS parent keep values: a new read matches (1 checked) 
+2026-12-20T13:50:43.775 [I] raf3d.app (31fc) PASS keep values: Position unchanged [700, 700, -100] -> [700, 700, -100]
+2026-12-20T13:50:43.775 [I] raf3d.app (31fc) PASS keep values: the layer moved with its parent 
+2026-12-20T13:50:43.775 [I] raf3d.app (31fc) PASS parent W Child to none (keep position) accepted 
+2026-12-20T13:50:43.775 [I] raf3d.ae (31fc) sending ae.applyEdits: 4 ops, "RAF 3D write test: parent W Child to none (keep position)"
+2026-12-20T13:50:43.782 [I] raf3d.ae (31fc) ae.applyEdits: 4 applied, Bridge read-back matches, 0.9 ms in After Effects
+2026-12-20T13:50:43.782 [I] raf3d.app (31fc) PASS parent W Child to none (keep position): ae.applyEdits 4 edits as 4 ops, 4 applied, 0.9 ms
+2026-12-20T13:50:43.782 [I] raf3d.app (31fc) PASS parent W Child to none (keep position): Bridge read-back 
+2026-12-20T13:50:43.802 [I] raf3d.app (31fc) PASS parent W Child to none (keep position): a new read matches (4 checked) 
+2026-12-20T13:50:43.802 [I] raf3d.app (31fc) PASS parent W Child to none (keep position): AE's world matrix is unchanged max difference 0
+2026-12-20T13:50:43.802 [I] raf3d.app (31fc) PASS parent W Static to W Parent (keep position) accepted 
+2026-12-20T13:50:43.802 [I] raf3d.ae (31fc) sending ae.applyEdits: 6 ops, "RAF 3D write test: parent W Static to W Parent (keep position)"
+2026-12-20T13:50:43.808 [I] raf3d.ae (31fc) ae.applyEdits: 6 applied, Bridge read-back matches, 0.9 ms in After Effects
+2026-12-20T13:50:43.808 [I] raf3d.app (31fc) PASS parent W Static to W Parent (keep position): ae.applyEdits 6 edits as 6 ops, 6 applied, 0.9 ms
+2026-12-20T13:50:43.808 [I] raf3d.app (31fc) PASS parent W Static to W Parent (keep position): Bridge read-back 
+2026-12-20T13:50:43.822 [I] raf3d.app (31fc) PASS parent W Static to W Parent (keep position): a new read matches (6 checked) 
+2026-12-20T13:50:43.822 [I] raf3d.app (31fc) PASS parent W Static to W Parent (keep position): AE's world matrix is unchanged max difference 5.68e-14
+2026-12-20T13:50:43.822 [I] raf3d.app (31fc) PASS stale edit accepted locally 
+2026-12-20T13:50:43.822 [I] raf3d.ae (31fc) sending ae.applyEdits: 1 ops, "RAF 3D write test conflict"
+2026-12-20T13:50:43.829 [W] raf3d.ae (31fc) ae.applyEdits failed (conflict): layer "W Static" position changed in After Effects since RAF 3D read it [AeCompWriter.cpp:61]
+2026-12-20T13:50:43.829 [I] raf3d.app (31fc) PASS edit of a value AE changed since the read: refused as conflict conflict: layer "W Static" position changed in After Effects since RAF 3D read it
+2026-12-20T13:50:43.835 [I] raf3d.app (31fc) PASS edit of a value AE changed since the read: the comp is unchanged 
+2026-12-20T13:50:43.835 [I] raf3d.ae (31fc) sending ae.applyEdits: 1 ops, "RAF 3D write test (should be refused)"
+2026-12-20T13:50:43.848 [W] raf3d.ae (31fc) ae.applyEdits failed (rejected): layer "W Locked" is locked in After Effects; unlock it to edit it [AeCompWriter.cpp:61]
+2026-12-20T13:50:43.848 [I] raf3d.app (31fc) PASS locked layer: refused as rejected rejected: layer "W Locked" is locked in After Effects; unlock it to edit it
+2026-12-20T13:50:43.853 [I] raf3d.app (31fc) PASS locked layer: the comp is unchanged 
+2026-12-20T13:50:43.853 [I] raf3d.ae (31fc) sending ae.applyEdits: 1 ops, "RAF 3D write test (should be refused)"
+2026-12-20T13:50:43.854 [W] raf3d.ae (31fc) ae.applyEdits failed (rejected): layer "W Expression" position: it is driven by an enabled expression; RAF 3D does not write under it [AeCompWriter.cpp:61]
+2026-12-20T13:50:43.854 [I] raf3d.app (31fc) PASS expression: refused as rejected rejected: layer "W Expression" position: it is driven by an enabled expression; RAF 3D does not write under it
+2026-12-20T13:50:43.857 [I] raf3d.app (31fc) PASS expression: the comp is unchanged 
+2026-12-20T13:50:43.857 [I] raf3d.ae (31fc) sending ae.applyEdits: 1 ops, "RAF 3D write test (should be refused)"
+2026-12-20T13:50:43.858 [W] raf3d.ae (31fc) ae.applyEdits failed (rejected): layer "W Flat" orientation: a 2D layer only uses Position, Anchor Point, Scale and Rotation [AeCompWriter.cpp:61]
+2026-12-20T13:50:43.858 [I] raf3d.app (31fc) PASS orientation of a 2D layer: refused as rejected rejected: layer "W Flat" orientation: a 2D layer only uses Position, Anchor Point, Scale and Rotation
+2026-12-20T13:50:43.860 [I] raf3d.app (31fc) PASS orientation of a 2D layer: the comp is unchanged 
+2026-12-20T13:50:43.860 [I] raf3d.ae (31fc) sending ae.applyEdits: 2 ops, "RAF 3D write test (should be refused)"
+2026-12-20T13:50:43.861 [W] raf3d.ae (31fc) ae.applyEdits failed (rejected): layer "W Locked" is locked in After Effects; unlock it to edit it [AeCompWriter.cpp:61]
+2026-12-20T13:50:43.861 [I] raf3d.app (31fc) PASS a valid op followed by a refused one (nothing written): refused as rejected rejected: layer "W Locked" is locked in After Effects; unlock it to edit it
+2026-12-20T13:50:43.864 [I] raf3d.app (31fc) PASS a valid op followed by a refused one (nothing written): the comp is unchanged 
+2026-12-20T13:50:43.864 [I] raf3d.ae (31fc) sending ae.applyEdits: 1 ops, "not �scii"
+2026-12-20T13:50:43.870 [W] raf3d.ae (31fc) ae.applyEdits failed (invalid_params): ae.applyEdits: label: must be printable ASCII (it names the undo step in After Effects) [AeCompWriter.cpp:61]
+2026-12-20T13:50:43.870 [I] raf3d.app (31fc) PASS invalid label: refused as invalid_params invalid_params: ae.applyEdits: label: must be printable ASCII (it names the undo step in After Effects)
+2026-12-20T13:50:43.875 [I] raf3d.app (31fc) PASS invalid label: the comp is unchanged 
+2026-12-20T13:50:43.875 [I] raf3d.ae (31fc) sending ae.applyEdits: 1 ops, "RAF 3D write test (should be refused)"
+2026-12-20T13:50:43.875 [W] raf3d.ae (31fc) ae.applyEdits failed (invalid_params): ae.applyEdits: ops[0].property: RAF 3D does not write "opacity" [AeCompWriter.cpp:61]
+2026-12-20T13:50:43.875 [I] raf3d.app (31fc) PASS unknown property: refused as invalid_params invalid_params: ae.applyEdits: ops[0].property: RAF 3D does not write "opacity"
+2026-12-20T13:50:43.879 [I] raf3d.app (31fc) PASS unknown property: the comp is unchanged 
+2026-12-20T13:50:43.879 [I] raf3d.app (31fc) Write self-test PASSED: 43 passed, 0 failed. Each commit is one step in After Effects' Edit > Undo history ("RAF 3D write test: ...").
+2026-12-20T13:50:43.879 [I] raf3d.ae (75f4) connection closed: write self-test finished
+2026-12-20T13:50:43.879 [I] raf3d.ae (31fc) Not connected: write self-test finished
+2026-12-20T13:50:43.881 [I] raf3d.app (31fc) Shut down cleanly.

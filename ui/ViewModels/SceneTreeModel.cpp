@@ -9,12 +9,35 @@ using namespace raf3d::scene;
 
 SceneTreeModel::SceneTreeModel(QObject *parent) : QAbstractItemModel(parent) {}
 
-void SceneTreeModel::reset(const SceneData *scene, QSet<ObjectId> warnings)
+bool SceneTreeModel::reset(const SceneData *scene, QSet<ObjectId> warnings, QSet<ObjectId> edited)
 {
-    beginResetModel();
+    QList<quint64> shape;
+    if (scene) {
+        const QList<ObjectId> order = scene->depthFirstOrder();
+        shape.reserve(order.size() * 2);
+        for (const ObjectId id : order) {
+            const SceneObject *o = scene->object(id);
+            shape << id.value << (o ? o->parent.value : 0);
+        }
+    }
+    const bool sameShape = m_scene && scene && shape == m_shape;
+    if (!sameShape)
+        beginResetModel();
     m_scene = scene;
     m_warnings = std::move(warnings);
-    endResetModel();
+    m_edited = std::move(edited);
+    m_shape = std::move(shape);
+    if (!sameShape) {
+        endResetModel();
+        return false;
+    }
+    // Same rows: every value may have changed.
+    for (int i = 0; i < m_shape.size(); i += 2) {
+        const QModelIndex index = indexOf(ObjectId(m_shape[i]));
+        if (index.isValid())
+            emit dataChanged(index, index);
+    }
+    return true;
 }
 
 void SceneTreeModel::selectionChanged(const QSet<ObjectId> &before, const QSet<ObjectId> &after)
@@ -145,6 +168,7 @@ QVariant SceneTreeModel::data(const QModelIndex &index, int role) const
     case Is3DRole: return o->is3D;
     case WarningRole: return m_warnings.contains(o->id);
     case SelectedRole: return m_scene->isSelected(o->id);
+    case EditedRole: return m_edited.contains(o->id);
     default: return {};
     }
 }
@@ -154,7 +178,7 @@ QHash<int, QByteArray> SceneTreeModel::roleNames() const
     return {{Qt::DisplayRole, "display"}, {NameRole, "name"},       {ObjectIdRole, "objectId"},
             {KindRole, "kind"},           {DetailRole, "detail"},   {AeIndexRole, "aeIndex"},
             {ShownRole, "shown"},         {LockedRole, "locked"},   {Is3DRole, "is3D"},
-            {WarningRole, "warning"},     {SelectedRole, "selected"}};
+            {WarningRole, "warning"},     {SelectedRole, "selected"}, {EditedRole, "edited"}};
 }
 
 } // namespace raf3d::ui

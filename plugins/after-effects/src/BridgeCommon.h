@@ -53,6 +53,18 @@ struct NotFound // the requested item does not exist: not_found
 {
     std::string message;
 };
+struct Conflict // the project changed since the client read it: conflict
+{
+    std::string message;
+};
+struct Rejected // the change is not allowed: rejected
+{
+    std::string message;
+};
+struct Busy // After Effects cannot take a change now (a dialog is open): host_busy
+{
+    std::string message;
+};
 
 std::string format(const char *fmt, ...);
 // %TEMP%\RAF3D\ae-bridge.log; the previous session's log is kept as

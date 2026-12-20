@@ -27,9 +27,17 @@ AeLink::State toState(ipc::win::LinkState s)
 AeLink::AeLink(Options options, QObject *parent) : QObject(parent), m_options(std::move(options))
 {
     ipc::win::PipeClientConfig config;
+    if (m_options.cepPanel) {
+        config.listen = true;
+        config.pipeName = ipc::win::cepPipeName();
+        if (m_options.requireAfterEffects) {
+            config.allowedServerImages = {ipc::win::kCepImage};
+            config.requiredAncestorImages = {ipc::win::kServerImage};
+        }
+    }
     if (!m_options.pipeName.empty())
         config.pipeName = m_options.pipeName;
-    if (m_options.requireAfterEffects)
+    if (m_options.requireAfterEffects && !m_options.cepPanel)
         config.allowedServerImages = {ipc::win::kServerImage};
 
     ipc::Json client(ipc::Json::Object{});
@@ -37,8 +45,9 @@ AeLink::AeLink(Options options, QObject *parent) : QObject(parent), m_options(st
     client.set("version", m_options.clientVersion);
     client.set("pid", static_cast<std::int64_t>(QCoreApplication::applicationPid()));
     config.session.clientInfo = client;
-    config.session.validateServer = [](const ipc::Json &hello) -> std::string {
-        if (hello["server"]["name"].asString() != ipc::kServerName)
+    const std::string expectedName = m_options.cepPanel ? ipc::kCepServerName : ipc::kServerName;
+    config.session.validateServer = [expectedName](const ipc::Json &hello) -> std::string {
+        if (hello["server"]["name"].asString() != expectedName)
             return "unexpected server name \"" + hello["server"]["name"].asString() + "\"";
         return {};
     };
@@ -65,6 +74,24 @@ void AeLink::stop(const QString &reason)
         return;
     m_client->stop(reason.toStdString()); // joins: no notify after this returns
     deliver();
+}
+
+bool AeLink::supports(const QString &method) const
+{
+    if (m_state != State::Connected)
+        return false;
+    const ipc::Json &methods = m_serverHello["methods"];
+    if (!methods.isArray()) {
+        // Bridges from before capability lists: the version 1 methods.
+        return method == QLatin1String(ipc::method::kProjectInfo.data()) ||
+               method == QLatin1String(ipc::method::kReadComp.data()) ||
+               method == QLatin1String(ipc::method::kApplyEdits.data());
+    }
+    const std::string name = method.toStdString();
+    for (const ipc::Json &m : methods.asArray())
+        if (m.asString() == name)
+            return true;
+    return false;
 }
 
 QString AeLink::hostDisplayName() const

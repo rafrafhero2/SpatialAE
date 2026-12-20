@@ -65,7 +65,7 @@ cmake --install build/windows-msvc --config Release --prefix dist/RAF3D
 ```text
 RAF3D.exe [--verbose] [--log-stderr] [--log-dir <dir>] [--smoke-test [--smoke-screenshot <png>]]
           [--no-ae-link] [--ae-link-test [--ae-link-soak <seconds>]]
-          [--ae-comp <file>] [--save-ae-comp <file or folder>]
+          [--ae-write-test] [--ae-cep-test] [--ae-comp <file>] [--save-ae-comp <file or folder>]
 ```
 
 | Option | Effect |
@@ -77,9 +77,12 @@ RAF3D.exe [--verbose] [--log-stderr] [--log-dir <dir>] [--smoke-test [--smoke-sc
 | `--no-ae-link` | Do not look for After Effects |
 | `--ae-link-test` | No UI: connect to a running After Effects, exchange test messages, log PASS/FAIL, exit 0 if all passed |
 | `--ae-link-soak <seconds>` | With `--ae-link-test`: keep sending requests for that long, counting disconnects and reconnects |
+| `--ae-write-test` | No UI: commit test edits to the open comp "RAF 3D Write Test" (built by `tests/fixtures/ae-comps/build-write-test.jsx`; refuses any other comp), verify each by reading back, log PASS/FAIL, exit 0 if all passed |
+| `--ae-cep-test` | No UI: read the active comp through the Bridge and through the RAF 3D CEP panel (open in AE), compare, log PASS/FAIL, exit 0 if all passed |
 | `--ae-comp <file>` | Show a composition saved with `--save-ae-comp` (offline, no After Effects needed) |
 | `--save-ae-comp <file or folder>` | Save each composition read from After Effects as JSON (in a folder: `<comp name>.json`) |
 | `--smoke-screenshot <png>` | With `--smoke-test`: save the rendered window |
+| `--smoke-layer <id>` | With `--smoke-test` and `--ae-comp`: make pending edits (never committed) to that AE layer and leave it selected |
 
 Logs: `%LOCALAPPDATA%\RAF3D\logs` (the 10 most recent runs are kept).
 
@@ -93,10 +96,44 @@ and shows it: layers in the Scene panel, their AE values in the Inspector and
 layers, cameras and lights in the viewport (2D layers, which AE composites
 flat, are drawn in their own color on the comp plane; layer content such as
 text glyphs or footage is shown as its outline, not rendered). **Read Comp** in the toolbar
-(Ctrl+R) reads it again. This is a read-only snapshot at the comp's current
-time: nothing is written to After Effects, keyframes are not imported yet, and
-moving around the viewport never changes the project. Each layer's placement is
-checked against After Effects' own matrix; the Inspector shows the result.
+(Ctrl+R) reads it again. Values are those at the comp's current time;
+keyframes are listed for editing but not imported as RAF 3D animation yet.
+Each layer's placement is checked against After Effects' own matrix; the
+Inspector shows the result.
+
+**Editing.** In the Inspector, type new values for Position, Anchor Point /
+Point of Interest, Scale, Orientation and X/Y/Z Rotation (AE units); ◇/◆ adds
+or removes a keyframe at the current time; the Keyframes section sets each
+key's interpolation, applies Easy Ease or deletes it; Parent picks a new
+parent, keeping either the layer's values or its place. A property with
+keyframes gets a keyframe at the current time, as in AE. Edits stay pending
+(marked "edited", shown in the viewport as a preview) and After Effects is
+not touched until **Commit to AE** (Ctrl+Enter): then they are written as one
+step in AE's Edit > Undo history, the comp is read back and compared with
+what was asked and with everything RAF 3D did not change, and the Inspector
+reports the result. **Undo** (Ctrl+Z) and **Discard** work on pending edits
+only. Locked layers, expression-driven properties and properties a 2D
+layer does not use cannot be edited. Moving around the viewport never changes
+the project.
+
+**Live sync** ([docs/sync.md](docs/sync.md)). While connected, RAF 3D polls
+After Effects for changes and re-reads only the layers that changed, so
+renames, deletions, new layers, reparenting and value changes made in AE
+appear without a refresh (the status bar's *Live sync* says how often; click
+it to pause). With no pending edits RAF 3D follows the comp you activate in
+AE. Pending edits stay on their comp: if AE changes something an edit
+touches, the Inspector marks it as a conflict to resolve (*Keep Mine* /
+*Take AE's*) and Commit waits; if the comp or its project goes away, the
+edits are kept as stale until it comes back or you discard them. When AE
+quits, the last read stays on screen with the edits; reconnecting reads
+again. Pending edits are also saved for recovery: closing RAF 3D asks
+whether to keep them, and the next start offers to restore them.
+
+**CEP panel (optional).** `scripts/install-cep-panel.ps1` installs a small
+After Effects panel (Window > Extensions > RAF 3D). With it open, RAF 3D
+shows AE's own active camera, and can read (not edit) the project even
+without the Bridge. The status bar's *Panel* shows its state.
+
 Crash dumps: `%LOCALAPPDATA%\RAF3D\crashes`.
 *Help → Open Log Folder* opens the log folder from inside the app.
 
@@ -132,7 +169,8 @@ every license text present).
 app/        Executable: startup, command line, crash handling, fatal errors
 core/       UI-independent C++ logic (Qt Core only): SceneData, math, animation, serialization
 ui/         QML module RAF3D.UI: view models (C++) and the QML shell
-integration/ After Effects link: protocol (std C++), named-pipe transport, Qt-side AeLink
+integration/ After Effects link: protocol (std C++), named-pipe transport, Qt-side AeLink,
+            router and change watcher, and the CEP panel (cep/)
 tests/      Qt Test unit tests and the application smoke test
 plugins/    After Effects AEGP plug-ins (built when RAF3D_AE_SDK_DIR is set)
 prototypes/ Technical prototypes (viewport feasibility; built when RAF3D_BUILD_PROTOTYPES=ON)
@@ -147,5 +185,6 @@ See [docs/architecture.md](docs/architecture.md),
 [docs/animation.md](docs/animation.md),
 [docs/ae-sdk.md](docs/ae-sdk.md),
 [docs/ae-integration-capabilities.md](docs/ae-integration-capabilities.md),
-[docs/ipc-protocol.md](docs/ipc-protocol.md) and
+[docs/ipc-protocol.md](docs/ipc-protocol.md),
+[docs/sync.md](docs/sync.md) and
 [docs/code-style.md](docs/code-style.md).

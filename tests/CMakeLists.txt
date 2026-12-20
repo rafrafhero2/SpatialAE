@@ -31,8 +31,12 @@ foreach(test IN ITEMS tst_animtime tst_animsampling tst_aesceneimport)
         RAF3D_AE_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-measurements")
 endforeach()
 # Compositions read from After Effects through the Bridge (--save-ae-comp).
-target_compile_definitions(tst_aesceneimport PRIVATE
-    RAF3D_AE_COMPS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-comps")
+raf3d_add_unit_test(tst_aeedits unit/tst_aeedits.cpp)
+raf3d_add_unit_test(tst_aesync unit/tst_aesync.cpp)
+foreach(test IN ITEMS tst_aesceneimport tst_aeedits tst_aesync)
+    target_compile_definitions(${test} PRIVATE
+        RAF3D_AE_COMPS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-comps")
+endforeach()
 
 # Viewport logic (drawing data, picking, navigation camera) without a GPU.
 raf3d_add_unit_test(tst_viewport unit/tst_viewport.cpp)
@@ -45,6 +49,14 @@ target_link_libraries(tst_ipcprotocol PRIVATE raf3d::protocol)
 raf3d_add_unit_test(tst_ipcpipe unit/tst_ipcpipe.cpp)
 target_link_libraries(tst_ipcpipe PRIVATE raf3d::pipe raf3d::ae_link)
 set_tests_properties(tst_ipcpipe PROPERTIES TIMEOUT 120)
+
+# The CEP panel's protocol module (Node) against RAF 3D's listening client.
+raf3d_add_unit_test(tst_cepprotocol integration/tst_cepprotocol.cpp)
+target_link_libraries(tst_cepprotocol PRIVATE raf3d::pipe raf3d::ae_link)
+target_compile_definitions(tst_cepprotocol PRIVATE
+    RAF3D_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/integration"
+    RAF3D_CEP_DIR="${PROJECT_SOURCE_DIR}/integration/cep")
+set_tests_properties(tst_cepprotocol PROPERTIES TIMEOUT 90 LABELS "integration")
 
 # Launches the real application, loads the QML shell, waits for a rendered
 # frame and fails on any QML warning or reported problem.
@@ -65,6 +77,18 @@ add_test(NAME app_smoke_test_ae_comp
 set_tests_properties(app_smoke_test_ae_comp PROPERTIES
     TIMEOUT 60
     LABELS "smoke")
+
+# Pending edits in the UI (no After Effects): a parented, rotated 3D layer of
+# the HD capture is moved, keyed and reparented; the Inspector shows them.
+add_test(NAME app_smoke_test_ae_edits
+    COMMAND raf3d --smoke-test --log-stderr
+            --log-dir "${CMAKE_CURRENT_BINARY_DIR}/smoke-logs"
+            --ae-comp "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-comps/live-ae26.3-read-test-hd.json"
+            --smoke-layer 38)
+set_tests_properties(app_smoke_test_ae_edits PROPERTIES
+    TIMEOUT 60
+    LABELS "smoke"
+    PASS_REGULAR_EXPRESSION "Smoke test edits: layer 38 pending [1-9].*Smoke test PASSED")
 
 # Viewport prototype: pure gizmo/camera math and an end-to-end smoke run.
 if(RAF3D_BUILD_PROTOTYPES)

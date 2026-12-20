@@ -12,6 +12,7 @@ set(RAF3D_QML_FILES
     qml/Components/ToolbarButton.qml
     qml/Components/EmptyState.qml
     qml/Components/ErrorToast.qml
+    qml/Components/NumberField.qml
     qml/Panels/MainToolbar.qml
     qml/Panels/SceneHierarchyPanel.qml
     qml/Panels/ViewportPanel.qml
@@ -19,6 +20,8 @@ set(RAF3D_QML_FILES
     qml/Panels/TimelinePanel.qml
     qml/Panels/StatusBar.qml
     qml/Panels/AboutDialog.qml
+    qml/Panels/SyncNotices.qml
+    qml/Panels/CloseDialog.qml
 )
 
 # Files live in sub-folders on disk for organization, but are flattened into

@@ -49,28 +49,6 @@ bool aimsAtPointOfInterest(const AeLayer &l)
 }
 
 // The AE transform values RAF 3D builds the transform from.
-AeTransformValues transformValues(const AeLayer &l)
-{
-    AeTransformValues v;
-    const bool cameraOrLight = l.isCamera() || l.isLight();
-    // Cameras and lights: the Anchor Point stream is the Point of Interest,
-    // not a pivot; they have no scale.
-    v.anchorPoint = cameraOrLight ? Vec3() : l.anchorPoint.vec3();
-    v.position = l.position.vec3();
-    v.scale = cameraOrLight ? Vec3(100, 100, 100) : l.scale.vec3({100, 100, 100});
-    v.orientation = l.orientation.vec3();
-    v.rotation = {l.rotationX.scalar(), l.rotationY.scalar(), l.rotationZ.scalar()};
-    if (!l.is3D && !cameraOrLight) {
-        // A 2D layer: AE ignores Z and has only Z rotation.
-        v.anchorPoint.z = 0;
-        v.position.z = 0;
-        v.scale.z = 100;
-        v.orientation = {};
-        v.rotation.x = 0;
-        v.rotation.y = 0;
-    }
-    return v;
-}
 
 LayerData layerData(const AeLayer &l, const AeComp &comp, QList<AeImportIssue> &issues)
 {
@@ -248,7 +226,7 @@ AeImportResult importAeComp(const AeCompSnapshot &snap)
         }
         SceneError err = scene.setData(id, data);
 
-        const AeTransformValues values = transformValues(l);
+        const AeTransformValues values = aeLayerTransformValues(l);
         const bool aimed = aimsAtPointOfInterest(l);
         const Vec3 poi = l.anchorPoint.vec3();
         const math::Transform t = math::aeTransformToRaf(frame, values, parenting, aimed ? &poi : nullptr);
@@ -364,6 +342,29 @@ AeImportResult importAeComp(const AeCompSnapshot &snap)
                                      .arg(comp.currentTime, 0, 'f', 3)});
     scene.takeChanges();
     return result;
+}
+
+AeTransformValues aeLayerTransformValues(const AeLayer &l)
+{
+    AeTransformValues v;
+    const bool cameraOrLight = l.isCamera() || l.isLight();
+    // Cameras and lights: the Anchor Point stream is the Point of Interest,
+    // not a pivot; they have no scale.
+    v.anchorPoint = cameraOrLight ? Vec3() : l.anchorPoint.vec3();
+    v.position = l.position.vec3();
+    v.scale = cameraOrLight ? Vec3(100, 100, 100) : l.scale.vec3({100, 100, 100});
+    v.orientation = l.orientation.vec3();
+    v.rotation = {l.rotationX.scalar(), l.rotationY.scalar(), l.rotationZ.scalar()};
+    if (!l.is3D && !cameraOrLight) {
+        // A 2D layer: AE ignores Z and has only Z rotation.
+        v.anchorPoint.z = 0;
+        v.position.z = 0;
+        v.scale.z = 100;
+        v.orientation = {};
+        v.rotation.x = 0;
+        v.rotation.y = 0;
+    }
+    return v;
 }
 
 } // namespace raf3d::sync

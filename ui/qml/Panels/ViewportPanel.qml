@@ -193,7 +193,9 @@ PanelFrame {
             font.pixelSize: Theme.fontSizeSm
         }
         Text {
-            text: qsTr("%1: read-only snapshot").arg(root.sceneModel.compName)
+            text: root.sceneModel.editCount > 0
+                  ? qsTr("%1: preview with %2 pending edit(s), not yet in After Effects").arg(root.sceneModel.compName).arg(root.sceneModel.editCount)
+                  : qsTr("%1: as read from After Effects").arg(root.sceneModel.compName)
             color: Theme.textDisabled
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSizeSm
