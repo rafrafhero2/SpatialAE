@@ -38,6 +38,14 @@ foreach(test IN ITEMS tst_aesceneimport tst_aeedits tst_aesync)
         RAF3D_AE_COMPS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-comps")
 endforeach()
 
+# The editor UI's view-model data (timeline, project info) without QML.
+raf3d_add_unit_test(tst_sceneviewmodel unit/tst_sceneviewmodel.cpp)
+target_link_libraries(tst_sceneviewmodel PRIVATE raf3d_ui)
+# View-model headers include each other by file name.
+target_include_directories(tst_sceneviewmodel PRIVATE "${PROJECT_SOURCE_DIR}/ui/ViewModels")
+target_compile_definitions(tst_sceneviewmodel PRIVATE
+    RAF3D_AE_COMPS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-comps")
+
 # Viewport logic (drawing data, picking, navigation camera) without a GPU.
 raf3d_add_unit_test(tst_viewport unit/tst_viewport.cpp)
 target_link_libraries(tst_viewport PRIVATE raf3d::viewport)

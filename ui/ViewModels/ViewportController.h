@@ -3,6 +3,7 @@
 #include "Navigation/OrbitView.h"
 
 #include <QtCore/QObject>
+#include <QtCore/QVariantList>
 #include <QtGui/QQuaternion>
 #include <QtGui/QVector3D>
 #include <QtQml/qqmlregistration.h>
@@ -28,6 +29,10 @@ class ViewportController final : public QObject
     Q_PROPERTY(double aspect READ aspect WRITE setAspect NOTIFY aspectChanged)
     // Name of the camera being looked through, empty for the free view.
     Q_PROPERTY(QString lookingThrough READ lookingThrough NOTIFY viewChanged)
+    // After Effects' X, Y and Z as the view shows them, for the axis
+    // indicator: [{label, x, y, depth}] (x right, y down, depth > 0 towards
+    // the viewer; viewport::aeAxesOnScreen).
+    Q_PROPERTY(QVariantList axes READ axes NOTIFY viewChanged)
 
 public:
     explicit ViewportController(SceneViewModel &scene, QObject *parent = nullptr);
@@ -40,6 +45,7 @@ public:
     [[nodiscard]] double aspect() const { return m_aspect; }
     void setAspect(double aspect);
     [[nodiscard]] QString lookingThrough() const { return m_lookingThrough; }
+    [[nodiscard]] QVariantList axes() const;
 
     // Mouse deltas in pixels.
     Q_INVOKABLE void orbit(double dx, double dy);
@@ -47,6 +53,10 @@ public:
     Q_INVOKABLE void dolly(double steps);
     // AE's default comp view (Home).
     Q_INVOKABLE void resetToComp();
+    // Turns the view around its pivot to one of AE's fixed views: "front",
+    // "back", "left", "right", "top" or "bottom" (viewport::ViewPreset).
+    // False for another name.
+    Q_INVOKABLE bool showPreset(const QString &name);
     // Frames the selection, or everything when nothing is selected (F).
     Q_INVOKABLE void frameSelection();
     // Looks through the camera AE renders with at the read time (or the

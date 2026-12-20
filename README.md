@@ -88,8 +88,23 @@ Logs: `%LOCALAPPDATA%\RAF3D\logs` (the 10 most recent runs are kept).
 
 The app connects to After Effects when AE is running with `RAF3D_Bridge.aex`
 installed ([plugins/after-effects/README.md](plugins/after-effects/README.md)).
-The status bar shows the connection; hover it for details, click it to run a
-quick test. Protocol: [docs/ipc-protocol.md](docs/ipc-protocol.md).
+The connection indicator at the right of the toolbar shows the link; click it
+for the plug-in, CEP panel, live sync and project details and a connection
+test. Protocol: [docs/ipc-protocol.md](docs/ipc-protocol.md).
+
+**The editor.** The toolbar shows where the scene comes from (project ›
+comp, and the comp's format), Read / Refresh, Undo, Discard, Commit and the
+connection. Around the viewport: the Scene panel (AE layer order, children
+under parents, AE's switches as marks), the Inspector, the Timeline and the
+status bar (messages, pending edits, live sync). The viewport's floating
+toolbar has Comp View, Frame, Look Through and AE's fixed views (Front, Back,
+Left, Right, Top, Bottom, shown in perspective); the axis indicator shows
+AE's X, Y and Z (Y points down, as in AE). The Timeline shows each layer's
+time span and its transform keyframes as read (diamond linear, circle
+Bezier, square hold; pending edits in blue), with AE's current time as the
+playhead: RAF 3D shows values at that time only, so the playhead cannot be
+dragged yet. Ctrl+wheel zooms the timeline; clicking a track selects the
+layer.
 
 When it connects, RAF 3D reads the composition that is active in After Effects
 and shows it: layers in the Scene panel, their AE values in the Inspector and
@@ -120,7 +135,7 @@ the project.
 After Effects for changes and re-reads only the layers that changed, so
 renames, deletions, new layers, reparenting and value changes made in AE
 appear without a refresh (the status bar's *Live sync* says how often; click
-it to pause). With no pending edits RAF 3D follows the comp you activate in
+it, or *Sync → Live Sync*, to pause). With no pending edits RAF 3D follows the comp you activate in
 AE. Pending edits stay on their comp: if AE changes something an edit
 touches, the Inspector marks it as a conflict to resolve (*Keep Mine* /
 *Take AE's*) and Commit waits; if the comp or its project goes away, the
@@ -132,7 +147,7 @@ whether to keep them, and the next start offers to restore them.
 **CEP panel (optional).** `scripts/install-cep-panel.ps1` installs a small
 After Effects panel (Window > Extensions > RAF 3D). With it open, RAF 3D
 shows AE's own active camera, and can read (not edit) the project even
-without the Bridge. The status bar's *Panel* shows its state.
+without the Bridge. The connection indicator's details show its state.
 
 Crash dumps: `%LOCALAPPDATA%\RAF3D\crashes`.
 *Help → Open Log Folder* opens the log folder from inside the app.

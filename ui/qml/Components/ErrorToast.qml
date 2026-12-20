@@ -59,8 +59,8 @@ Rectangle {
         Rectangle {
             Layout.alignment: Qt.AlignTop
             Layout.topMargin: 4
-            width: 8
-            height: 8
+            Layout.preferredWidth: 8
+            Layout.preferredHeight: 8
             radius: 4
             color: root.border.color
         }

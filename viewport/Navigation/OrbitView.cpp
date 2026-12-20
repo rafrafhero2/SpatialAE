@@ -1,6 +1,7 @@
 #include "Navigation/OrbitView.h"
 
 #include "Camera/CameraMath.h"
+#include "Math/AeCoordinates.h"
 #include "Math/Mat4.h"
 
 #include <algorithm>
@@ -82,6 +83,45 @@ void OrbitView::setPose(const ViewPose &pose, double pivotDistance)
     m_distance = std::clamp(pivotDistance, kMinDistance, kMaxDistance);
     m_pivot = pose.position + m_rotation.rotate({0, 0, -1}) * m_distance;
     m_verticalFov = pose.verticalFovDegrees;
+}
+
+void OrbitView::setRotation(const Quat &rotation)
+{
+    m_rotation = rotation.normalized();
+}
+
+Quat presetRotation(ViewPreset preset)
+{
+    // The view looks down its local -Z, which is AE +Z for the identity
+    // (AE's Front view; docs/coordinate-systems.md).
+    switch (preset) {
+    case ViewPreset::Front:
+        return Quat::identity();
+    case ViewPreset::Back:
+        return Quat::fromAxisAngleDegrees({0, 1, 0}, 180.0);
+    case ViewPreset::Left: // from AE -X, looking along AE +X
+        return Quat::fromAxisAngleDegrees({0, 1, 0}, -90.0);
+    case ViewPreset::Right:
+        return Quat::fromAxisAngleDegrees({0, 1, 0}, 90.0);
+    case ViewPreset::Top: // from above (AE -Y), AE +Z towards the top of the screen
+        return Quat::fromAxisAngleDegrees({1, 0, 0}, -90.0);
+    case ViewPreset::Bottom:
+        return Quat::fromAxisAngleDegrees({1, 0, 0}, 90.0);
+    }
+    return Quat::identity();
+}
+
+std::array<ScreenAxis, 3> aeAxesOnScreen(const Quat &viewRotation)
+{
+    const Quat toView = viewRotation.normalized().conjugated();
+    const std::array<Vec3, 3> ae{Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, 1}};
+    const char labels[3] = {'X', 'Y', 'Z'};
+    std::array<ScreenAxis, 3> out;
+    for (std::size_t i = 0; i < 3; ++i) {
+        const Vec3 v = toView.rotate(math::aeAxesToRaf(ae[i])); // view space: +Y up, +Z to the viewer
+        out[i] = {labels[i], v.x, -v.y, v.z};
+    }
+    return out;
 }
 
 void OrbitView::setVerticalFov(double degrees)

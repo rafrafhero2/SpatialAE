@@ -93,6 +93,43 @@ ApplicationWindow {
             }
         }
         Menu {
+            title: qsTr("&View")
+            enabled: window.sceneModel.hasScene
+            Action {
+                text: qsTr("&Comp View")
+                onTriggered: window.sceneModel.view.resetToComp()
+            }
+            Action {
+                text: qsTr("&Frame Selection")
+                onTriggered: window.sceneModel.view.frameSelection()
+            }
+            Action {
+                text: qsTr("&Look Through Camera")
+                onTriggered: window.sceneModel.view.lookThroughCamera()
+            }
+            MenuSeparator {}
+            Action { text: qsTr("Front"); onTriggered: window.sceneModel.view.showPreset("front") }
+            Action { text: qsTr("Back"); onTriggered: window.sceneModel.view.showPreset("back") }
+            Action { text: qsTr("Left"); onTriggered: window.sceneModel.view.showPreset("left") }
+            Action { text: qsTr("Right"); onTriggered: window.sceneModel.view.showPreset("right") }
+            Action { text: qsTr("Top"); onTriggered: window.sceneModel.view.showPreset("top") }
+            Action { text: qsTr("Bottom"); onTriggered: window.sceneModel.view.showPreset("bottom") }
+        }
+        Menu {
+            title: qsTr("&Sync")
+            Action {
+                text: qsTr("&Live Sync with After Effects")
+                checkable: true
+                checked: window.sceneModel.liveSync
+                onTriggered: window.sceneModel.liveSync = checked
+            }
+            Action {
+                text: qsTr("&Read Active Comp Now")
+                enabled: window.sceneModel.canRead
+                onTriggered: window.sceneModel.readActiveComp()
+            }
+        }
+        Menu {
             title: qsTr("&Help")
             Action {
                 text: qsTr("Open &Log Folder")
@@ -123,13 +160,15 @@ ApplicationWindow {
         sceneModel: window.sceneModel
     }
 
+    // A thin divider between panels that highlights when it can be dragged.
     component SplitterHandle: Rectangle {
         required property bool vertical
-        implicitWidth: vertical ? 0 : 5
-        implicitHeight: vertical ? 5 : 0
-        color: SplitHandle.pressed ? Theme.accentMuted
-             : SplitHandle.hovered ? Theme.surfaceHover
+        implicitWidth: vertical ? 0 : 3
+        implicitHeight: vertical ? 3 : 0
+        color: SplitHandle.pressed ? Theme.accent
+             : SplitHandle.hovered ? Theme.accentMuted
              : Theme.windowBackground
+        Behavior on color { ColorAnimation { duration: Theme.durationFast } }
     }
 
     SplitView {
@@ -157,6 +196,7 @@ ApplicationWindow {
             }
 
             TimelinePanel {
+                sceneModel: window.sceneModel
                 SplitView.preferredHeight: Theme.timelineHeight
                 SplitView.minimumHeight: Theme.timelineMinHeight
             }

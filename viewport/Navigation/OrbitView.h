@@ -14,6 +14,8 @@
 #include "Math/Vec3.h"
 #include "Scene/SceneData.h"
 
+#include <array>
+
 #include <optional>
 
 namespace raf3d::viewport {
@@ -47,6 +49,8 @@ public:
     // `pivotDistance` in front of it.
     void setPose(const ViewPose &pose, double pivotDistance);
     void setVerticalFov(double degrees);
+    // Turns the view to `rotation` around the pivot (distance kept).
+    void setRotation(const math::Quat &rotation);
 
     [[nodiscard]] ViewPose pose() const;
     [[nodiscard]] const math::Vec3 &pivot() const { return m_pivot; }
@@ -63,6 +67,27 @@ private:
     double m_distance = 2666.67;
     double m_verticalFov = 39.6;
 };
+
+// After Effects' fixed views, named as in AE: Front looks along AE +Z (the
+// default camera's direction), Top looks down (AE +Y), Left looks along AE
+// +X, and so on. RAF 3D shows them in perspective.
+enum class ViewPreset { Front, Back, Left, Right, Top, Bottom };
+
+// The view rotation (camera local -> RAF world) of a preset.
+math::Quat presetRotation(ViewPreset preset);
+
+// One After Effects axis as the view shows it, for the axis indicator:
+// `x` right and `y` down on screen (unit length when the axis is in the view
+// plane), `depth` > 0 when it points towards the viewer.
+struct ScreenAxis
+{
+    char label = 'X';
+    double x = 0.0;
+    double y = 0.0;
+    double depth = 0.0;
+};
+// AE's +X, +Y and +Z (in that order) seen through a view with `viewRotation`.
+std::array<ScreenAxis, 3> aeAxesOnScreen(const math::Quat &viewRotation);
 
 // A scene camera's pose for "look through": position and orientation from
 // its world matrix (scale and shear from parents removed: AE cameras render

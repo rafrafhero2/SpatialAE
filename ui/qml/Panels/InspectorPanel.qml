@@ -23,6 +23,7 @@ PanelFrame {
     }
 
     title: qsTr("Inspector")
+    iconName: "info"
 
     Flickable {
         id: flick
@@ -107,16 +108,18 @@ PanelFrame {
                         }
                     }
                 }
-                Text {
+                Icon {
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    anchors.margins: 4
-                    text: "\u2715"
-                    color: Theme.textSecondary
-                    font.pixelSize: Theme.fontSizeSm
+                    anchors.margins: 5
+                    name: "close"
+                    size: 12
+                    color: closeMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
                     MouseArea {
+                        id: closeMouse
                         anchors.fill: parent
                         anchors.margins: -4
+                        hoverEnabled: true
                         onClicked: {
                             root.editError = ""
                             root.sceneModel.clearCommitReport()
@@ -134,15 +137,21 @@ PanelFrame {
                     width: content.width
                     spacing: 3
 
+                    Rectangle {
+                        width: parent.width
+                        height: 1
+                        color: Theme.divider
+                    }
                     Text {
+                        topPadding: Theme.spacingXs
+                        bottomPadding: Theme.spacingXxs
                         text: sectionItem.modelData.title
                         color: Theme.textSecondary
                         font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSizeSm
+                        font.pixelSize: Theme.fontSizeXs
                         font.weight: Font.DemiBold
                         font.capitalization: Font.AllUppercase
-                        font.letterSpacing: 0.5
-                        bottomPadding: 2
+                        font.letterSpacing: 0.7
                     }
 
                     Repeater {
@@ -388,6 +397,7 @@ PanelFrame {
     EmptyState {
         anchors.fill: parent
         visible: !root.sceneModel.hasScene
+        iconName: "info"
         title: qsTr("Nothing to inspect")
         message: qsTr("Read a composition from After Effects to see its layers' properties.")
     }

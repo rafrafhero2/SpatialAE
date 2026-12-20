@@ -2,6 +2,8 @@
 
 #include "SceneViewModel.h"
 
+#include <QtCore/QHash>
+
 #include <algorithm>
 #include <cmath>
 
@@ -54,6 +56,35 @@ void ViewportController::leaveLookThrough()
 {
     if (!m_lookingThrough.isEmpty())
         m_lookingThrough.clear();
+}
+
+QVariantList ViewportController::axes() const
+{
+    QVariantList list;
+    for (const viewport::ScreenAxis &a : viewport::aeAxesOnScreen(m_view.rotation())) {
+        list.append(QVariantMap{{QStringLiteral("label"), QString(QLatin1Char(a.label))},
+                                {QStringLiteral("x"), a.x},
+                                {QStringLiteral("y"), a.y},
+                                {QStringLiteral("depth"), a.depth}});
+    }
+    return list;
+}
+
+bool ViewportController::showPreset(const QString &name)
+{
+    using viewport::ViewPreset;
+    static const QHash<QString, ViewPreset> presets{
+        {QStringLiteral("front"), ViewPreset::Front}, {QStringLiteral("back"), ViewPreset::Back},
+        {QStringLiteral("left"), ViewPreset::Left},   {QStringLiteral("right"), ViewPreset::Right},
+        {QStringLiteral("top"), ViewPreset::Top},     {QStringLiteral("bottom"), ViewPreset::Bottom},
+    };
+    const auto it = presets.constFind(name);
+    if (it == presets.constEnd())
+        return false;
+    leaveLookThrough();
+    m_view.setRotation(viewport::presetRotation(*it));
+    emit viewChanged();
+    return true;
 }
 
 void ViewportController::orbit(double dx, double dy)

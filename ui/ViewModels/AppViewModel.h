@@ -35,6 +35,8 @@ class AppViewModel final : public QObject
     // "off", "searching", "connecting" or "connected".
     Q_PROPERTY(QString hostState READ hostState NOTIFY hostConnectedChanged)
     Q_PROPERTY(QString hostStatusText READ hostStatusText NOTIFY hostConnectedChanged)
+    // "After Effects 26.3" once the plug-in said which, else "After Effects".
+    Q_PROPERTY(QString hostName READ hostName NOTIFY hostConnectedChanged)
     // Longer explanation for a tooltip: why it is not connected, or the round trip.
     Q_PROPERTY(QString hostDetail READ hostDetail NOTIFY hostDetailChanged)
     // The CEP panel (fallback adapter): "off", "waiting" or "connected".
@@ -58,6 +60,7 @@ public:
     [[nodiscard]] bool hostConnected() const;
     [[nodiscard]] QString hostState() const;
     [[nodiscard]] QString hostStatusText() const;
+    [[nodiscard]] QString hostName() const;
     [[nodiscard]] QString hostDetail() const;
     [[nodiscard]] QString cepState() const;
     [[nodiscard]] QString cepDetail() const;

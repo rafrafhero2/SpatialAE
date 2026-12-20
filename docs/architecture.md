@@ -58,7 +58,8 @@ Dependency rules:
 `AppViewModel` currently exposes: application name, version, build
 configuration, Qt version, log file path, status message, error count, and
 the After Effects link state (`hostConnected`, `hostState`, `hostStatusText`,
-`hostDetail`, `hostTestRunning`), taken from `AeLink`. It offers
+`hostName`, `hostDetail`, `hostTestRunning`, `cepState`, `cepDetail`), taken
+from the two `AeLink`s. It offers
 `reportUiError()`, `openLogFolder()`, `raiseTestError()` and
 `testHostConnection()`.
 
@@ -115,6 +116,36 @@ QML files are organised in folders on disk (`Panels/`, `Components/`,
 `Theme/`) but flattened into the module root through `QT_RESOURCE_ALIAS`, so
 every file can use every other module type without extra imports.
 
+## Editor interface (`ui/qml`)
+
+`Main.qml` is the shell: menu bar, `MainToolbar`, a `SplitView` of
+`SceneHierarchyPanel` | (`ViewportPanel` over `TimelinePanel`) |
+`InspectorPanel`, and `StatusBar`. Each panel is a `PanelFrame` and takes the
+view models as required properties; none holds scene state.
+
+| Piece | Shows | Data from |
+| --- | --- | --- |
+| `MainToolbar` | project › comp, format, Read, Undo, Discard, Commit | `SceneViewModel` (`projectName`, `compName`, `compSummary`, edit state) |
+| `ConnectionIndicator` | link state pill; popup with plug-in, CEP panel, live sync, project, test | `AppViewModel`, `SceneViewModel.syncStatus` |
+| `SceneHierarchyPanel` | layers as a tree, kind icons, AE switches, edits, warnings | `SceneTreeModel` |
+| `ViewportPanel` | Qt Quick 3D view; view toolbar, presets, axis indicator, preview chip | `ViewportController` (`axes`, `showPreset`), `DrawingGeometry` |
+| `TimelinePanel` | ruler, layer spans, keyframes, read-time playhead | `SceneViewModel.timeline`, `timecodeAt` |
+| `InspectorPanel` | properties of the selection or the comp, editing | `SceneViewModel.inspectorSections` |
+| `StatusBar` | messages, problems, pending edits, live sync | both view models |
+
+Math the overlays need is done in C++ and unit-tested: the view presets
+(`viewport::presetRotation`) and the axis indicator
+(`viewport::aeAxesOnScreen`) use the central AE ↔ RAF axis change. The
+timeline lists keys from the read and marks keys that differ from the base
+read as pending; keys AE counted but did not list (older reads) are shown as
+a count, never placed at guessed times.
+
+Shared components: `Icon` (line icons drawn as SVG paths with Qt Quick
+Shapes; no image files), `ToolbarButton` (icon and/or label, `primary` for
+the main action), `StatusDot`, `Tag`, `EmptyState`, `NumberField`,
+`ErrorToast`. Colors, spacing, sizes, fonts, layer-kind colors and icons,
+and animation timings come from `Theme`.
+
 ## Diagnostics
 
 ### Logging (`core/Diagnostics/Logging`)
@@ -162,6 +193,11 @@ every file can use every other module type without extra imports.
 - `tst_aecoordinates`, `tst_cameramath`: Euler angles, AE ↔ RAF conversion
   checked against After Effects measurements in `tests/fixtures/ae-measurements`,
   and camera optics (see [coordinate-systems.md](coordinate-systems.md)).
+- `tst_viewport`: drawing data, picking, navigation, view presets and the
+  axis indicator.
+- `tst_sceneviewmodel`: the interface's view-model data (timeline tracks and
+  keys, pending edits on keys, project information, timecodes) from a comp
+  read in After Effects.
 - `app_smoke_test`: runs `RAF3D.exe --smoke-test`, which loads the real QML
   shell, waits for the first rendered frame, and fails on any QML warning or
   reported problem.

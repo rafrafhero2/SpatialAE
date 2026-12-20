@@ -45,6 +45,50 @@ class TestViewport : public QObject
 private slots:
     // --- Drawing ---------------------------------------------------------------
 
+    void viewPresetsLookAlongAeAxes()
+    {
+        using viewport::ViewPreset;
+        // Direction each preset looks in, in AE axes.
+        const struct {
+            ViewPreset preset;
+            Vec3 aeForward;
+        } cases[] = {
+            {ViewPreset::Front, {0, 0, 1}}, {ViewPreset::Back, {0, 0, -1}}, {ViewPreset::Left, {1, 0, 0}},
+            {ViewPreset::Right, {-1, 0, 0}}, {ViewPreset::Top, {0, 1, 0}},  {ViewPreset::Bottom, {0, -1, 0}},
+        };
+        for (const auto &c : cases) {
+            const Vec3 forward = math::rafAxesToAe(viewport::presetRotation(c.preset).rotate({0, 0, -1}));
+            QVERIFY(near(forward, c.aeForward, 1e-12));
+        }
+        // Top keeps AE +Z towards the top of the screen (screen up = AE +Z).
+        const Vec3 up = math::rafAxesToAe(viewport::presetRotation(ViewPreset::Top).rotate({0, 1, 0}));
+        QVERIFY(near(up, {0, 0, 1}, 1e-12));
+    }
+
+    void setRotationKeepsPivotAndDistance()
+    {
+        viewport::OrbitView view;
+        view.setPose({{100, 50, 900}, math::Quat::identity(), 40}, 600);
+        const Vec3 pivot = view.pivot();
+        view.setRotation(viewport::presetRotation(viewport::ViewPreset::Top));
+        QVERIFY(near(view.pivot(), pivot, 1e-9));
+        QVERIFY(near(view.pose().position, pivot + Vec3{0, 600, 0}, 1e-9));
+    }
+
+    void aeAxesOnScreenMatchAeFrontView()
+    {
+        // Front: AE X to the right, AE Y down the screen (AE is y-down), AE Z away.
+        const auto front = viewport::aeAxesOnScreen(math::Quat::identity());
+        QCOMPARE(front[0].label, 'X');
+        QVERIFY(std::abs(front[0].x - 1) < 1e-12 && std::abs(front[0].y) < 1e-12);
+        QVERIFY(std::abs(front[1].y - 1) < 1e-12 && std::abs(front[1].x) < 1e-12);
+        QVERIFY(std::abs(front[2].depth + 1) < 1e-12);
+        // Top: AE Z points up the screen, AE Y away from the viewer.
+        const auto top = viewport::aeAxesOnScreen(viewport::presetRotation(viewport::ViewPreset::Top));
+        QVERIFY(std::abs(top[2].y + 1) < 1e-12);
+        QVERIFY(std::abs(top[1].depth + 1) < 1e-12);
+    }
+
     void layerQuadUsesAeLayerSpace()
     {
         // AE layer pixels (+Y down): the rectangle (0,0)-(200,100) with the

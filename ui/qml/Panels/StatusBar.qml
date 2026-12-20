@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
+// Messages on the left; problems, edits and live sync on the right.
 Rectangle {
     id: root
 
@@ -9,7 +10,7 @@ Rectangle {
     property SceneViewModel sceneModel
 
     implicitHeight: Theme.statusBarHeight
-    color: Theme.panelHeader
+    color: Theme.toolbarBackground
 
     Rectangle {
         anchors.left: parent.left
@@ -34,10 +35,28 @@ Rectangle {
             font.pixelSize: Theme.fontSizeSm
         }
 
-        Text {
+        Row {
             visible: root.appModel.errorCount > 0
-            text: qsTr("%n problem(s)", "", root.appModel.errorCount)
-            color: Theme.warning
+            spacing: Theme.spacingXs
+            Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                name: "warning"
+                size: 12
+                color: Theme.warning
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("%n problem(s)", "", root.appModel.errorCount)
+                color: Theme.warning
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSizeSm
+            }
+        }
+
+        Text {
+            visible: !!root.sceneModel && root.sceneModel.editCount > 0
+            text: root.sceneModel ? qsTr("%n pending edit(s)", "", root.sceneModel.editCount) : ""
+            color: Theme.accent
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSizeSm
         }
@@ -48,23 +67,23 @@ Rectangle {
             implicitWidth: syncRow.implicitWidth
             implicitHeight: syncRow.implicitHeight
             readonly property bool stale: !!root.sceneModel && root.sceneModel.staleReason.length > 0
+            readonly property bool offline: !root.appModel.hostConnected
 
             Row {
                 id: syncRow
-                spacing: Theme.spacingXs
-                Rectangle {
+                spacing: Theme.spacingXs + 2
+                StatusDot {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 7
-                    height: 7
-                    radius: 3.5
-                    color: parent.parent.stale ? Theme.warning
-                         : root.sceneModel && root.sceneModel.liveSync ? Theme.success
-                         : Theme.textDisabled
+                    diameter: 7
+                    level: parent.parent.stale ? "warning"
+                         : parent.parent.offline ? "off"
+                         : root.sceneModel && root.sceneModel.liveSync ? "good" : "off"
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: parent.parent.stale ? qsTr("Sync stopped")
-                        : root.sceneModel && root.sceneModel.liveSync ? qsTr("Live sync") : qsTr("Sync off")
+                        : parent.parent.offline ? qsTr("Not syncing")
+                        : root.sceneModel && root.sceneModel.liveSync ? qsTr("Live sync") : qsTr("Sync paused")
                     color: syncMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeSm
@@ -78,87 +97,13 @@ Rectangle {
                 onClicked: root.sceneModel.liveSync = !root.sceneModel.liveSync
                 ToolTip.visible: containsMouse
                 ToolTip.delay: 500
-                ToolTip.text: root.sceneModel ? root.sceneModel.syncStatus : ""
-            }
-        }
-
-        // The optional CEP panel in After Effects.
-        Item {
-            visible: root.appModel.cepState !== "off"
-            implicitWidth: cepRow.implicitWidth
-            implicitHeight: cepRow.implicitHeight
-            Row {
-                id: cepRow
-                spacing: Theme.spacingXs
-                Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 7
-                    height: 7
-                    radius: 3.5
-                    color: root.appModel.cepState === "connected" ? Theme.success : Theme.textDisabled
-                }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: qsTr("Panel")
-                    color: Theme.textSecondary
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontSizeSm
-                }
-            }
-            MouseArea {
-                id: cepMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                ToolTip.visible: containsMouse
-                ToolTip.delay: 500
-                ToolTip.text: root.appModel.cepDetail
-            }
-        }
-
-        // After Effects connection. Click to send test messages.
-        Item {
-            implicitWidth: hostRow.implicitWidth
-            implicitHeight: hostRow.implicitHeight
-
-            Row {
-                id: hostRow
-                spacing: Theme.spacingXs
-
-                Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 7
-                    height: 7
-                    radius: 3.5
-                    color: root.appModel.hostState === "connected" ? Theme.success
-                         : root.appModel.hostState === "connecting" ? Theme.warning
-                         : Theme.textDisabled
-                    Behavior on color { ColorAnimation { duration: 150 } }
-                }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: root.appModel.hostTestRunning ? qsTr("Testing...") : root.appModel.hostStatusText
-                    color: hostMouse.containsMouse && root.appModel.hostConnected ? Theme.textPrimary
-                                                                                   : Theme.textSecondary
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontSizeSm
-                }
-            }
-
-            MouseArea {
-                id: hostMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: root.appModel.hostConnected ? Qt.PointingHandCursor : Qt.ArrowCursor
-                onClicked: root.appModel.testHostConnection()
-
-                ToolTip.visible: containsMouse
-                ToolTip.delay: 500
-                ToolTip.text: root.appModel.hostDetail
+                ToolTip.text: (root.sceneModel ? root.sceneModel.syncStatus : "") + qsTr("\nClick to turn live sync on or off.")
             }
         }
 
         Text {
-            text: "v" + root.appModel.version
+            text: root.appModel.diagnosticsEnabled ? "v%1 \u00b7 %2".arg(root.appModel.version).arg(root.appModel.buildConfiguration)
+                                                   : "v" + root.appModel.version
             color: Theme.textDisabled
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSizeSm

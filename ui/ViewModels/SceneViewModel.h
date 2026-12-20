@@ -67,6 +67,18 @@ class SceneViewModel final : public QObject
     Q_PROPERTY(QString compSummary READ compSummary NOTIFY sceneChanged)
     Q_PROPERTY(int objectCount READ objectCount NOTIFY sceneChanged)
     Q_PROPERTY(int warningCount READ warningCount NOTIFY sceneChanged)
+    // The After Effects project the comp was read from (empty when unknown;
+    // the path is empty for a project that was never saved).
+    Q_PROPERTY(QString projectName READ projectName NOTIFY sceneChanged)
+    Q_PROPERTY(QString projectPath READ projectPath NOTIFY sceneChanged)
+    // The comp as read, for the timeline (read only): {duration, frameRate,
+    // start, time (AE's time when read), tracks: [{objectId, layerId, index,
+    // name, kind, inPoint, outPoint, shown, locked, edited, expression,
+    // keysUnlisted, keys: [{time, props: [string], interpolation, edited}]}]},
+    // tracks in AE's layer order. Times in comp seconds. keysUnlisted counts
+    // keys AE reported without their times (older reads, truncated lists).
+    // A key is `edited` when the base read has no identical key there.
+    Q_PROPERTY(QVariantMap timeline READ timeline NOTIFY sceneChanged)
     Q_PROPERTY(bool reading READ reading NOTIFY readingChanged)
     Q_PROPERTY(bool canRead READ canRead NOTIFY canReadChanged)
     // Result of the last read: success summary or the error.
@@ -121,6 +133,11 @@ public:
     [[nodiscard]] SceneTreeModel *tree() const { return m_tree.get(); }
     [[nodiscard]] ViewportController *view() const { return m_view.get(); }
     [[nodiscard]] qint64 selectedId() const;
+    [[nodiscard]] QString projectName() const;
+    [[nodiscard]] QString projectPath() const;
+    [[nodiscard]] QVariantMap timeline() const { return m_timeline; }
+    // AE-style timecode (H:MM:SS:FF) of comp seconds at the comp's frame rate.
+    Q_INVOKABLE QString timecodeAt(double seconds) const;
     [[nodiscard]] QString inspectorTitle() const { return m_inspectorTitle; }
     [[nodiscard]] QString inspectorSubtitle() const { return m_inspectorSubtitle; }
     [[nodiscard]] QVariantList inspectorSections() const { return m_inspectorSections; }
@@ -281,6 +298,8 @@ private:
     QList<sync::AeImportIssue> m_issues;
     scene::ObjectId m_activeCamera;
     double m_sampleTime = 0.0;
+    QVariantMap m_timeline;
+    void rebuildTimeline();
 
     std::unique_ptr<SceneTreeModel> m_tree;
     std::unique_ptr<ViewportController> m_view;

@@ -105,14 +105,20 @@ QString AppViewModel::hostStatusText() const
     return tr("After Effects: off");
 }
 
+QString AppViewModel::hostName() const
+{
+    if (m_aeLink && m_aeLink->state() == ae::AeLink::State::Connected)
+        return m_aeLink->hostDisplayName();
+    return tr("After Effects");
+}
+
 QString AppViewModel::hostDetail() const
 {
     if (!m_aeLink)
         return tr("The After Effects connection is turned off.");
     if (m_aeLink->state() == ae::AeLink::State::Connected) {
         const qint64 rtt = m_aeLink->roundTripMs();
-        return (rtt >= 0 ? tr("Heartbeat round trip: %1 ms.").arg(rtt) : tr("Connected."))
-               + QLatin1Char(' ') + tr("Click to send test messages.");
+        return rtt >= 0 ? tr("Heartbeat round trip: %1 ms.").arg(rtt) : tr("Connected.");
     }
     return m_aeLink->detail().isEmpty() ? tr("Looking for After Effects.") : m_aeLink->detail();
 }

@@ -23,6 +23,7 @@
 #include <QtCore/QLoggingCategory>
 
 #include <algorithm>
+#include <map>
 #include <cmath>
 
 Q_LOGGING_CATEGORY(lcScene, "raf3d.scene")
@@ -479,10 +480,154 @@ bool SceneViewModel::showPreview(bool keepView, qint64 reselectLayer)
            imported.matricesMismatched);
     for (const sync::AeImportIssue &i : m_issues)
         qCInfo(lcScene, "import note: %s", qUtf8Printable(i.message));
+    rebuildTimeline();
     emit sceneChanged();
     emit selectionChanged();
     rebuildInspector();
     return true;
+}
+
+QString SceneViewModel::projectName() const
+{
+    const auto p = m_hasScene ? sync::projectOf(m_snapshot.comp) : std::nullopt;
+    return p ? p->name : QString();
+}
+
+QString SceneViewModel::projectPath() const
+{
+    const auto p = m_hasScene ? sync::projectOf(m_snapshot.comp) : std::nullopt;
+    return p ? p->path : QString();
+}
+
+QString SceneViewModel::timecodeAt(double seconds) const
+{
+    return timecode(seconds, m_hasScene ? m_scene.settings().frameRate : 0.0);
+}
+
+void SceneViewModel::rebuildTimeline()
+{
+    m_timeline.clear();
+    if (!m_hasScene)
+        return;
+    QHash<qint64, ObjectId> objectOf;
+    for (auto it = m_layerIndex.cbegin(); it != m_layerIndex.cend(); ++it)
+        objectOf.insert(m_snapshot.layers[it.value()].id, it.key());
+    QHash<qint64, const AeLayer *> baseOf;
+    if (m_edits.hasBase()) {
+        for (const AeLayer &b : m_edits.base().layers)
+            baseOf.insert(b.id, &b);
+    }
+
+    struct Stream {
+        const AeProperty AeLayer::*member;
+        const char *name;
+    };
+    static const Stream streams[] = {
+        {&AeLayer::anchorPoint, "Anchor Point"}, {&AeLayer::position, "Position"},
+        {&AeLayer::scale, "Scale"},              {&AeLayer::orientation, "Orientation"},
+        {&AeLayer::rotationX, "X Rotation"},     {&AeLayer::rotationY, "Y Rotation"},
+        {&AeLayer::rotationZ, "Z Rotation"},     {&AeLayer::opacity, "Opacity"},
+        {&AeLayer::zoom, "Zoom"},                {&AeLayer::focusDistance, "Focus Distance"},
+        {&AeLayer::aperture, "Aperture"},        {&AeLayer::blurLevel, "Blur Level"},
+        {&AeLayer::intensity, "Intensity"},      {&AeLayer::color, "Color"},
+        {&AeLayer::coneAngle, "Cone Angle"},     {&AeLayer::coneFeather, "Cone Feather"},
+    };
+    static const char *const dimensionNames[] = {"X ", "Y ", "Z "};
+
+    // A key differs from the base read when the base has none at that time
+    // with the same value and interpolation (it is a pending edit).
+    const auto sameKey = [](const QList<sync::AeKeyframe> &list, const sync::AeKeyframe &k) {
+        return std::any_of(list.begin(), list.end(), [&](const sync::AeKeyframe &b) {
+            return b.t == k.t && b.value == k.value && b.in == k.in && b.out == k.out;
+        });
+    };
+
+    QVariantList tracks;
+    for (const AeLayer &l : m_snapshot.layers) {
+        const ObjectId object = objectOf.value(l.id);
+        const SceneObject *o = m_scene.object(object);
+        const AeLayer *base = baseOf.value(l.id);
+        struct Key {
+            QStringList props;
+            QString interpolation;
+            bool edited = false;
+        };
+        std::map<double, Key> keys; // by time
+        bool expression = false;
+        int unlisted = 0; // keys AE counted but whose times this read lacks
+        const auto add = [&](const QList<sync::AeKeyframe> &list, const QList<sync::AeKeyframe> *baseList,
+                             const QString &name) {
+            for (const sync::AeKeyframe &k : list) {
+                // Exact AE times can differ in the last digit between scales.
+                const double t = std::round(k.t.seconds() * 1e6) / 1e6;
+                Key &key = keys[t];
+                key.props << name;
+                const QString interp = k.in == k.out ? k.in : QStringLiteral("mixed");
+                key.interpolation = key.interpolation.isEmpty() || key.interpolation == interp
+                                        ? interp
+                                        : QStringLiteral("mixed");
+                if (!baseList || !sameKey(*baseList, k))
+                    key.edited = true;
+            }
+        };
+        for (const Stream &s : streams) {
+            const AeProperty &p = l.*(s.member);
+            if (!p.present)
+                continue;
+            expression = expression || (p.hasExpression && p.expressionEnabled);
+            QString name = QString::fromLatin1(s.name);
+            if (s.member == &AeLayer::anchorPoint && (l.isCamera() || l.isLight()))
+                name = QStringLiteral("Point of Interest");
+            const AeProperty *bp = base ? &(base->*(s.member)) : nullptr;
+            qsizetype listed = p.keyframes.size();
+            for (const sync::AeDimension &d : p.dimensions)
+                listed += d.keyframes.size();
+            unlisted += std::max(0, p.keys - static_cast<int>(listed));
+            if (p.separated) {
+                for (int d = 0; d < p.dimensions.size() && d < 3; ++d) {
+                    const auto *bl = bp && d < bp->dimensions.size() ? &bp->dimensions[d].keyframes : nullptr;
+                    add(p.dimensions[d].keyframes, bl, QString::fromLatin1(dimensionNames[d]) + name);
+                    expression = expression || (p.dimensions[d].hasExpression && p.dimensions[d].expressionEnabled);
+                }
+            } else {
+                add(p.keyframes, bp ? &bp->keyframes : nullptr, name);
+            }
+        }
+        QVariantList keyList;
+        for (const auto &[t, k] : keys) {
+            keyList.append(QVariantMap{{QStringLiteral("time"), t},
+                                       {QStringLiteral("props"), k.props},
+                                       {QStringLiteral("interpolation"), k.interpolation},
+                                       {QStringLiteral("edited"), k.edited}});
+        }
+        double in = l.inPoint;
+        double out = l.inPoint + l.duration;
+        if (out < in)
+            std::swap(in, out);
+        tracks.append(QVariantMap{
+            {QStringLiteral("objectId"), static_cast<qint64>(object.value)},
+            {QStringLiteral("layerId"), l.id},
+            {QStringLiteral("index"), l.index + 1},
+            {QStringLiteral("name"), o ? o->name : (l.name.isEmpty() ? l.sourceName : l.name)},
+            {QStringLiteral("kind"), o ? objectTypeName(o->type) : QStringLiteral("layer")},
+            {QStringLiteral("inPoint"), in},
+            {QStringLiteral("outPoint"), out},
+            {QStringLiteral("shown"), l.videoActive},
+            {QStringLiteral("locked"), l.locked},
+            {QStringLiteral("edited"), m_edits.hasEdits(l.id)},
+            {QStringLiteral("expression"), expression},
+            {QStringLiteral("keysUnlisted"), unlisted},
+            {QStringLiteral("keys"), keyList},
+        });
+    }
+    const SceneSettings &s = m_scene.settings();
+    m_timeline = {
+        {QStringLiteral("duration"), s.duration},
+        {QStringLiteral("frameRate"), s.frameRate},
+        {QStringLiteral("start"), m_snapshot.comp.displayStartTime},
+        {QStringLiteral("time"), m_sampleTime},
+        {QStringLiteral("tracks"), tracks},
+    };
 }
 
 // --- Edits ----------------------------------------------------------------------

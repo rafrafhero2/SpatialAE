@@ -1,0 +1,64 @@
+import QtQuick
+import QtQuick.Shapes
+
+// A line icon drawn from SVG path data on a 16 x 16 grid (no image files).
+// `name` picks one of the paths below; unknown names draw nothing.
+Item {
+    id: root
+
+    property string name
+    property color color: Theme.textSecondary
+    property real size: Theme.iconSize
+    property real strokeWidth: 1.35
+    // Filled icons (keyframe diamond, dot) fill instead of stroking.
+    readonly property bool filled: root.name === "key" || root.name === "dot"
+
+    implicitWidth: size
+    implicitHeight: size
+
+    readonly property var paths: ({
+        "refresh": "M13.5 2.8v3.4h-3.4 M13.1 6.1A5.5 5.5 0 1 0 13.5 9.6",
+        "undo": "M5.2 3.2L2.4 6l2.8 2.8 M2.6 6h7.1a3.8 3.8 0 0 1 0 7.6H7",
+        "commit": "M8 10.8V2.6 M4.8 5.8L8 2.6l3.2 3.2 M2.6 9.6v3.8h10.8V9.6",
+        "discard": "M3 4.2h10 M6.2 4.2V2.6h3.6v1.6 M4.3 4.2l.7 9.2h6l.7-9.2",
+        "close": "M4 4l8 8 M12 4l-8 8",
+        "camera": "M1.8 5h8.6v6.4H1.8z M10.4 7.2L14.2 5v6.4l-3.8-2.2",
+        "light": "M8 4.6a3.1 3.1 0 1 1 0 6.2 3.1 3.1 0 1 1 0-6.2z M8 1.2v1.4 M8 12.8v1.8 M1.4 7.7h1.4 M13.2 7.7h1.4 M3.2 2.9l1 1 M12.8 2.9l-1 1 M3.2 12.5l1-1 M12.8 12.5l-1-1",
+        "null": "M3.2 3.2h9.6v9.6H3.2z",
+        "layer": "M2.4 4.2h11.2v7.6H2.4z",
+        "model": "M8 1.8l5.6 3.1v6.2L8 14.2l-5.6-3.1V4.9z M2.4 4.9L8 8l5.6-3.1 M8 8v6.2",
+        "comp": "M2.2 3.4h11.6v9.2H2.2z M2.2 6.2h11.6 M5.2 3.4l-1.2 2.8 M9.2 3.4L8 6.2 M13.2 3.4L12 6.2",
+        "project": "M1.6 3.4h4.6l1.5 1.6h6.7v7.8H1.6z",
+        "home": "M2.4 7.6L8 2.6l5.6 5 M4 6.4v7h8v-7",
+        "frame": "M2.4 5.6V2.4h3.2 M10.4 2.4h3.2v3.2 M13.6 10.4v3.2h-3.2 M5.6 13.6H2.4v-3.2 M6 6h4v4H6z",
+        "eye": "M1.4 8S3.8 3.6 8 3.6 14.6 8 14.6 8 12.2 12.4 8 12.4 1.4 8 1.4 8z M8 6.1a1.9 1.9 0 1 1 0 3.8 1.9 1.9 0 1 1 0-3.8z",
+        "eyeOff": "M1.4 8S3.8 3.6 8 3.6 14.6 8 14.6 8 12.2 12.4 8 12.4 1.4 8 1.4 8z M2.6 2.6l10.8 10.8",
+        "lock": "M4.2 7.2h7.6v6.4H4.2z M5.8 7.2V5.4a2.2 2.2 0 0 1 4.4 0v1.8",
+        "warning": "M8 2.2l6.2 11.2H1.8z M8 6.4v3.4 M8 11.4v.6",
+        "chevronDown": "M4.6 6.4L8 9.8l3.4-3.4",
+        "chevronRight": "M6.4 4.6L9.8 8l-3.4 3.4",
+        "views": "M8 1.8l5.6 3.1v6.2L8 14.2l-5.6-3.1V4.9z M2.4 4.9L8 8l5.6-3.1 M8 8v6.2",
+        "plug": "M6 1.8v3 M10 1.8v3 M4.2 4.8h7.6v2.6a3.8 3.8 0 0 1-7.6 0z M8 11.2v3",
+        "fit": "M2.2 3.6v8.8 M13.8 3.6v8.8 M5 8h6 M6.6 6.4L5 8l1.6 1.6 M9.4 6.4L11 8l-1.6 1.6",
+        "info": "M8 1.8a6.2 6.2 0 1 1 0 12.4 6.2 6.2 0 1 1 0-12.4z M8 7.2v4 M8 4.8v.6",
+        "check": "M3.2 8.4l3 3 6.6-6.8",
+        "key": "M8 3l5 5-5 5-5-5z",
+        "dot": "M8 5a3 3 0 1 1 0 6 3 3 0 1 1 0-6z"
+    })
+
+    Shape {
+        anchors.fill: parent
+        visible: !!root.paths[root.name]
+        preferredRendererType: Shape.CurveRenderer
+
+        ShapePath {
+            scale: Qt.size(root.size / 16, root.size / 16)
+            strokeColor: root.filled ? "transparent" : root.color
+            strokeWidth: root.filled ? 0 : root.strokeWidth
+            fillColor: root.filled ? root.color : "transparent"
+            capStyle: ShapePath.RoundCap
+            joinStyle: ShapePath.RoundJoin
+            PathSvg { path: root.paths[root.name] || "" }
+        }
+    }
+}
