@@ -5,7 +5,10 @@ import QtQuick.Controls
 //
 // A rig is RAF 3D's own camera (CameraRigs): nothing here changes the scene
 // or After Effects. Values come from CameraRigs.rig() and go back through
-// setRigValue(), which keeps them within range.
+// setRigValue(), which keeps them within range. Every change is one undo
+// step (Ctrl+Z). "Apply to AE camera" is the one way a rig reaches After
+// Effects: it sets an AE camera to the rig's view as pending edits, which
+// only Commit writes.
 Rectangle {
     id: root
 
@@ -18,6 +21,8 @@ Rectangle {
     readonly property string mode: rig.mode || ""
     readonly property real labelWidth: 78
     readonly property real contentWidth: width - Theme.spacingMd * 2
+    // The comp's After Effects cameras: [{layerId, name}].
+    readonly property var aeCameras: root.view.cameraChoices.filter(c => c.kind === "ae" && c.layerId > 0)
 
     function refresh() {
         root.rig = root.view.activeRig.length > 0 ? root.rigs.rig(root.view.activeRig) : ({})
@@ -197,7 +202,7 @@ Rectangle {
                 }
                 ToolbarButton {
                     iconName: "discard"
-                    toolTipText: qsTr("Delete this rig (the view stays where it is)")
+                    toolTipText: qsTr("Delete this rig (the view stays where it is; Ctrl+Z brings it back)")
                     onClicked: root.rigs.deleteRig(root.view.activeRig)
                 }
                 ToolbarButton {
@@ -397,6 +402,40 @@ Rectangle {
                 minimum: 0.01
             }
 
+            // After Effects: set an AE camera to this view (pending until Commit).
+            SectionTitle { text: qsTr("After Effects camera") }
+            Row {
+                width: parent.width
+                spacing: Theme.spacingXs
+                ComboBox {
+                    id: aeCameraBox
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - applyButton.width - Theme.spacingXs
+                    height: 24
+                    enabled: root.aeCameras.length > 0
+                    model: root.aeCameras
+                    textRole: "name"
+                    displayText: root.aeCameras.length === 0 ? qsTr("No camera in this comp") : currentText
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeSm
+                }
+                ToolbarButton {
+                    id: applyButton
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Apply")
+                    primary: true
+                    enabled: aeCameraBox.currentIndex >= 0 && aeCameraBox.currentIndex < root.aeCameras.length
+                    toolTipText: qsTr("Set this After Effects camera to see what the rig sees: Position, Point of "
+                                      + "Interest, X/Y/Z Rotation and Zoom, as pending edits. Commit writes them to "
+                                      + "After Effects; Ctrl+Z undoes them.")
+                    onClicked: {
+                        const r = root.view.applyRigToAeCamera(root.view.activeRig,
+                                                               root.aeCameras[aeCameraBox.currentIndex].layerId)
+                        root.message(r.message)
+                    }
+                }
+            }
+
             Text {
                 width: parent.width
                 topPadding: Theme.spacingXs
@@ -407,7 +446,7 @@ Rectangle {
                        : root.mode === "orbit"
                        ? qsTr("Alt+drag circles the target \u00b7 Middle-drag moves the target \u00b7 Wheel changes the distance")
                        : qsTr("Alt+drag swings the boom \u00b7 Ctrl+Alt+drag turns the head \u00b7 Middle-drag trucks and pedestals"))
-                      + qsTr(" \u00b7 Arrow keys and Page Up/Down fly (Shift: 10\u00d7). A RAF 3D rig: never written to After Effects.")
+                      + qsTr(" \u00b7 Arrow keys and Page Up/Down fly (Shift: 10\u00d7). A RAF 3D rig: After Effects changes only through Apply and Commit.")
                 color: Theme.textDisabled
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeXs

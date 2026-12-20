@@ -1,3 +1,4 @@
+import QtQml
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -340,6 +341,24 @@ ApplicationWindow {
                          && window.sceneModel.selectionCount > 0
                 onTriggered: viewportPanel.aimRigAtSelection()
             }
+            // Sets an AE camera to the rig's view as pending edits (Commit writes them).
+            Menu {
+                id: applyRigMenu
+                title: qsTr("Apply Rig to AE &Camera")
+                readonly property var aeCameras: window.sceneModel.view.cameraChoices.filter(c => c.kind === "ae" && c.layerId > 0)
+                enabled: window.sceneModel.hasScene && window.sceneModel.view.activeRig.length > 0
+                         && aeCameras.length > 0
+                Instantiator {
+                    model: applyRigMenu.aeCameras
+                    delegate: MenuItem {
+                        required property var modelData
+                        text: modelData.name
+                        onTriggered: viewportPanel.applyRig(window.sceneModel.view.activeRig, modelData.layerId)
+                    }
+                    onObjectAdded: (index, object) => applyRigMenu.insertItem(index, object)
+                    onObjectRemoved: (index, object) => applyRigMenu.removeItem(object)
+                }
+            }
             Action {
                 text: qsTr("Rig &Panel")
                 shortcut: window.shortcuts.keys["camera.rigPanel"] || ""
@@ -440,6 +459,9 @@ ApplicationWindow {
             id: hierarchyPanel
             sceneModel: window.sceneModel
             settings: window.settings
+            onOpenRig: rigId => viewportPanel.openRig(rigId)
+            onApplyRig: (rigId, layerId) => viewportPanel.applyRig(rigId, layerId)
+            onNewRig: mode => viewportPanel.newRig(mode)
             SplitView.preferredWidth: Theme.sidePanelWidth
             SplitView.minimumWidth: Theme.sidePanelMinWidth
         }

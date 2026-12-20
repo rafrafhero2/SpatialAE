@@ -3,6 +3,7 @@
 #include "Camera/CameraSetup.h"
 #include "Scene/SceneDrawing.h"
 
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QObject>
 #include <QtCore/QTimer>
 #include <QtCore/QVariantList>
@@ -69,6 +70,16 @@ public:
     Q_INVOKABLE QString renameBookmark(const QString &id, const QString &name);
     Q_INVOKABLE bool deleteBookmark(const QString &id);
 
+    // Undo. Every change to the rigs or bookmarks is a step; a value dragged
+    // in the rig panel, or a rig steered in the viewport, is one step while
+    // it keeps changing (less than a second between changes). Edit > Undo
+    // (SceneViewModel::undoEdit) undoes whichever came last: a rig change or
+    // an After Effects edit. The history is the comp's and ends with it.
+    [[nodiscard]] bool canUndo() const { return !m_undo.isEmpty(); }
+    // The undo::nextUndoSerial() number of the step undo() would undo (0: none).
+    [[nodiscard]] quint64 lastUndoSerial() const { return m_undo.isEmpty() ? 0 : m_undo.last().serial; }
+    bool undo();
+
     // --- For ViewportController -----------------------------------------
     [[nodiscard]] const camera::CameraSetup &setup() const { return m_setup; }
     [[nodiscard]] const camera::CameraRig *find(const QString &id) const { return m_setup.rig(id); }
@@ -105,9 +116,14 @@ signals:
     void targetChoicesChanged();
     void rigChanged(const QString &id); // a rig's values
     void drawingChanged();
+    void undoChanged();
 
 private:
     void changed(bool rigList, bool bookmarkList);
+    // Keeps the setup as it is now as an undo step, before a change. A
+    // change with the same non-empty `mergeKey` soon after joins the last
+    // step instead.
+    void remember(const QString &mergeKey = {});
     void rebuildDrawing();
     void load();
     [[nodiscard]] QStringList rigNames() const;
@@ -120,6 +136,14 @@ private:
     QString m_comp;
     QString m_loadProblem;
     QTimer m_saveTimer;
+    struct UndoStep
+    {
+        camera::CameraSetup setup; // as it was before the step
+        quint64 serial = 0;
+    };
+    QList<UndoStep> m_undo;
+    QString m_lastMergeKey;
+    QElapsedTimer m_sinceLastChange;
     bool m_dirty = false;
 };
 

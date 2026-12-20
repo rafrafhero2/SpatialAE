@@ -8,6 +8,7 @@
 #include "Sync/AeCompSnapshot.h"
 #include "Sync/AeEdits.h"
 #include "Sync/AeSceneImport.h"
+#include "Sync/AeTransformEdits.h"
 
 #include <QtCore/QObject>
 #include <QtCore/QPointer>
@@ -104,7 +105,9 @@ class SceneViewModel final : public QObject
     Q_PROPERTY(QVariantList inspectorSections READ inspectorSections NOTIFY inspectorChanged)
     // Pending edits.
     Q_PROPERTY(int editCount READ editCount NOTIFY editsChanged)
-    Q_PROPERTY(bool canUndoEdit READ canUndoEdit NOTIFY editsChanged)
+    // Edit > Undo: the last pending AE edit or camera rig change, whichever
+    // was made last.
+    Q_PROPERTY(bool canUndoEdit READ canUndoEdit NOTIFY undoChanged)
     Q_PROPERTY(bool canCommit READ canCommit NOTIFY editsChanged)
     Q_PROPERTY(bool committing READ committing NOTIFY editsChanged)
     Q_PROPERTY(QStringList editSummary READ editSummary NOTIFY editsChanged)
@@ -142,6 +145,14 @@ public:
     [[nodiscard]] bool readFailed() const { return m_readFailed; }
     [[nodiscard]] SceneTreeModel *tree() const { return m_tree.get(); }
     [[nodiscard]] ViewportController *view() const { return m_view.get(); }
+
+    // Sets AE camera layer `layerId` so it sees what `pose` sees
+    // (sync::aeMatchCamera), as pending edits that are one undo step. All or
+    // nothing: when one value cannot be set, none is. Returns why not, or
+    // empty. `changed` says whether any value changed; `approximate` whether
+    // the rotation is only the closest one (unevenly scaled parent).
+    QString matchAeCamera(qint64 layerId, const sync::AeCameraPose &pose, bool *changed = nullptr,
+                          bool *approximate = nullptr);
     [[nodiscard]] qint64 selectedId() const;
     [[nodiscard]] QString projectName() const;
     [[nodiscard]] QString projectPath() const;
@@ -152,7 +163,7 @@ public:
     [[nodiscard]] QString inspectorSubtitle() const { return m_inspectorSubtitle; }
     [[nodiscard]] QVariantList inspectorSections() const { return m_inspectorSections; }
     [[nodiscard]] int editCount() const { return m_edits.editCount(); }
-    [[nodiscard]] bool canUndoEdit() const { return m_edits.canUndo() && !committing(); }
+    [[nodiscard]] bool canUndoEdit() const;
     [[nodiscard]] bool canCommit() const;
     [[nodiscard]] bool committing() const { return m_commitPhase != CommitPhase::None; }
     [[nodiscard]] QStringList editSummary() const { return m_edits.describe(); }
@@ -312,6 +323,7 @@ signals:
     void inspectorChanged();
     void drawingChanged();
     void editsChanged();
+    void undoChanged();
     void syncChanged();
 
 private:

@@ -2,6 +2,7 @@
 
 #include "Camera/CameraMath.h"
 #include "CameraControls/RigDrawing.h"
+#include "Undo/UndoSerial.h"
 #include "ViewModels/SceneViewModel.h"
 
 #include <QtCore/QFile>
@@ -23,6 +24,8 @@ using math::Vec3;
 namespace {
 
 constexpr int kSaveDelayMs = 400;
+constexpr int kUndoMergeMs = 1000; // changes of one value closer than this are one undo step
+constexpr int kUndoLimit = 200;
 constexpr double kFilmMm = 36.0; // AE's default film size, measured horizontally
 
 QVariantList list(const Vec3 &v)
@@ -204,6 +207,7 @@ QString CameraRigs::setRigValue(const QString &id, const QString &field, const Q
     }
     camera::clampRig(next);
     if (next != *r) {
+        remember(id + QLatin1Char(':') + field);
         *r = next;
         emit rigChanged(id);
         changed(false, false);
@@ -221,6 +225,7 @@ QString CameraRigs::setRigMode(const QString &id, const QString &mode)
         return tr("unknown mode \"%1\"").arg(mode);
     if (m == r->mode)
         return {};
+    remember();
     *r = camera::withMode(*r, m, targetPoint(*r));
     emit rigChanged(id);
     changed(true, false);
@@ -256,6 +261,7 @@ QString CameraRigs::setRigTarget(const QString &id, qint64 layerId)
         }
     }
     camera::clampRig(next);
+    remember();
     *r = next;
     emit rigChanged(id);
     changed(false, false);
@@ -272,6 +278,7 @@ QString CameraRigs::renameRig(const QString &id, const QString &name)
         return tr("type a name");
     if (n == r->name)
         return {};
+    remember();
     r->name = n;
     emit rigChanged(id);
     changed(true, false);
@@ -286,6 +293,7 @@ QString CameraRigs::duplicateRig(const QString &id)
     CameraRig copy = *r;
     copy.id = camera::newCameraId();
     copy.name = camera::nextFreeName(rigNames(), r->name + tr(" copy"));
+    remember();
     m_setup.rigs << copy;
     changed(true, false);
     return copy.id;
@@ -295,6 +303,7 @@ bool CameraRigs::deleteRig(const QString &id)
 {
     for (int i = 0; i < m_setup.rigs.size(); ++i) {
         if (m_setup.rigs[i].id == id) {
+            remember();
             m_setup.rigs.removeAt(i);
             changed(true, false);
             return true;
@@ -311,6 +320,9 @@ QString CameraRigs::renameBookmark(const QString &id, const QString &name)
     const QString n = name.trimmed();
     if (n.isEmpty())
         return tr("type a name");
+    if (n == m_setup.bookmarks[i].name)
+        return {};
+    remember();
     m_setup.bookmarks[i].name = n;
     changed(false, true);
     return {};
@@ -321,6 +333,7 @@ bool CameraRigs::deleteBookmark(const QString &id)
     const int i = m_setup.bookmarkIndex(id);
     if (i < 0)
         return false;
+    remember();
     m_setup.bookmarks.removeAt(i);
     changed(false, true);
     return true;
@@ -335,6 +348,7 @@ void CameraRigs::updateRig(const CameraRig &rig)
     camera::clampRig(next);
     if (next == *r)
         return;
+    remember(QStringLiteral("steer:") + rig.id);
     *r = next;
     emit rigChanged(rig.id);
     changed(false, false);
@@ -348,6 +362,7 @@ QString CameraRigs::addRig(RigMode mode, const Vec3 &position, const math::Quat 
     r.mode = mode;
     r.name = camera::nextFreeName(rigNames(), modeLabel(mode));
     camera::placeRig(r, position, rotation, pivotDistance, zoom, {});
+    remember();
     m_setup.rigs << r;
     changed(true, false);
     return r.id;
@@ -364,6 +379,7 @@ QString CameraRigs::addBookmark(const CameraBookmark &bookmark)
             taken << x.name;
         b.name = camera::nextFreeName(taken, tr("View"));
     }
+    remember();
     m_setup.bookmarks << b;
     changed(false, true);
     return b.id;
@@ -374,6 +390,7 @@ bool CameraRigs::replaceBookmark(const CameraBookmark &bookmark)
     const int i = m_setup.bookmarkIndex(bookmark.id);
     if (i < 0)
         return false;
+    remember();
     m_setup.bookmarks[i] = bookmark;
     changed(false, true);
     return true;
@@ -385,12 +402,54 @@ const CameraBookmark *CameraRigs::bookmark(const QString &id) const
     return i < 0 ? nullptr : &m_setup.bookmarks[i];
 }
 
+void CameraRigs::remember(const QString &mergeKey)
+{
+    if (!mergeKey.isEmpty() && mergeKey == m_lastMergeKey && m_sinceLastChange.isValid()
+        && m_sinceLastChange.elapsed() < kUndoMergeMs && !m_undo.isEmpty()) {
+        m_undo.last().serial = undo::nextUndoSerial(); // still the latest change
+        m_sinceLastChange.restart();
+        return;
+    }
+    UndoStep step{m_setup, undo::nextUndoSerial()};
+    // The callers write through pointers into m_setup's lists: the step
+    // must not share their memory.
+    step.setup.rigs.detach();
+    step.setup.bookmarks.detach();
+    m_undo.append(std::move(step));
+    if (m_undo.size() > kUndoLimit)
+        m_undo.removeFirst();
+    m_lastMergeKey = mergeKey;
+    m_sinceLastChange.restart();
+    emit undoChanged();
+}
+
+bool CameraRigs::undo()
+{
+    if (m_undo.isEmpty())
+        return false;
+    m_setup = m_undo.takeLast().setup;
+    m_lastMergeKey.clear();
+    qCInfo(lcRigs, "rig change undone (%d left)", static_cast<int>(m_undo.size()));
+    changed(true, true);
+    for (const CameraRig &r : std::as_const(m_setup.rigs))
+        emit rigChanged(r.id);
+    emit undoChanged();
+    return true;
+}
+
 void CameraRigs::changed(bool rigList, bool bookmarkList)
 {
     if (rigList)
         emit rigsChanged();
     if (bookmarkList)
         emit bookmarksChanged();
+    // A step that ends where it started (a drag back to its start, a
+    // cancelled drag) is no step.
+    if (!m_undo.isEmpty() && m_undo.last().setup == m_setup) {
+        m_undo.removeLast();
+        m_lastMergeKey.clear();
+        emit undoChanged();
+    }
     rebuildDrawing();
     m_dirty = true;
     if (!m_storagePath.isEmpty())
@@ -440,7 +499,10 @@ void CameraRigs::setComp(const QString &key)
         return;
     flush();
     m_comp = key;
+    m_undo.clear();
+    m_lastMergeKey.clear();
     load();
+    emit undoChanged();
 }
 
 void CameraRigs::load()

@@ -159,6 +159,8 @@ SceneViewModel::SceneViewModel(ae::AeRouter *router, StatusSink status, QObject 
       m_tree(std::make_unique<SceneTreeModel>())
 {
     m_view = std::make_unique<ViewportController>(*this);
+    connect(this, &SceneViewModel::editsChanged, this, &SceneViewModel::undoChanged);
+    connect(m_view->rigs(), &CameraRigs::undoChanged, this, &SceneViewModel::undoChanged);
     m_scrubTimer.setSingleShot(true);
     m_scrubTimer.setInterval(kScrubPreviewMs);
     connect(&m_scrubTimer, &QTimer::timeout, this, [this] {
@@ -878,6 +880,60 @@ QString SceneViewModel::forLayers(const QList<qint64> &layers, const std::functi
     return edited({});
 }
 
+QString SceneViewModel::matchAeCamera(qint64 layerId, const sync::AeCameraPose &pose, bool *changed,
+                                      bool *approximate)
+{
+    if (changed)
+        *changed = false;
+    if (approximate)
+        *approximate = false;
+    if (const QString blocked = editBlocked(); !blocked.isEmpty())
+        return blocked;
+    if (m_transforming)
+        return QStringLiteral("a viewport drag is in progress");
+    if (m_scrub.active)
+        return QStringLiteral("a value is being dragged");
+    const AeLayer *layer = nullptr;
+    ObjectId object;
+    for (auto it = m_layerIndex.cbegin(); it != m_layerIndex.cend(); ++it) {
+        if (m_snapshot.layers[it.value()].id == layerId) {
+            layer = &m_snapshot.layers[it.value()];
+            object = it.key();
+        }
+    }
+    if (!layer || !layer->isCamera())
+        return QStringLiteral("that After Effects camera is no longer in the comp");
+    if (const QString why = m_edits.whyNotEditableLayer(layerId); !why.isEmpty())
+        return why;
+    const sync::AeTransformEdit e = sync::aeMatchCamera(m_scene, object, *layer, pose);
+    if (!e.ok())
+        return e.error;
+    // All or nothing: a camera that only partly matches would show another view.
+    for (const sync::AeValueChange &c : e.changes) {
+        if (const QString why = m_edits.whyNotEditable(c.target); !why.isEmpty())
+            return why;
+    }
+    if (e.changes.isEmpty())
+        return {};
+    m_edits.beginGroup();
+    for (const sync::AeValueChange &c : e.changes) {
+        if (const QString why = m_edits.setValue(c.target, c.value); !why.isEmpty()) {
+            if (m_edits.groupChanged())
+                m_edits.undo();
+            m_edits.endGroup();
+            return edited(why);
+        }
+    }
+    m_edits.endGroup();
+    if (changed)
+        *changed = true;
+    if (approximate)
+        *approximate = e.approximate;
+    qCInfo(lcScene, "AE camera %lld matched: %d value(s)", static_cast<long long>(layerId),
+           static_cast<int>(e.changes.size()));
+    return edited({});
+}
+
 QString SceneViewModel::setComponents(const QVariantList &objectIds, const QString &property, int dimension,
                                       int component, double value)
 {
@@ -1145,9 +1201,26 @@ bool SceneViewModel::selectionLocked() const
     });
 }
 
+bool SceneViewModel::canUndoEdit() const
+{
+    const CameraRigs *rigs = m_view->rigs();
+    if (rigs->canUndo() && rigs->lastUndoSerial() > m_edits.lastUndoSerial())
+        return true;
+    return m_edits.canUndo() && !committing();
+}
+
 void SceneViewModel::undoEdit()
 {
-    if (committing() || m_transforming || m_scrub.active || !m_edits.undo())
+    if (m_transforming || m_scrub.active)
+        return;
+    // Whichever was changed last: a camera rig (RAF 3D's own) or a pending
+    // After Effects edit.
+    CameraRigs *rigs = m_view->rigs();
+    if (rigs->canUndo() && rigs->lastUndoSerial() > m_edits.lastUndoSerial()) {
+        rigs->undo();
+        return;
+    }
+    if (committing() || !m_edits.undo())
         return;
     showPreview(true, selectedLayerIds());
     emit editsChanged();

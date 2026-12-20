@@ -124,7 +124,7 @@ Three cameras are kept apart (CLAUDE.md §11):
 | Camera | Where | Changed by | Reaches After Effects |
 | --- | --- | --- | --- |
 | Navigation camera | `viewport::OrbitView` in `ViewportController` | orbit, pan, zoom, frame, presets, bookmarks | never |
-| Camera rig | `camera::CameraRig` in `ui::CameraRigs` | navigating while looking through it, the rig panel | never |
+| Camera rig | `camera::CameraRig` in `ui::CameraRigs` | navigating while looking through it, the rig panel | only by Apply to AE camera (below) |
 | AE camera | a `SceneData` camera object (the AE layer) | pending edits (Inspector, gizmo) and Commit | on Commit only |
 
 `ViewportController.camera` says what the view looks through: `free`,
@@ -141,6 +141,20 @@ conventions) and view bookmarks are not part of `SceneData`: they are RAF
 JSON, read leniently). Test runs (`--smoke-test`, `--no-ae-link`) save
 none. A rig can aim at a layer by its AE layer id, so it follows the layer
 through renames, reorders and time changes.
+
+**Apply to AE camera** (`ViewportController::applyRigToAeCamera`) is the
+one way a rig reaches After Effects: `sync::aeMatchCamera` solves the AE
+camera's Position, Point of Interest, X/Y/Z Rotation (Orientation kept) and
+Zoom so its imported world matrix equals the rig's pose, also under a parent
+(approximate only under an unevenly scaled parent).
+`SceneViewModel::matchAeCamera` applies them as one pending edit group, all
+or nothing, so Commit writes them and Ctrl+Z undoes them.
+
+**Undo.** Pending AE edits (`AeEditSession`) and rig changes (`CameraRigs`)
+keep separate histories; each step carries a number from
+`undo::nextUndoSerial()`, and Edit > Undo undoes whichever history holds
+the newest step. A rig value dragged in the panel, or a rig steered in the
+viewport, is one step while it keeps changing.
 
 ## QML module layout
 
@@ -251,6 +265,9 @@ and animation timings come from `Theme`.
   navigation, orthographic framing, view presets, the axis indicator, and
   the gizmo's hit testing and drags (move along an axis and in a plane,
   rotate by the ring or edge-on, scale, snapping).
+- `tst_aetransformedits` (`match*`): a camera pose applied to the two-node
+  and one-node AE cameras, top-level, under a scaled parent, aimed off axis,
+  and under a squashed parent (approximate), checked by re-importing.
 - `tst_aetransformedits`: gizmo changes to AE values, checked by writing them
   into a comp read from After Effects, importing it again and comparing
   world positions and axes (top-level, nested and squashed parents,
@@ -270,7 +287,9 @@ and animation timings come from `Theme`.
   viewport controller, AE cameras and every rig mode are looked through,
   steered, switched and bookmarked with no pending edit and every layer's
   world matrix unchanged; a rig aimed at a layer follows it; rigs and
-  bookmarks are kept per comp.
+  bookmarks are kept per comp. `rigAppliedToAeCameraAndUndoOrder`: Apply
+  makes both AE cameras see the rig's view, and Edit > Undo walks back rig
+  changes and AE edits in the order they were made.
 - `tst_preferences`: the shortcut registry (unique valid defaults, changes,
   conflicts and replacing, reserved keys, key presses to sequences, saving
   and ignoring a hand-edited file) and the settings (ranges, saving).

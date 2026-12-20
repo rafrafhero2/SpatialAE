@@ -12,6 +12,8 @@
 #include "Sync/AeSceneImport.h"
 #include "Sync/AeTransformEdits.h"
 
+#include <optional>
+
 #include <QtCore/QFile>
 #include <QtCore/QJsonDocument>
 #include <QtTest/QtTest>
@@ -126,6 +128,57 @@ private:
         }
     }
 
+    // Matches camera `layerId` (optionally re-parented to `parentId` first)
+    // to a pose and checks the imported camera then has exactly that pose.
+    void checkMatch(qint64 layerId, qint64 parentId, const AeCameraPose &pose, double tolerance = 1e-6,
+                    bool expectApproximate = false)
+    {
+        AeCompSnapshot s = load();
+        if (parentId != 0)
+            layerOf(s, layerId).parentId = parentId;
+        const AeImportResult before = importAeComp(s);
+        QVERIFY(before.ok());
+        const AeTransformEdit edit =
+            aeMatchCamera(before.scene, before.objectForLayer.value(layerId), layerOf(s, layerId), pose);
+        QVERIFY2(edit.ok(), qPrintable(edit.error));
+        QCOMPARE(edit.approximate, expectApproximate);
+        for (const AeValueChange &c : edit.changes)
+            QVERIFY2(c.target.property != AeEditProperty::Orientation, "Orientation is kept");
+        apply(s, edit.changes);
+        const AeImportResult after = importAeComp(s);
+        QVERIFY(after.ok());
+        const Pose b = poseOf(after, layerId);
+        QVERIFY2(near(b.anchor, pose.position, 1e-6),
+                 qPrintable(str(b.anchor) + QStringLiteral(" vs ") + str(pose.position)));
+        const math::Quat q = pose.rotation.normalized();
+        const Vec3 expected[3] = {q.rotate({1, 0, 0}), q.rotate({0, 1, 0}), q.rotate({0, 0, 1})};
+        for (int i = 0; i < 3; ++i)
+            QVERIFY2(near(b.axes[i], expected[i], tolerance),
+                     qPrintable(QStringLiteral("axis %1: %2 vs %3").arg(i).arg(str(b.axes[i]), str(expected[i]))));
+        const scene::SceneObject *cam = after.scene.object(after.objectForLayer.value(layerId));
+        QVERIFY(cam && cam->camera());
+        QCOMPARE(cam->camera()->zoom, pose.zoom);
+        if (cam->camera()->twoNode) {
+            // The point of interest is where it was asked to be.
+            const auto parentWorld = cam->parent.isValid() ? after.scene.worldMatrix(cam->parent)
+                                                           : std::optional<math::Mat4>(math::Mat4::identity());
+            const Vec3 poi = parentWorld->mapPoint(cam->camera()->pointOfInterest);
+            QVERIFY2(near(poi, pose.pointOfInterest, 1e-6),
+                     qPrintable(str(poi) + QStringLiteral(" vs ") + str(pose.pointOfInterest)));
+        }
+    }
+
+    static AeCameraPose lookingAt(const Vec3 &eye, const Vec3 &target, double rollDegrees, double zoom)
+    {
+        // -Z towards the target, +Y as close to world up as the roll allows.
+        const Vec3 back = (eye - target).normalized();
+        const Vec3 right = Vec3{0, 1, 0}.cross(back).normalized();
+        const Vec3 up = back.cross(right);
+        const math::Quat aim = math::Quat::fromRotationColumns(right, up, back);
+        const math::Quat roll = math::Quat::fromAxisAngleDegrees({0, 0, 1}, rollDegrees);
+        return {eye, (aim * roll).normalized(), zoom, target};
+    }
+
 private slots:
     void moveTopLevelLayer() { checkMove(30, {12.5, -40.0, 75.0}); }
     void moveNestedChild() { checkMove(38, {-30.0, 20.0, 10.0}); }
@@ -237,6 +290,47 @@ private slots:
         AeCompSnapshot s = load();
         QVERIFY(!aeScaleLayer(layerOf(s, 42), {2.0, 2.0, 2.0}).ok());
         QVERIFY(!aeScaleLayer(layerOf(s, 40), {2.0, 2.0, 2.0}).ok());
+    }
+
+    void matchTwoNodeCamera() { checkMatch(42, 0, lookingAt({300, 250, 1800}, {-50, 20, -100}, 12.0, 1800.0)); }
+    void matchOneNodeCamera() { checkMatch(41, 0, lookingAt({-900, -200, 600}, {0, 0, 0}, -30.0, 3500.0)); }
+    void matchTwoNodeCameraAimedOffAxis()
+    {
+        // A camera rig whose head turns away from its target: the point of
+        // interest stays on the target, X/Y/Z Rotation turns the rest.
+        AeCameraPose pose = lookingAt({200, 400, 2200}, {0, 0, 0}, 0.0, 2666.7);
+        pose.rotation = (pose.rotation * math::Quat::fromAxisAngleDegrees({0, 1, 0}, 20.0)
+                         * math::Quat::fromAxisAngleDegrees({1, 0, 0}, -8.0)).normalized();
+        checkMatch(42, 0, pose);
+    }
+    void matchParentedCamera() { checkMatch(42, 32, lookingAt({500, 100, 1500}, {40, 60, 0}, 5.0, 2200.0)); }
+    void matchParentedOneNodeCamera() { checkMatch(41, 32, lookingAt({-400, 300, 1200}, {0, 0, 0}, 0.0, 2666.7)); }
+    void matchUnderSquashedParentIsApproximate()
+    {
+        // Position and the point of interest stay exact; the rotation is the
+        // closest AE's Rotation can give (only flagged, not checked).
+        AeCompSnapshot s = load();
+        layerOf(s, 42).parentId = 24;
+        const AeImportResult before = importAeComp(s);
+        const AeCameraPose pose = lookingAt({100, 200, 1500}, {0, 0, 0}, 0.0, 2666.7);
+        const AeTransformEdit edit = aeMatchCamera(before.scene, before.objectForLayer.value(42), layerOf(s, 42), pose);
+        QVERIFY2(edit.ok(), qPrintable(edit.error));
+        QVERIFY(edit.approximate);
+        apply(s, edit.changes);
+        const AeImportResult after = importAeComp(s);
+        QVERIFY(near(poseOf(after, 42).anchor, pose.position, 1e-6));
+    }
+    void matchRefusesOtherLayersAndBadPoses()
+    {
+        AeCompSnapshot s = load();
+        const AeImportResult r = importAeComp(s);
+        QVERIFY(!aeMatchCamera(r.scene, r.objectForLayer.value(30), layerOf(s, 30),
+                               lookingAt({0, 0, 1000}, {0, 0, 0}, 0, 2666.7)).ok());
+        AeCameraPose atEye = lookingAt({0, 0, 1000}, {0, 0, 0}, 0, 2666.7);
+        atEye.pointOfInterest = atEye.position;
+        QVERIFY(!aeMatchCamera(r.scene, r.objectForLayer.value(42), layerOf(s, 42), atEye).ok());
+        AeCameraPose noZoom = lookingAt({0, 0, 1000}, {0, 0, 0}, 0, 0.0);
+        QVERIFY(!aeMatchCamera(r.scene, r.objectForLayer.value(42), layerOf(s, 42), noZoom).ok());
     }
 
     void editGroupIsOneUndoStep()

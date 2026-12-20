@@ -239,6 +239,8 @@ public:
 
     bool undo();
     [[nodiscard]] bool canUndo() const { return !m_undo.isEmpty(); }
+    // The undo::nextUndoSerial() number of the step undo() would undo (0: none).
+    [[nodiscard]] quint64 lastUndoSerial() const { return m_undoSerials.isEmpty() ? 0 : m_undoSerials.last(); }
     // Groups: all changes from beginGroup() to endGroup() form one undo step
     // (a viewport drag that sets values many times). groupChanged() says
     // whether the open group changed anything, so a cancelled drag can be
@@ -354,6 +356,7 @@ private:
     bool m_hasBase = false;
     State m_state;
     QList<State> m_undo;
+    QList<quint64> m_undoSerials; // one per m_undo step
     bool m_groupOpen = false;
     bool m_groupPushed = false;
     QMap<AeTarget, QString> m_conflicts;     // property edit -> what AE changed

@@ -71,6 +71,17 @@ PanelFrame {
             root.rigPanelOpen = true
         }
     }
+    // Looks through a rig and shows its panel (the Scene panel's double-click).
+    function openRig(id) {
+        if (root.view.switchTo("rig:" + id)) {
+            root.presetName = ""
+            root.rigPanelOpen = true
+        }
+    }
+    // Sets an AE camera to a rig's view, as pending edits.
+    function applyRig(rigId, layerId) {
+        hint.flash(root.view.applyRigToAeCamera(rigId, layerId).message)
+    }
     function aimRigAtSelection() {
         const why = root.view.aimRigAtSelection()
         if (why.length > 0)

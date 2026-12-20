@@ -153,6 +153,12 @@ public:
     // Points the active rig at the selected layer (the active one). Returns
     // why not, or empty.
     Q_INVOKABLE QString aimRigAtSelection();
+    // Sets After Effects camera layer `layerId` to see what rig `rigId`
+    // sees now: Position, Point of Interest (two-node: the rig's target when
+    // it aims at it, else on the view axis at the zoom distance), X/Y/Z
+    // Rotation and Zoom, as pending edits (one undo step). Nothing reaches
+    // After Effects before Commit. Returns {ok, message}.
+    Q_INVOKABLE QVariantMap applyRigToAeCamera(const QString &rigId, qint64 layerId);
     // Saves the current view as a bookmark; returns its id.
     Q_INVOKABLE QString addBookmark();
     // Shows a bookmark (by id), as a free view. False when there is none.

@@ -1,5 +1,7 @@
 #include "Sync/AeEdits.h"
 
+#include "Undo/UndoSerial.h"
+
 #include "Math/AeCoordinates.h"
 #include "Scene/SceneData.h"
 #include "Sync/AeSceneImport.h"
@@ -466,6 +468,7 @@ void AeEditSession::setBase(AeCompSnapshot snapshot)
     m_hasBase = true;
     m_state = {};
     m_undo.clear();
+    m_undoSerials.clear();
     m_conflicts.clear();
     m_parentConflicts.clear();
     m_settingConflicts.clear();
@@ -659,8 +662,11 @@ void AeEditSession::commit(State next)
     }
     m_groupPushed = m_groupOpen;
     m_undo.push_back(std::move(m_state));
-    if (m_undo.size() > kMaxUndo)
+    m_undoSerials.push_back(undo::nextUndoSerial());
+    if (m_undo.size() > kMaxUndo) {
         m_undo.removeFirst();
+        m_undoSerials.removeFirst();
+    }
     m_state = std::move(next);
 }
 
@@ -1139,6 +1145,7 @@ bool AeEditSession::undo()
     if (m_undo.isEmpty())
         return false;
     m_state = m_undo.takeLast();
+    m_undoSerials.removeLast();
     pruneConflicts();
     return true;
 }
@@ -1148,6 +1155,7 @@ void AeEditSession::discard()
     m_groupPushed = false;
     m_state = {};
     m_undo.clear();
+    m_undoSerials.clear();
     m_conflicts.clear();
     m_parentConflicts.clear();
     m_settingConflicts.clear();
@@ -1902,8 +1910,10 @@ AeRebaseResult AeEditSession::rebase(const AeCompSnapshot &newBase)
 
     m_base = newBase;
     m_state = std::move(next);
-    if (r.undoCleared)
+    if (r.undoCleared) {
         m_undo.clear();
+        m_undoSerials.clear();
+    }
     pruneConflicts();
     return r;
 }
@@ -2303,6 +2313,7 @@ QStringList AeEditSession::importEdits(const QJsonObject &json, QString *error)
     }
     pruneConflicts();
     m_undo.clear();
+    m_undoSerials.clear();
     return failed;
 }
 

@@ -23,7 +23,13 @@
 //   exactly by a rotation alone; the result is then marked approximate.
 // - Scale multiplies Scale along the layer's own X, Y and Z (AE's Scale is
 //   always local). Cameras and lights have no Scale.
+// - Match camera sets an AE camera so it sees what a given camera sees
+//   (a RAF 3D camera rig): Position, the Point of Interest of a two-node
+//   camera, X/Y/Z Rotation (Orientation is kept) and Zoom. Under a parent
+//   the values are in the parent's space; under a non-uniformly scaled
+//   parent the rotation is the closest one (marked approximate).
 
+#include "Math/Quat.h"
 #include "Math/Vec3.h"
 #include "Scene/SceneData.h"
 #include "Sync/AeCompSnapshot.h"
@@ -54,5 +60,20 @@ AeTransformEdit aeMoveLayer(const scene::SceneData &scene, scene::ObjectId objec
 AeTransformEdit aeRotateLayer(const scene::SceneData &scene, scene::ObjectId object, const AeLayer &layer,
                               const math::Vec3 &worldAxis, double degrees);
 AeTransformEdit aeScaleLayer(const AeLayer &layer, const math::Vec3 &factors);
+
+// A camera at `worldPosition`, turned by `worldRotation` (RAF world space,
+// looking down local -Z, +Y up), with AE zoom `zoom` (pixels).
+// `worldPointOfInterest` is what a two-node camera aims at (ignored for
+// one-node cameras); it need not be on the view axis (the rotation makes up
+// the difference) but must not be at the camera.
+struct AeCameraPose
+{
+    math::Vec3 position;
+    math::Quat rotation;
+    double zoom = 0.0;
+    math::Vec3 pointOfInterest;
+};
+AeTransformEdit aeMatchCamera(const scene::SceneData &scene, scene::ObjectId object, const AeLayer &layer,
+                              const AeCameraPose &pose);
 
 } // namespace raf3d::sync

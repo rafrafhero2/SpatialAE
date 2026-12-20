@@ -178,7 +178,9 @@ elevation is the opposite of its tilt (positive is above the target, looking
 down). A rig's lens is an AE zoom in pixels; its angle of view and focal
 length use the formulas below and AE's 36 mm film width
 (focal length = zoom · 36 / (W · PAR)). Rigs are never converted to AE
-values: they are not written to After Effects.
+values except by Apply to AE camera (`sync::aeMatchCamera`), which solves
+Position, Point of Interest and X/Y/Z Rotation with `rafTransformToAe`,
+keeping Orientation.
 
 ### Zoom and field of view
 

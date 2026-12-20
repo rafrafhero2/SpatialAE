@@ -621,6 +621,93 @@ private slots:
         QCOMPARE(again.view()->rigs()->setup().rigs.size(), 0);
     }
 
+    // A rig applied to an AE camera: pending edits that make the camera see
+    // what the rig sees; one Ctrl+Z step. Ctrl+Z undoes rig changes and AE
+    // edits in the order they were made.
+    void rigAppliedToAeCameraAndUndoOrder()
+    {
+        SceneViewModel model(nullptr);
+        raf3d::ui::ViewportController &view = *model.view();
+        raf3d::ui::CameraRigs &rigs = *view.rigs();
+        QVERIFY(model.loadAeComp(withKeyframes()));
+        const auto before = worldMatrices(model);
+        QVERIFY(!model.canUndoEdit());
+
+        // 1: a rig (an undo step of its own).
+        view.orbit(35, 10);
+        const QString id = view.newRig(QStringLiteral("orbit"));
+        QVERIFY(!id.isEmpty());
+        QVERIFY(model.canUndoEdit());
+        QCOMPARE(rigs.setRigValue(id, QStringLiteral("roll"), 8.0), QString());
+        QCOMPARE(rigs.setRigValue(id, QStringLiteral("zoom"), 1900.0), QString());
+        QCOMPARE(model.editCount(), 0);
+
+        // 2: applied to both AE cameras (two-node 42, one-node 41).
+        for (const qint64 layer : {qint64(42), kCameraOne}) {
+            const QVariantMap r = view.applyRigToAeCamera(id, layer);
+            QVERIFY2(r.value(QStringLiteral("ok")).toBool(), qPrintable(r.value(QStringLiteral("message")).toString()));
+            const raf3d::camera::RigPose pose = rigs.pose(*rigs.find(id));
+            const raf3d::scene::SceneData &s = model.scene();
+            const raf3d::scene::ObjectId cam{static_cast<quint64>(objectOf(model, layer))};
+            const raf3d::math::Mat4 w = *s.worldMatrix(cam);
+            QVERIFY(((w.mapPoint({0, 0, 0})) - pose.position).length() < 1e-6);
+            for (const raf3d::math::Vec3 axis : {raf3d::math::Vec3{1, 0, 0}, raf3d::math::Vec3{0, 1, 0}})
+                QVERIFY((w.mapDirection(axis).normalized() - pose.rotation.rotate(axis)).length() < 1e-6);
+            QCOMPARE(s.object(cam)->camera()->zoom, 1900.0);
+            // Applying again changes nothing more.
+            const int edits = model.editCount();
+            QVERIFY(view.applyRigToAeCamera(id, layer).value(QStringLiteral("ok")).toBool());
+            QCOMPARE(model.editCount(), edits);
+        }
+        QVERIFY(model.editCount() > 0);
+        // Only the two cameras moved.
+        const auto applied = worldMatrices(model);
+        for (auto it = before.cbegin(); it != before.cend(); ++it)
+            if (it.key() != 42 && it.key() != kCameraOne)
+                QCOMPARE(applied.value(it.key()), it.value());
+        // Refused: not a camera, an unknown rig.
+        QVERIFY(!view.applyRigToAeCamera(id, kCardA).value(QStringLiteral("ok")).toBool());
+        QVERIFY(!view.applyRigToAeCamera(QStringLiteral("nope"), 42).value(QStringLiteral("ok")).toBool());
+
+        // 3: the rig changes again: a dragged value is one step.
+        for (double d = 1; d <= 5; ++d)
+            QCOMPARE(rigs.setRigValue(id, QStringLiteral("azimuth"), 10.0 * d), QString());
+        QCOMPARE(rigs.rig(id).value(QStringLiteral("azimuth")).toDouble(), 50.0);
+
+        // Undo: the azimuth drag (rig), then camera 41, then camera 42 (AE),
+        // then zoom, roll and the new rig.
+        const int edits = model.editCount();
+        model.undoEdit();
+        QVERIFY(rigs.rig(id).value(QStringLiteral("azimuth")).toDouble() != 50.0);
+        QCOMPARE(model.editCount(), edits);
+        model.undoEdit();
+        model.undoEdit();
+        QCOMPARE(model.editCount(), 0);
+        QCOMPARE(worldMatrices(model), before);
+        QCOMPARE(rigs.rig(id).value(QStringLiteral("zoom")).toDouble(), 1900.0);
+        model.undoEdit();
+        QVERIFY(rigs.rig(id).value(QStringLiteral("zoom")).toDouble() != 1900.0);
+        model.undoEdit();
+        QCOMPARE(rigs.rig(id).value(QStringLiteral("roll")).toDouble(), 0.0);
+        QCOMPARE(view.activeRig(), id);
+        model.undoEdit();
+        QVERIFY(!rigs.find(id)); // the rig is gone, and the view left it
+        QVERIFY(view.activeRig().isEmpty());
+        QVERIFY(!model.canUndoEdit());
+
+        // A drag back to where it started leaves no step; delete comes back.
+        const QString again = view.newRig(QStringLiteral("free"));
+        const double x = rigs.rig(again).value(QStringLiteral("position")).toList().value(0).toDouble();
+        QCOMPARE(rigs.setRigValue(again, QStringLiteral("positionX"), x + 40), QString());
+        QCOMPARE(rigs.setRigValue(again, QStringLiteral("positionX"), x), QString());
+        QVERIFY(rigs.deleteRig(again));
+        model.undoEdit();
+        QVERIFY(rigs.find(again));
+        model.undoEdit(); // the creation: the empty drag was no step
+        QVERIFY(!rigs.find(again));
+        QVERIFY(!model.canUndoEdit());
+    }
+
     void projectAndTimecode()
     {
         SceneViewModel model(nullptr);

@@ -42,6 +42,8 @@ qt_add_library(raf3d_core STATIC
     Serialization/SceneSerializer.h
     Sync/AeCompSnapshot.cpp
     Sync/AeCompSnapshot.h
+    Undo/UndoSerial.cpp
+    Undo/UndoSerial.h
     Sync/AeEdits.cpp
     Sync/AeEdits.h
     Sync/AeSceneImport.cpp

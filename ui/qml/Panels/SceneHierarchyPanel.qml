@@ -1,3 +1,4 @@
+import QtQml
 import QtQuick
 import QtQuick.Controls
 
@@ -10,6 +11,10 @@ import QtQuick.Controls
 // layers above or below it in AE's layer stack; on the middle, parents them
 // to it; on the comp row, removes their parent. Parenting keeps the layers'
 // position or their values as Preferences say; Alt does the other.
+//
+// Under the layers: the comp's camera rigs (RAF 3D's own cameras, not AE
+// layers; ViewportController.rigs). Double-click one to look through it and
+// open its panel; its menu applies it to an After Effects camera.
 PanelFrame {
     id: root
 
@@ -24,6 +29,17 @@ PanelFrame {
     property string dropWhere: ""
     // Why the last change here was refused, shown under the list.
     property string editError
+    // Camera rigs (UI only): the row clicked last, the one being renamed.
+    readonly property CameraRigs rigs: root.sceneModel.view.rigs
+    property string currentRigId
+    property string renamingRigId
+    property bool rigsExpanded: true
+
+    // Asks the viewport to look through a rig and show its panel.
+    signal openRig(string rigId)
+    // Asks the viewport to set an AE camera to a rig's view (pending edits).
+    signal applyRig(string rigId, var layerId)
+    signal newRig(string mode)
 
     function report(error) {
         root.editError = error
@@ -148,7 +164,7 @@ PanelFrame {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: compRow.bottom
-        anchors.bottom: parent.bottom
+        anchors.bottom: rigSection.top
         visible: root.sceneModel.hasScene
         clip: true
         model: root.sceneModel.tree
@@ -447,6 +463,262 @@ PanelFrame {
             ToolTip.text: rowItem.detail + (rowItem.shown ? "" : qsTr(", video off")) + (rowItem.locked ? qsTr(", locked") : "")
                           + (rowItem.edited ? qsTr("; has edits not committed to After Effects") : "")
                           + qsTr("\nDrag to reorder (row edges) or parent (row middle); double-click the name to rename")
+        }
+    }
+
+    // Camera rigs: RAF 3D's own cameras of this comp.
+    Item {
+        id: rigSection
+        visible: root.sceneModel.hasScene
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: visible ? rigHeader.height + rigList.height : 0
+
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: 1
+            color: Theme.divider
+        }
+        Item {
+            id: rigHeader
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: Theme.rowHeight + 4
+            MouseArea {
+                anchors.fill: parent
+                onClicked: root.rigsExpanded = !root.rigsExpanded
+            }
+            Row {
+                anchors.left: parent.left
+                anchors.leftMargin: Theme.spacingSm
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Theme.spacingXs
+                Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "chevronRight"
+                    size: 12
+                    color: Theme.textSecondary
+                    rotation: root.rigsExpanded ? 90 : 0
+                    Behavior on rotation { NumberAnimation { duration: Theme.durationFast } }
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Camera Rigs")
+                    color: Theme.textPrimary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeSm
+                    font.weight: Font.DemiBold
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("RAF 3D \u00b7 %n rig(s)", "", root.rigs.rigs.length)
+                    color: Theme.textDisabled
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeXs
+                }
+            }
+            ToolbarButton {
+                id: newRigButton
+                anchors.right: parent.right
+                anchors.rightMargin: Theme.spacingXs
+                anchors.verticalCenter: parent.verticalCenter
+                iconName: "plus"
+                toolTipText: qsTr("New camera rig from the current view")
+                onClicked: newRigMenu.popup(newRigButton, 0, newRigButton.height)
+                Menu {
+                    id: newRigMenu
+                    MenuItem { text: qsTr("New Free Rig"); onTriggered: root.newRig("free") }
+                    MenuItem { text: qsTr("New Orbit Rig"); onTriggered: root.newRig("orbit") }
+                    MenuItem { text: qsTr("New Advanced Rig"); onTriggered: root.newRig("advanced") }
+                }
+            }
+        }
+
+        ListView {
+            id: rigList
+            anchors.top: rigHeader.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            visible: root.rigsExpanded
+            height: !root.rigsExpanded ? 0
+                    : count === 0 ? emptyRigs.implicitHeight + Theme.spacingSm
+                    : Math.min(count * Theme.rowHeight, Math.max(Theme.rowHeight * 2, root.height * 0.3))
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            model: root.rigs.rigs
+            ScrollBar.vertical: ScrollBar {}
+
+            Text {
+                id: emptyRigs
+                visible: rigList.count === 0
+                x: Theme.spacingMd
+                width: rigList.width - Theme.spacingMd * 2
+                wrapMode: Text.Wrap
+                text: qsTr("None yet. + (or Camera > New Rig) makes one from the current view.")
+                color: Theme.textDisabled
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSizeXs
+            }
+
+            delegate: Item {
+                id: rigRow
+                required property var modelData
+                readonly property bool active: root.sceneModel.view.activeRig === modelData.id
+                width: rigList.width
+                height: Theme.rowHeight
+
+                RowBackground {
+                    anchors.fill: parent
+                    selected: root.currentRigId === rigRow.modelData.id
+                    hovered: rigMouse.containsMouse
+                }
+                MouseArea {
+                    id: rigMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: mouse => {
+                        root.currentRigId = rigRow.modelData.id
+                        if (mouse.button === Qt.RightButton)
+                            rigMenu.popup()
+                    }
+                    onDoubleClicked: mouse => {
+                        if (mouse.button !== Qt.LeftButton)
+                            return
+                        root.currentRigId = rigRow.modelData.id
+                        root.openRig(rigRow.modelData.id)
+                    }
+                    ToolTip.visible: containsMouse
+                    ToolTip.delay: 700
+                    ToolTip.text: qsTr("Double-click to look through it and open the rig panel. Right-click for more.")
+                }
+                Row {
+                    anchors.left: parent.left
+                    anchors.leftMargin: Theme.spacingSm + 18
+                    anchors.right: rigMarks.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Theme.spacingXs
+                    Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "rig"
+                        color: Theme.cameraRig
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: root.renamingRigId !== rigRow.modelData.id
+                        width: parent.width - 16 - Theme.spacingXs
+                        text: rigRow.modelData.name
+                        elide: Text.ElideRight
+                        color: Theme.textPrimary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fontSizeMd
+                        font.weight: rigRow.active ? Font.DemiBold : Font.Normal
+                    }
+                    Loader {
+                        anchors.verticalCenter: parent.verticalCenter
+                        active: root.renamingRigId === rigRow.modelData.id
+                        visible: active
+                        width: parent.width - 16 - Theme.spacingXs
+                        height: Theme.rowHeight - 2
+                        sourceComponent: TextField {
+                            padding: 1
+                            leftPadding: 3
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fontSizeMd
+                            selectByMouse: true
+                            text: rigRow.modelData.name
+                            Component.onCompleted: {
+                                selectAll()
+                                forceActiveFocus()
+                            }
+                            function finish(apply) {
+                                if (root.renamingRigId !== rigRow.modelData.id)
+                                    return
+                                const id = rigRow.modelData.id
+                                const name = text
+                                root.renamingRigId = ""
+                                root.forceActiveFocus()
+                                if (apply && name !== rigRow.modelData.name)
+                                    root.report(root.rigs.renameRig(id, name))
+                            }
+                            onAccepted: finish(true)
+                            onActiveFocusChanged: if (!activeFocus) finish(true)
+                            Keys.onEscapePressed: finish(false)
+                        }
+                    }
+                }
+                Row {
+                    id: rigMarks
+                    anchors.right: parent.right
+                    anchors.rightMargin: Theme.spacingSm
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Theme.spacingXs
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: rigRow.modelData.mode === "free" ? qsTr("Free")
+                              : rigRow.modelData.mode === "orbit" ? qsTr("Orbit") : qsTr("Advanced")
+                        color: Theme.textDisabled
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fontSizeXs
+                    }
+                    // Looked through now.
+                    Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "eye"
+                        size: 14
+                        color: rigRow.active ? Theme.cameraRig : "transparent"
+                    }
+                }
+            }
+        }
+    }
+
+    // A camera rig's context menu (the row clicked last).
+    Menu {
+        id: rigMenu
+        readonly property var aeCameras: root.sceneModel.view.cameraChoices.filter(c => c.kind === "ae" && c.layerId > 0)
+        MenuItem {
+            text: qsTr("Look Through")
+            onTriggered: root.sceneModel.view.switchTo("rig:" + root.currentRigId)
+        }
+        MenuItem {
+            text: qsTr("Open Rig Panel")
+            onTriggered: root.openRig(root.currentRigId)
+        }
+        MenuSeparator {}
+        Menu {
+            id: applyMenu
+            title: qsTr("Apply to After Effects Camera")
+            enabled: rigMenu.aeCameras.length > 0
+            Instantiator {
+                model: rigMenu.aeCameras
+                delegate: MenuItem {
+                    required property var modelData
+                    text: modelData.name
+                    onTriggered: root.applyRig(root.currentRigId, modelData.layerId)
+                }
+                onObjectAdded: (index, object) => applyMenu.insertItem(index, object)
+                onObjectRemoved: (index, object) => applyMenu.removeItem(object)
+            }
+        }
+        MenuSeparator {}
+        MenuItem {
+            text: qsTr("Rename")
+            onTriggered: root.renamingRigId = root.currentRigId
+        }
+        MenuItem {
+            text: qsTr("Duplicate")
+            onTriggered: {
+                const id = root.rigs.duplicateRig(root.currentRigId)
+                if (id.length > 0)
+                    root.currentRigId = id
+            }
+        }
+        MenuItem {
+            text: qsTr("Delete")
+            onTriggered: root.rigs.deleteRig(root.currentRigId)
         }
     }
 

@@ -360,7 +360,8 @@ QVariantList ViewportController::cameraChoices() const
                                                          : QStringLiteral("obj:%1").arg(id.value);
             list.append(QVariantMap{{QStringLiteral("key"), key},
                                     {QStringLiteral("name"), o->name},
-                                    {QStringLiteral("kind"), QStringLiteral("ae")}});
+                                    {QStringLiteral("kind"), QStringLiteral("ae")},
+                                    {QStringLiteral("layerId"), o->sync.hostLayerId}});
         }
     }
     for (const CameraRig &r : m_rigs->setup().rigs)
@@ -475,6 +476,44 @@ QString ViewportController::aimRigAtSelection()
     if (o->sync.hostLayerId == 0)
         return tr("Only After Effects layers can be aimed at.");
     return m_rigs->setRigTarget(m_activeRig, o->sync.hostLayerId);
+}
+
+QVariantMap ViewportController::applyRigToAeCamera(const QString &rigId, qint64 layerId)
+{
+    const auto result = [](bool ok, const QString &message) {
+        return QVariantMap{{QStringLiteral("ok"), ok}, {QStringLiteral("message"), message}};
+    };
+    const CameraRig *rig = m_rigs->find(rigId);
+    if (!rig)
+        return result(false, tr("There is no such camera rig."));
+    const scene::SceneObject *cam = m_scene.hasScene() ? m_scene.scene().object(aeCameraForLayer(layerId)) : nullptr;
+    if (!cam)
+        return result(false, tr("Choose an After Effects camera of this comp."));
+    // Copies: applying rebuilds the scene, which frees `cam`.
+    const QString camName = cam->name;
+    const QString rigName = rig->name;
+    const camera::RigPose pose = m_rigs->pose(*rig);
+    sync::AeCameraPose match;
+    match.position = pose.position;
+    match.rotation = pose.rotation;
+    match.zoom = pose.zoom;
+    match.pointOfInterest = pose.aimed && (pose.target - pose.position).length() > 1e-6
+                                ? pose.target
+                                : pose.position + pose.rotation.rotate({0.0, 0.0, -1.0}) * pose.zoom;
+    bool changed = false;
+    bool approximate = false;
+    const QString why = m_scene.matchAeCamera(layerId, match, &changed, &approximate);
+    if (!why.isEmpty())
+        return result(false, tr("\"%1\" was not changed: %2").arg(camName, why));
+    if (!changed)
+        return result(true, tr("\"%1\" already sees what \"%2\" sees.").arg(camName, rigName));
+    return result(true, approximate
+                            ? tr("\"%1\" now matches \"%2\" as closely as its unevenly scaled parent allows. "
+                                 "Pending: Commit writes it to After Effects.")
+                                  .arg(camName, rigName)
+                            : tr("\"%1\" now matches \"%2\". Pending: Commit writes it to After Effects, "
+                                 "Ctrl+Z undoes it.")
+                                  .arg(camName, rigName));
 }
 
 QString ViewportController::addBookmark()
