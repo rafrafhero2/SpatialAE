@@ -3,6 +3,7 @@
 #include "SceneTreeModel.h"
 #include "ViewportController.h"
 #include "Scene/SceneData.h"
+#include "Gizmos/TransformGizmo.h"
 #include "Scene/SceneDrawing.h"
 #include "Sync/AeCompSnapshot.h"
 #include "Sync/AeEdits.h"
@@ -87,6 +88,15 @@ class SceneViewModel final : public QObject
     Q_PROPERTY(SceneTreeModel *tree READ tree CONSTANT)
     Q_PROPERTY(ViewportController *view READ view CONSTANT)
     Q_PROPERTY(qint64 selectedId READ selectedId NOTIFY selectionChanged)
+    Q_PROPERTY(int selectionCount READ selectionCount NOTIFY selectionChanged)
+    // Scene object ids of the selection, the active one last.
+    Q_PROPERTY(QVariantList selectedIds READ selectedObjectIds NOTIFY selectionChanged)
+    // The selection's layer switches after pending edits: true when every
+    // selected layer has the switch on (menus show them checked).
+    Q_PROPERTY(bool selectionVisible READ selectionVisible NOTIFY inspectorChanged)
+    Q_PROPERTY(bool selectionLocked READ selectionLocked NOTIFY inspectorChanged)
+    // Draw a line from each child to its parent in the viewport.
+    Q_PROPERTY(bool parentLinks READ parentLinks WRITE setParentLinks NOTIFY parentLinksChanged)
     Q_PROPERTY(QString inspectorTitle READ inspectorTitle NOTIFY inspectorChanged)
     Q_PROPERTY(QString inspectorSubtitle READ inspectorSubtitle NOTIFY inspectorChanged)
     // [{title, rows: [{label, value, badges: [string], tone}]}]; tone is
@@ -161,6 +171,12 @@ public:
     Q_INVOKABLE void readActiveComp();
     // Selects one object (0 clears the selection).
     Q_INVOKABLE void select(qint64 id);
+    // How a click changes the selection.
+    enum SelectMode { Replace = 0, Toggle = 1, Add = 2, Range = 3 };
+    Q_ENUM(SelectMode)
+    // Range: every object from the active one to `id` in hierarchy order.
+    Q_INVOKABLE void selectObject(qint64 id, int mode);
+    Q_INVOKABLE void selectAll();
     // Selects what the view ray hits (origin and a second point on the ray,
     // world space); clears the selection when nothing is hit.
     Q_INVOKABLE void pick(const QVector3D &rayOrigin, const QVector3D &rayPoint);
@@ -184,7 +200,50 @@ public:
     Q_INVOKABLE QString easyEase(qint64 objectId, const QString &property, int dimension, int keyIndex);
     // [{id, name}]: "None" (id 0), then every layer that can be the parent.
     Q_INVOKABLE QVariantList parentChoices(qint64 objectId) const;
+    // The same for several layers: none of them and none of their descendants.
+    Q_INVOKABLE QVariantList parentChoicesFor(const QVariantList &objectIds) const;
     Q_INVOKABLE QString setParent(qint64 objectId, qint64 parentObjectId, bool keepPosition);
+
+    // --- Several objects at once (QML arrays of object ids). The whole call
+    // is one undo step; if any object refuses, nothing changes and the
+    // reason names that object.
+    Q_INVOKABLE QString setComponents(const QVariantList &objectIds, const QString &property, int dimension,
+                                      int component, double value);
+    // A color property (light color) from "#rrggbb"; AE's alpha is kept.
+    Q_INVOKABLE QString setColor(const QVariantList &objectIds, const QString &property, const QString &hex);
+    Q_INVOKABLE QString setParents(const QVariantList &objectIds, qint64 parentObjectId, bool keepPosition);
+    // "video" or "locked".
+    Q_INVOKABLE QString setLayerSwitch(const QVariantList &objectIds, const QString &which, bool on);
+    Q_INVOKABLE QString renameObject(qint64 objectId, const QString &name);
+    // The layers' position in After Effects' layer stack (0 = top), in their
+    // current relative order.
+    Q_INVOKABLE QString moveObjectsTo(const QVariantList &objectIds, int aeIndex);
+    // The selection, as AE's Layer > Arrange: "forward", "backward", "front", "back".
+    Q_INVOKABLE QString arrangeSelection(const QString &how);
+    // A drop in the Scene panel: "above" / "below" a row moves the layers
+    // next to that layer in AE's stack (their parents stay); "onto" a row
+    // parents them to it; "root" removes their parent.
+    Q_INVOKABLE QString dropObjects(const QVariantList &objectIds, qint64 targetObjectId, const QString &where,
+                                    bool keepPosition);
+    // --- Scrubbing (dragging a number in the Inspector, as in AE). One
+    // value (`component` of `property`, or one separated dimension) of
+    // every layer in `objectIds` changes by the same amount; the whole drag
+    // is one undo step. beginScrub returns why it cannot start. scrubBy
+    // replaces the previous step (the delta is from the start); the preview
+    // follows at most every kScrubPreviewMs. endScrub applies the exact
+    // final delta at once; cancelScrub restores the start. Values are kept
+    // within the property's range. Nothing reaches After Effects until Commit.
+    Q_INVOKABLE QString beginScrub(const QVariantList &objectIds, const QString &property, int dimension,
+                                   int component);
+    Q_INVOKABLE void scrubBy(double delta);
+    Q_INVOKABLE QString endScrub(double delta);
+    Q_INVOKABLE void cancelScrub();
+    [[nodiscard]] bool scrubbing() const { return m_scrub.active; }
+    static constexpr int kScrubPreviewMs = 33;
+
+    [[nodiscard]] QVariantList selectedObjectIds() const;
+    [[nodiscard]] bool selectionVisible() const;
+    [[nodiscard]] bool selectionLocked() const;
     Q_INVOKABLE void undoEdit();
     Q_INVOKABLE void discardEdits();
     // Sends the pending edits to After Effects as one undo step.
@@ -220,6 +279,28 @@ public:
     bool selectionBounds(math::Vec3 *min, math::Vec3 *max) const;
     // The selected camera, else the active camera; invalid when none.
     [[nodiscard]] scene::ObjectId cameraToLookThrough() const;
+    // Applies a pick or box selection made in the viewport.
+    void selectObjects(const QList<scene::ObjectId> &ids, SelectMode mode);
+    [[nodiscard]] int selectionCount() const { return static_cast<int>(m_scene.selection().size()); }
+    [[nodiscard]] bool parentLinks() const { return m_parentLinks; }
+    void setParentLinks(bool on);
+    [[nodiscard]] viewport::DrawOptions drawOptions() const;
+
+    // --- Viewport transforms (gizmo drags) --------------------------------------
+    // The gizmo's frame for the active object: its anchor point and AE axes
+    // (World: AE's; Local: the object's), and which axes each tool may use.
+    // Empty when nothing is selected; `why` says why the gizmo is not shown.
+    [[nodiscard]] std::optional<viewport::GizmoFrame> gizmoFrame(bool local, QString *why = nullptr) const;
+    // A drag: begin, any number of updates (each replaces the previous one:
+    // the change is relative to the start), then end or cancel. Every
+    // selected object is changed (children of selected parents follow their
+    // parent instead); the whole drag is one undo step. Returns why objects
+    // were left unchanged, or empty.
+    QString beginTransform();
+    QString updateTransform(viewport::GizmoTool tool, const viewport::GizmoDelta &delta);
+    void endTransform();
+    void cancelTransform();
+    [[nodiscard]] bool transforming() const { return m_transforming; }
 
 signals:
     void sceneChanged();
@@ -227,6 +308,7 @@ signals:
     void canReadChanged();
     void readStatusChanged();
     void selectionChanged();
+    void parentLinksChanged();
     void inspectorChanged();
     void drawingChanged();
     void editsChanged();
@@ -251,13 +333,29 @@ private:
     void setCommitPhase(CommitPhase phase);
     void reportRebase(const sync::AeRebaseResult &result);
     // Rebuilds the scene from the edit session's preview.
-    bool showPreview(bool keepView, qint64 reselectLayer);
+    bool showPreview(bool keepView, const QList<qint64> &reselectLayers);
+    [[nodiscard]] QList<qint64> selectedLayerIds() const;
+    void selectionUpdated(const QList<scene::ObjectId> &before);
     QString edited(const QString &error);
     void setCommitReport(QStringList lines, bool ok);
     [[nodiscard]] qint64 layerIdOf(qint64 objectId) const;
     [[nodiscard]] std::optional<sync::AeTarget> targetOf(qint64 objectId, const QString &property,
                                                          int dimension) const;
     [[nodiscard]] QVariantList transformRows(const sync::AeLayer &l, qint64 objectId) const;
+    // Editable rows of one property ("values", "toggle" or "color"; one per
+    // separated dimension).
+    [[nodiscard]] QVariantList propertyRows(const sync::AeLayer &l, qint64 objectId, sync::AeEditProperty prop) const;
+    // Every editable property row of a layer (transform, opacity, camera, light).
+    [[nodiscard]] QVariantList editableRows(const sync::AeLayer &l, qint64 objectId) const;
+    [[nodiscard]] QVariantMap switchRow(const sync::AeLayer &l, qint64 objectId, sync::AeLayerSwitch which) const;
+    [[nodiscard]] QVariantMap parentRow(const sync::AeLayer &l, const scene::SceneObject &o) const;
+    void rebuildMultiInspector();
+    // The AE layers of scene objects (unknown ids are skipped).
+    [[nodiscard]] QList<qint64> layersOf(const QVariantList &objectIds) const;
+    // Runs `edit` for each layer as one undo step; on the first refusal undoes
+    // the others and returns the reason, prefixed with the layer's name when
+    // there are several.
+    QString forLayers(const QList<qint64> &layers, const std::function<QString(qint64)> &edit);
     [[nodiscard]] QVariantList keyframeRows(const sync::AeLayer &l, qint64 objectId) const;
     void onReadFinished(const QJsonObject &data);
     void onReadFailed(const QString &code, const QString &message);
@@ -292,6 +390,26 @@ private:
 
     scene::SceneData m_scene;
     bool m_hasScene = false;
+    bool m_parentLinks = true;
+    // A gizmo drag: the scene and values it started from, and the layers it changes.
+    bool m_transforming = false;
+    // An Inspector scrub in progress.
+    struct Scrub
+    {
+        bool active = false;
+        QList<std::pair<sync::AeTarget, QList<double>>> targets; // each layer's target and start value
+        int component = 0;
+        double pending = 0.0; // the latest delta asked for
+        double applied = 0.0; // the delta the edits hold
+        QString problem;
+    };
+    Scrub m_scrub;
+    QTimer m_scrubTimer;
+    QString applyScrub(double delta);
+    scene::SceneData m_dragScene;
+    sync::AeCompSnapshot m_dragSnapshot;
+    QList<QPair<scene::ObjectId, qint64>> m_dragTargets; // object in m_dragScene, layer id
+    QString m_dragSkipped;
     sync::AeCompSnapshot m_snapshot; // the preview: last read + pending edits
     QHash<scene::ObjectId, int> m_layerIndex; // object -> m_snapshot.layers index
     QHash<scene::ObjectId, sync::AeMatrixCheck> m_matrixChecks;

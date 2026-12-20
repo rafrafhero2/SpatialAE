@@ -166,6 +166,8 @@ struct AeLayer
     AeProperty coneAngle;
     AeProperty coneFeather;
     AeProperty castsShadows;
+    AeProperty shadowDarkness;
+    AeProperty shadowDiffusion;
 
     // AE's layer-to-comp matrix at the read time, converted to RAF's matrix
     // conventions (column vectors) but still in AE space.

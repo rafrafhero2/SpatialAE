@@ -399,6 +399,8 @@ AeLayer readLayer(Reader &r, const QJsonObject &o, const QString &path)
         l.coneAngle = readProperty(r, c, QStringLiteral("coneAngle"), cp);
         l.coneFeather = readProperty(r, c, QStringLiteral("coneFeather"), cp);
         l.castsShadows = readProperty(r, c, QStringLiteral("castsShadows"), cp);
+        l.shadowDarkness = readProperty(r, c, QStringLiteral("shadowDarkness"), cp);
+        l.shadowDiffusion = readProperty(r, c, QStringLiteral("shadowDiffusion"), cp);
     }
 
     const QList<double> m = r.numbers(o, QStringLiteral("toWorld"), path, 16, 16);

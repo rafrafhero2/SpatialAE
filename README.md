@@ -96,10 +96,9 @@ test. Protocol: [docs/ipc-protocol.md](docs/ipc-protocol.md).
 comp, and the comp's format), Read / Refresh, Undo, Discard, Commit and the
 connection. Around the viewport: the Scene panel (AE layer order, children
 under parents, AE's switches as marks), the Inspector, the Timeline and the
-status bar (messages, pending edits, live sync). The viewport's floating
-toolbar has Comp View, Frame, Look Through and AE's fixed views (Front, Back,
-Left, Right, Top, Bottom, shown in perspective); the axis indicator shows
-AE's X, Y and Z (Y points down, as in AE). The Timeline shows each layer's
+status bar (messages, pending edits, live sync). Colors are After Effects'
+own, measured from its dark UI ([docs/ui-colors.md](docs/ui-colors.md)).
+The Timeline shows each layer's
 time span and its transform keyframes as read (diamond linear, circle
 Bezier, square hold; pending edits in blue), with AE's current time as the
 playhead: RAF 3D shows values at that time only, so the playhead cannot be
@@ -116,20 +115,70 @@ keyframes are listed for editing but not imported as RAF 3D animation yet.
 Each layer's placement is checked against After Effects' own matrix; the
 Inspector shows the result.
 
+**Viewport.**
+
+| Do | How |
+| --- | --- |
+| Select | click (Shift or Ctrl+click toggles); drag on empty space for a box (Shift or Ctrl adds); Ctrl+A all; Esc none. In the Scene panel Ctrl+click toggles, Shift+click selects a range |
+| Navigate | Alt+drag orbit, middle-drag pan, wheel or right-drag zoom; F frame selection, A frame all, Home comp view, C look through the camera, double-click frames |
+| Views | perspective or orthographic (O); AE's fixed views Front, Back, Left, Right, Top, Bottom (orthographic, as in AE; orbiting returns to perspective) |
+| Transform | Move (V), Rotate (W), Scale (S) gizmo on the active object; World or Local axes (L); Ctrl snaps (10 px, 15°, 10 % by default; Preferences); Esc or right-click cancels a drag |
+| Show | grid with AE-coloured axis lines, parent links (child to parent), camera and light names, a selected camera's whole view to its zoom distance; the axis indicator shows AE's X, Y and Z (Y points down, as in AE) |
+
+A gizmo drag is an ordinary pending edit, like typing in the Inspector: it
+changes Position (and, for two-node cameras and aimed lights, the Point of
+Interest too, so they keep their aim), X/Y/Z Rotation (Orientation is kept)
+or Scale of every selected layer (children of a selected parent follow it),
+is one Undo step and reaches After Effects only on Commit. Rotation is
+always about each layer's own anchor point; Scale is always along the
+layer's own axes, as AE's Scale is. 2D layers move in X and Y, turn about Z
+and scale in X and Y. Locked layers and expression-driven properties are
+left unchanged and the viewport says why.
+
+**Scene panel.** Double-click a name (or F2) to rename the layer; the eye
+is AE's Video switch and the lock its Lock switch (on a selected row they
+change the whole selection). Drag rows: drop on the upper or lower edge of
+a row to move the layers above or below it in AE's layer stack, on the
+middle to parent them to it, on the comp row to unparent them. Parenting
+keeps the layers where they are (Preferences; Alt while dropping does the
+other). Right-click for Rename, Show/Hide, Lock, Unparent and Arrange; the
+same commands are in the **Layer** menu (Bring Forward Ctrl+], Send
+Backward Ctrl+[, to Front / Back with Shift, as in AE). A locked layer takes
+no edit except unlocking.
+
 **Editing.** In the Inspector, type new values for Position, Anchor Point /
-Point of Interest, Scale, Orientation and X/Y/Z Rotation (AE units); ◇/◆ adds
+Point of Interest, Scale, Orientation, X/Y/Z Rotation and Opacity, the
+layer's name, Video and Locked switches, a camera's Zoom, Depth of Field,
+Focus Distance, Aperture and Blur Level, and a light's Intensity, Color
+(#RRGGBB), Cone Angle and Feather, Casts Shadows, Shadow Darkness and
+Diffusion (AE units). With several layers selected the Inspector shows what
+they share: a change applies to all of them as one Undo step (or to none,
+if one refuses), and values that differ show as —. As in After Effects,
+numbers can also be dragged: left/right (up/down for a Y value; up
+increases), Shift for 10x, Ctrl for 0.1x, kept within the property's range.
+The preview follows about 30 times a second, release applies the exact
+final value, a whole drag is one Undo step, and Escape during the drag puts
+it back; a click without dragging types instead. Light type, camera type
+and falloff cannot be changed from RAF 3D. ◇/◆ adds
 or removes a keyframe at the current time; the Keyframes section sets each
 key's interpolation, applies Easy Ease or deletes it; Parent picks a new
 parent, keeping either the layer's values or its place. A property with
 keyframes gets a keyframe at the current time, as in AE. Edits stay pending
 (marked "edited", shown in the viewport as a preview) and After Effects is
-not touched until **Commit to AE** (Ctrl+Enter): then they are written as one
+not touched until **Commit** (Ctrl+Enter): then they are written as one
 step in AE's Edit > Undo history, the comp is read back and compared with
 what was asked and with everything RAF 3D did not change, and the Inspector
 reports the result. **Undo** (Ctrl+Z) and **Discard** work on pending edits
 only. Locked layers, expression-driven properties and properties a 2D
 layer does not use cannot be edited. Moving around the viewport never changes
 the project.
+
+**Preferences** (*Edit → Preferences*, Ctrl+,). General: live sync at
+start, how parenting keeps layers. Viewport: grid, parent links, names,
+local axes, snapping steps. Shortcuts: every RAF 3D keyboard shortcut can be
+changed (click it, press the keys; a key already used is offered to be moved),
+cleared or reset; Escape stays fixed. Saved in
+`%LOCALAPPDATA%\RAF3D\settings.ini` as they change (test runs save nothing).
 
 **Live sync** ([docs/sync.md](docs/sync.md)). While connected, RAF 3D polls
 After Effects for changes and re-reads only the layers that changed, so

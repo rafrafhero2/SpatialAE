@@ -21,8 +21,10 @@ part of this repository. Output goes to `build/windows-msvc/bin/<Config>/ae-plug
 To check the link from a terminal: `RAF3D.exe --ae-link-test --log-stderr`.
 
 Requests it answers: `ae.getProjectInfo` and `ae.readComp` (read-only), and
-`ae.applyEdits`, the only request that changes the project: transform
-values, keyframes and parents, validated first and written as one undo step.
+`ae.applyEdits`, the only request that changes the project: transform,
+opacity, camera and light values, keyframes, parents, layer names, the Video
+and Lock switches and the layer order, validated first and written as one
+undo step ([docs/ipc-protocol.md](../../docs/ipc-protocol.md)).
 To test reading, run
 [tests/fixtures/ae-comps/build-read-test.jsx](../../tests/fixtures/ae-comps/build-read-test.jsx)
 in AE (File > Scripts > Run Script File) and click Read Comp in RAF 3D. To

@@ -42,6 +42,7 @@ void DrawingGeometry::rebuild()
         case Part::ObjectFills: list = &m_model->drawing().fills; break;
         case Part::CompFrame: list = &m_model->compFrame(); break;
         case Part::Grid: list = &m_model->grid(); break;
+        case Part::Links: list = &m_model->drawing().links; break;
         }
     }
 

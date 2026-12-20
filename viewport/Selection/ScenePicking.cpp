@@ -59,9 +59,9 @@ double rayQuad(const Ray &ray, const Vec3 q[4])
     return (a >= 0.0 && a <= 1.0 && b >= 0.0 && b <= 1.0) ? t : -1.0;
 }
 
-} // namespace
 
-PickHit pickObject(const SceneData &scene, const Ray &ray, const DrawOptions &options, double lineTolerance)
+template<typename ToleranceAt>
+PickHit pickWith(const SceneData &scene, const Ray &ray, const DrawOptions &options, ToleranceAt toleranceAt)
 {
     PickHit best;
     double bestScore = std::numeric_limits<double>::infinity();
@@ -95,7 +95,7 @@ PickHit pickObject(const SceneData &scene, const Ray &ray, const DrawOptions &op
                 const Vec3 a = local ? world->mapPoint(points[i]) : points[i];
                 const Vec3 b = local ? world->mapPoint(points[i + 1]) : points[i + 1];
                 const SegmentDistance sd = raySegmentDistance(ray, a, b);
-                if (sd.alongRay <= 0.0 || sd.gap > lineTolerance * sd.alongRay)
+                if (sd.alongRay <= 0.0 || sd.gap > toleranceAt(sd.alongRay))
                     continue;
                 if (sd.alongRay < bestScore) {
                     bestScore = sd.alongRay;
@@ -108,6 +108,80 @@ PickHit pickObject(const SceneData &scene, const Ray &ray, const DrawOptions &op
         testSegments(shape.worldSegments, false);
     }
     return best;
+}
+
+// Liang-Barsky: does the segment a-b touch the rectangle?
+bool segmentTouchesRect(double ax, double ay, double bx, double by, double x0, double y0, double x1, double y1)
+{
+    double t0 = 0.0;
+    double t1 = 1.0;
+    const double dx = bx - ax;
+    const double dy = by - ay;
+    const double p[4] = {-dx, dx, -dy, dy};
+    const double q[4] = {ax - x0, x1 - ax, ay - y0, y1 - ay};
+    for (int i = 0; i < 4; ++i) {
+        if (p[i] == 0.0) {
+            if (q[i] < 0.0)
+                return false;
+            continue;
+        }
+        const double r = q[i] / p[i];
+        if (p[i] < 0.0)
+            t0 = std::max(t0, r);
+        else
+            t1 = std::min(t1, r);
+        if (t0 > t1)
+            return false;
+    }
+    return true;
+}
+
+} // namespace
+
+PickHit pickObject(const SceneData &scene, const Ray &ray, const DrawOptions &options, double lineTolerance)
+{
+    return pickWith(scene, ray, options, [lineTolerance](double along) { return lineTolerance * along; });
+}
+
+PickHit pickObjectAt(const SceneData &scene, const ViewProjection &view, double x, double y,
+                     const DrawOptions &options, double tolerancePixels)
+{
+    const Ray ray = view.ray(x, y);
+    return pickWith(scene, ray, options, [&](double along) {
+        return tolerancePixels * view.unitsPerPixel(ray.origin + ray.direction.normalized() * along);
+    });
+}
+
+QList<ObjectId> objectsInRect(const SceneData &scene, const ViewProjection &view, double x0, double y0, double x1,
+                              double y1, const DrawOptions &options)
+{
+    if (x0 > x1)
+        std::swap(x0, x1);
+    if (y0 > y1)
+        std::swap(y0, y1);
+    QList<ObjectId> out;
+    for (const ObjectId id : scene.depthFirstOrder()) {
+        const SceneObject *o = scene.object(id);
+        if (!o)
+            continue;
+        const ObjectShape shape = objectShape(scene, *o, options);
+        const auto world = scene.worldMatrix(id);
+        if (!world || !world->isFinite() || (shape.segments.empty() && !shape.hasQuad))
+            continue;
+        bool hit = false;
+        // The anchor point counts too (a null's origin, a layer's anchor).
+        if (const auto a = view.project(world->mapPoint(o->transform.pivot)))
+            hit = a->x >= x0 && a->x <= x1 && a->y >= y0 && a->y <= y1;
+        for (size_t i = 0; !hit && i + 1 < shape.segments.size(); i += 2) {
+            const auto a = view.project(world->mapPoint(shape.segments[i]));
+            const auto b = view.project(world->mapPoint(shape.segments[i + 1]));
+            if (a && b)
+                hit = segmentTouchesRect(a->x, a->y, b->x, b->y, x0, y0, x1, y1);
+        }
+        if (hit)
+            out.append(id);
+    }
+    return out;
 }
 
 } // namespace raf3d::viewport

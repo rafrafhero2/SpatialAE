@@ -138,17 +138,56 @@ bool expressionOn(const AeProperty &p, int dimension)
 bool flatProperty(AeEditProperty p)
 {
     return p == AeEditProperty::Position || p == AeEditProperty::AnchorPoint || p == AeEditProperty::Scale ||
-           p == AeEditProperty::RotationZ;
+           p == AeEditProperty::RotationZ || p == AeEditProperty::Opacity;
 }
 
-double limitOf(AeEditProperty p)
+bool transformProperty(AeEditProperty p)
 {
-    switch (p) {
-    case AeEditProperty::Position:
-    case AeEditProperty::AnchorPoint: return AeEditSession::kMaxCoordinate;
-    case AeEditProperty::Scale: return AeEditSession::kMaxScale;
-    default: return AeEditSession::kMaxAngle;
+    for (AeEditProperty t : kAeTransformProperties)
+        if (t == p)
+            return true;
+    return false;
+}
+
+QString settingName(AeLayerSetting s)
+{
+    switch (s) {
+    case AeLayerSetting::Parent: return QStringLiteral("parent");
+    case AeLayerSetting::Name: return QStringLiteral("name");
+    case AeLayerSetting::Video: return QStringLiteral("video");
+    case AeLayerSetting::Locked: return QStringLiteral("locked");
+    case AeLayerSetting::Order: return QStringLiteral("order");
+    case AeLayerSetting::None: break;
     }
+    return {};
+}
+
+std::optional<AeLayerSetting> settingFromName(const QString &name)
+{
+    for (AeLayerSetting s : {AeLayerSetting::Parent, AeLayerSetting::Name, AeLayerSetting::Video,
+                             AeLayerSetting::Locked, AeLayerSetting::Order})
+        if (settingName(s) == name)
+            return s;
+    return std::nullopt;
+}
+
+AeLayerSetting settingOf(AeLayerSwitch w)
+{
+    return w == AeLayerSwitch::Video ? AeLayerSetting::Video : AeLayerSetting::Locked;
+}
+
+bool switchOf(const AeLayer &l, AeLayerSwitch w)
+{
+    return w == AeLayerSwitch::Video ? l.videoActive : l.locked;
+}
+
+void setSwitchOf(AeLayer &l, AeLayerSwitch w, bool on)
+{
+    const QString flag = w == AeLayerSwitch::Video ? QStringLiteral("videoActive") : QStringLiteral("locked");
+    (w == AeLayerSwitch::Video ? l.videoActive : l.locked) = on;
+    l.flags.removeAll(flag);
+    if (on)
+        l.flags << flag;
 }
 
 // Every property of a layer RAF 3D reads, for the "nothing else changed"
@@ -162,6 +201,7 @@ void forEachProperty(const AeLayer &l, const std::function<void(const QString &,
         {"depthOfField", &l.depthOfField}, {"focusDistance", &l.focusDistance}, {"aperture", &l.aperture},
         {"blurLevel", &l.blurLevel},     {"intensity", &l.intensity},       {"color", &l.color},
         {"coneAngle", &l.coneAngle},     {"coneFeather", &l.coneFeather},   {"castsShadows", &l.castsShadows},
+        {"shadowDarkness", &l.shadowDarkness}, {"shadowDiffusion", &l.shadowDiffusion},
     };
     for (const auto &[name, p] : all)
         fn(QString::fromLatin1(name), *p);
@@ -286,6 +326,19 @@ QString aeEditPropertyName(AeEditProperty p)
     case AeEditProperty::RotationX: return QStringLiteral("rotationX");
     case AeEditProperty::RotationY: return QStringLiteral("rotationY");
     case AeEditProperty::RotationZ: return QStringLiteral("rotationZ");
+    case AeEditProperty::Opacity: return QStringLiteral("opacity");
+    case AeEditProperty::Zoom: return QStringLiteral("zoom");
+    case AeEditProperty::DepthOfField: return QStringLiteral("depthOfField");
+    case AeEditProperty::FocusDistance: return QStringLiteral("focusDistance");
+    case AeEditProperty::Aperture: return QStringLiteral("aperture");
+    case AeEditProperty::BlurLevel: return QStringLiteral("blurLevel");
+    case AeEditProperty::Intensity: return QStringLiteral("intensity");
+    case AeEditProperty::Color: return QStringLiteral("color");
+    case AeEditProperty::ConeAngle: return QStringLiteral("coneAngle");
+    case AeEditProperty::ConeFeather: return QStringLiteral("coneFeather");
+    case AeEditProperty::CastsShadows: return QStringLiteral("castsShadows");
+    case AeEditProperty::ShadowDarkness: return QStringLiteral("shadowDarkness");
+    case AeEditProperty::ShadowDiffusion: return QStringLiteral("shadowDiffusion");
     }
     return {};
 }
@@ -311,7 +364,22 @@ QString aeEditPropertyLabel(AeEditProperty p, const AeLayer &layer, int dimensio
     case AeEditProperty::Orientation: return QStringLiteral("Orientation");
     case AeEditProperty::RotationX: return QStringLiteral("X Rotation");
     case AeEditProperty::RotationY: return QStringLiteral("Y Rotation");
-    case AeEditProperty::RotationZ: return layer.is3D ? QStringLiteral("Z Rotation") : QStringLiteral("Rotation");
+    case AeEditProperty::RotationZ:
+        return layer.is3D || layer.isCamera() || layer.isLight() ? QStringLiteral("Z Rotation")
+                                                                  : QStringLiteral("Rotation");
+    case AeEditProperty::Opacity: return QStringLiteral("Opacity");
+    case AeEditProperty::Zoom: return QStringLiteral("Zoom");
+    case AeEditProperty::DepthOfField: return QStringLiteral("Depth of Field");
+    case AeEditProperty::FocusDistance: return QStringLiteral("Focus Distance");
+    case AeEditProperty::Aperture: return QStringLiteral("Aperture");
+    case AeEditProperty::BlurLevel: return QStringLiteral("Blur Level");
+    case AeEditProperty::Intensity: return QStringLiteral("Intensity");
+    case AeEditProperty::Color: return QStringLiteral("Color");
+    case AeEditProperty::ConeAngle: return QStringLiteral("Cone Angle");
+    case AeEditProperty::ConeFeather: return QStringLiteral("Cone Feather");
+    case AeEditProperty::CastsShadows: return QStringLiteral("Casts Shadows");
+    case AeEditProperty::ShadowDarkness: return QStringLiteral("Shadow Darkness");
+    case AeEditProperty::ShadowDiffusion: return QStringLiteral("Shadow Diffusion");
     }
     return {};
 }
@@ -326,6 +394,19 @@ const AeProperty &aeLayerProperty(const AeLayer &l, AeEditProperty p)
     case AeEditProperty::RotationX: return l.rotationX;
     case AeEditProperty::RotationY: return l.rotationY;
     case AeEditProperty::RotationZ: return l.rotationZ;
+    case AeEditProperty::Opacity: return l.opacity;
+    case AeEditProperty::Zoom: return l.zoom;
+    case AeEditProperty::DepthOfField: return l.depthOfField;
+    case AeEditProperty::FocusDistance: return l.focusDistance;
+    case AeEditProperty::Aperture: return l.aperture;
+    case AeEditProperty::BlurLevel: return l.blurLevel;
+    case AeEditProperty::Intensity: return l.intensity;
+    case AeEditProperty::Color: return l.color;
+    case AeEditProperty::ConeAngle: return l.coneAngle;
+    case AeEditProperty::ConeFeather: return l.coneFeather;
+    case AeEditProperty::CastsShadows: return l.castsShadows;
+    case AeEditProperty::ShadowDarkness: return l.shadowDarkness;
+    case AeEditProperty::ShadowDiffusion: return l.shadowDiffusion;
     }
     return l.position;
 }
@@ -344,8 +425,37 @@ int aeEditValueCount(AeEditProperty p, int dimension)
     case AeEditProperty::AnchorPoint:
     case AeEditProperty::Scale:
     case AeEditProperty::Orientation: return 3;
+    case AeEditProperty::Color: return 4;
     default: return 1;
     }
+}
+
+AeValueRange aeEditValueRange(AeEditProperty p)
+{
+    const double c = AeEditSession::kMaxCoordinate, a = AeEditSession::kMaxAngle;
+    switch (p) {
+    case AeEditProperty::Position:
+    case AeEditProperty::AnchorPoint: return {-c, c};
+    case AeEditProperty::Scale: return {-AeEditSession::kMaxScale, AeEditSession::kMaxScale};
+    case AeEditProperty::Orientation:
+    case AeEditProperty::RotationX:
+    case AeEditProperty::RotationY:
+    case AeEditProperty::RotationZ: return {-a, a};
+    case AeEditProperty::Opacity: return {0.0, 100.0};
+    case AeEditProperty::Zoom: return {0.001, c};
+    case AeEditProperty::DepthOfField:
+    case AeEditProperty::CastsShadows: return {0.0, 1.0, true};
+    case AeEditProperty::FocusDistance:
+    case AeEditProperty::Aperture:
+    case AeEditProperty::ShadowDiffusion: return {0.0, c};
+    case AeEditProperty::BlurLevel: return {0.0, AeEditSession::kMaxScale};
+    case AeEditProperty::Intensity: return {-AeEditSession::kMaxScale, AeEditSession::kMaxScale};
+    case AeEditProperty::Color: return {0.0, 1.0};
+    case AeEditProperty::ConeAngle: return {0.0, 180.0};
+    case AeEditProperty::ConeFeather:
+    case AeEditProperty::ShadowDarkness: return {0.0, 100.0};
+    }
+    return {-c, c};
 }
 
 // --- Session ---------------------------------------------------------------------
@@ -358,6 +468,7 @@ void AeEditSession::setBase(AeCompSnapshot snapshot)
     m_undo.clear();
     m_conflicts.clear();
     m_parentConflicts.clear();
+    m_settingConflicts.clear();
 }
 
 const AeLayer *AeEditSession::layer(qint64 id) const
@@ -372,8 +483,10 @@ QString AeEditSession::whyNotEditableLayer(qint64 layerId) const
     const AeLayer *l = layer(layerId);
     if (!l)
         return QStringLiteral("the layer is not in this composition");
-    if (l->locked)
-        return QStringLiteral("\"%1\" is locked in After Effects").arg(l->displayName());
+    if (switchAfterEdits(layerId, AeLayerSwitch::Locked))
+        return l->locked && !m_state.locks.contains(layerId)
+                   ? QStringLiteral("\"%1\" is locked in After Effects; unlock it first").arg(l->displayName())
+                   : QStringLiteral("\"%1\" is locked (pending); unlock it first").arg(l->displayName());
     return {};
 }
 
@@ -387,8 +500,10 @@ QString AeEditSession::whyNotEditable(const AeTarget &t) const
     const QString label = aeEditPropertyLabel(t.property, l, t.dimension);
     if (!p.present)
         return QStringLiteral("\"%1\" has no %2").arg(l.displayName(), label);
-    if (!l.is3D && !flatProperty(t.property))
+    if (!l.is3D && !l.isCamera() && !l.isLight() && !flatProperty(t.property))
         return QStringLiteral("%1 has no effect on a 2D layer").arg(label);
+    if ((l.isCamera() || l.isLight()) && t.property == AeEditProperty::Opacity)
+        return QStringLiteral("cameras and lights have no Opacity");
     // AE reports these streams on cameras and lights but does not use them
     // (its UI hides them): writing them would be an invisible change.
     if ((l.isCamera() || l.isLight()) && t.property == AeEditProperty::Scale)
@@ -422,10 +537,16 @@ QString AeEditSession::checkValue(const AeTarget &t, const QList<double> &value)
     const int count = aeEditValueCount(t.property, t.dimension);
     if (value.size() != count)
         return QStringLiteral("%1 takes %2 value%3").arg(targetLabel(t)).arg(count).arg(count == 1 ? "" : "s");
-    const double limit = limitOf(t.property);
-    for (double v : value)
-        if (!std::isfinite(v) || std::fabs(v) > limit)
-            return QStringLiteral("%1 must be between -%2 and %2").arg(targetLabel(t)).arg(limit, 0, 'g', 7);
+    const AeValueRange range = aeEditValueRange(t.property);
+    for (double v : value) {
+        if (!std::isfinite(v) || v < range.min || v > range.max)
+            return QStringLiteral("%1 must be between %2 and %3")
+                .arg(targetLabel(t))
+                .arg(range.min, 0, 'g', 7)
+                .arg(range.max, 0, 'g', 7);
+        if (range.integer && v != std::round(v))
+            return QStringLiteral("%1 is on (1) or off (0)").arg(targetLabel(t));
+    }
     return {};
 }
 
@@ -518,8 +639,25 @@ QString AeEditSession::timeLabel(AeTime t) const
     return QStringLiteral("%1 s").arg(t.seconds(), 0, 'f', 3);
 }
 
+void AeEditSession::beginGroup()
+{
+    m_groupOpen = true;
+    m_groupPushed = false;
+}
+
+void AeEditSession::endGroup()
+{
+    m_groupOpen = false;
+    m_groupPushed = false;
+}
+
 void AeEditSession::commit(State next)
 {
+    if (m_groupOpen && m_groupPushed) {
+        m_state = std::move(next); // the group's undo step already holds the state before it
+        return;
+    }
+    m_groupPushed = m_groupOpen;
     m_undo.push_back(std::move(m_state));
     if (m_undo.size() > kMaxUndo)
         m_undo.removeFirst();
@@ -776,8 +914,228 @@ QString AeEditSession::setParent(qint64 layerId, qint64 parentId, AeParentMode m
     return {};
 }
 
+// --- Layer settings ------------------------------------------------------------
+
+QList<qint64> AeEditSession::orderOf(const AeCompSnapshot &snap)
+{
+    QList<const AeLayer *> sorted;
+    for (const AeLayer &l : snap.layers)
+        sorted << &l;
+    std::stable_sort(sorted.begin(), sorted.end(), [](const AeLayer *a, const AeLayer *b) { return a->index < b->index; });
+    QList<qint64> ids;
+    for (const AeLayer *l : sorted)
+        ids << l->id;
+    return ids;
+}
+
+QList<qint64> AeEditSession::baseOrder() const
+{
+    return orderOf(m_base);
+}
+
+QSet<qint64> AeEditSession::movedLayers() const
+{
+    // The layers that move: all but the longest run that keeps its AE order
+    // (the others only shift around them).
+    QSet<qint64> moved;
+    if (m_state.order.isEmpty())
+        return moved;
+    const QList<qint64> base = baseOrder();
+    QList<int> seq;
+    for (const qint64 id : m_state.order)
+        seq << static_cast<int>(base.indexOf(id));
+    QList<int> tails, tailAt, prev(seq.size(), -1);
+    for (int i = 0; i < seq.size(); ++i) {
+        const auto pos = std::lower_bound(tails.begin(), tails.end(), seq[i]) - tails.begin();
+        if (pos == tails.size()) {
+            tails << seq[i];
+            tailAt << i;
+        } else {
+            tails[pos] = seq[i];
+            tailAt[pos] = i;
+        }
+        prev[i] = pos > 0 ? tailAt[pos - 1] : -1;
+    }
+    QSet<int> keep;
+    for (int i = tailAt.isEmpty() ? -1 : tailAt.last(); i >= 0; i = prev[i])
+        keep.insert(i);
+    for (int i = 0; i < seq.size(); ++i)
+        if (!keep.contains(i))
+            moved.insert(m_state.order[i]);
+    return moved;
+}
+
+QList<qint64> AeEditSession::orderAfterEdits() const
+{
+    return m_state.order.isEmpty() ? baseOrder() : m_state.order;
+}
+
+QString AeEditSession::nameAfterEdits(qint64 layerId) const
+{
+    if (m_state.names.contains(layerId))
+        return m_state.names.value(layerId);
+    const AeLayer *l = layer(layerId);
+    return l ? l->displayName() : QString();
+}
+
+bool AeEditSession::switchAfterEdits(qint64 layerId, AeLayerSwitch which) const
+{
+    const QMap<qint64, bool> &edits = which == AeLayerSwitch::Video ? m_state.video : m_state.locks;
+    if (edits.contains(layerId))
+        return edits.value(layerId);
+    const AeLayer *l = layer(layerId);
+    return l && switchOf(*l, which);
+}
+
+bool AeEditSession::isSettingEdited(qint64 layerId, AeLayerSetting setting) const
+{
+    switch (setting) {
+    case AeLayerSetting::Parent: return m_state.parents.contains(layerId);
+    case AeLayerSetting::Name: return m_state.names.contains(layerId);
+    case AeLayerSetting::Video: return m_state.video.contains(layerId);
+    case AeLayerSetting::Locked: return m_state.locks.contains(layerId);
+    case AeLayerSetting::Order: {
+        if (m_state.order.isEmpty())
+            return false;
+        if (layerId == 0)
+            return true;
+        return movedLayers().contains(layerId);
+    }
+    case AeLayerSetting::None: break;
+    }
+    return false;
+}
+
+bool AeEditSession::isSettingConflicted(qint64 layerId, AeLayerSetting setting) const
+{
+    if (setting == AeLayerSetting::Parent)
+        return m_parentConflicts.contains(layerId);
+    if (setting == AeLayerSetting::Order)
+        return m_settingConflicts.contains({0, AeLayerSetting::Order});
+    return m_settingConflicts.contains({layerId, setting});
+}
+
+QString AeEditSession::setName(qint64 layerId, const QString &name)
+{
+    QString why = whyNotEditableLayer(layerId);
+    if (!why.isEmpty())
+        return why;
+    const AeLayer &l = *layer(layerId);
+    if (name.trimmed().isEmpty())
+        return QStringLiteral("a layer name cannot be empty");
+    if (name.size() > kMaxNameLength)
+        return QStringLiteral("a layer name can have at most %1 characters").arg(kMaxNameLength);
+    for (const QChar c : name)
+        if (c.category() == QChar::Other_Control)
+            return QStringLiteral("a layer name cannot contain line breaks or control characters");
+    if (name == nameAfterEdits(layerId))
+        return {};
+    State next = m_state;
+    // A layer that shows its source name keeps showing it.
+    if (name == l.name || (l.name.isEmpty() && name == l.displayName()))
+        next.names.remove(layerId);
+    else
+        next.names.insert(layerId, name);
+    commit(std::move(next));
+    m_settingConflicts.remove({layerId, AeLayerSetting::Name});
+    return {};
+}
+
+QString AeEditSession::setSwitch(qint64 layerId, AeLayerSwitch which, bool on)
+{
+    if (!m_hasBase)
+        return QStringLiteral("no composition has been read");
+    const AeLayer *l = layer(layerId);
+    if (!l)
+        return QStringLiteral("the layer is not in this composition");
+    // Locking and unlocking work on locked layers; the video switch does not
+    // (AE's UI refuses a locked layer's changes, and so does RAF 3D).
+    if (which == AeLayerSwitch::Video) {
+        const QString why = whyNotEditableLayer(layerId);
+        if (!why.isEmpty())
+            return why;
+    }
+    if (switchAfterEdits(layerId, which) == on)
+        return {};
+    State next = m_state;
+    QMap<qint64, bool> &edits = which == AeLayerSwitch::Video ? next.video : next.locks;
+    if (switchOf(*l, which) == on)
+        edits.remove(layerId);
+    else
+        edits.insert(layerId, on);
+    commit(std::move(next));
+    m_settingConflicts.remove({layerId, settingOf(which)});
+    return {};
+}
+
+QString AeEditSession::setOrder(const QList<qint64> &topToBottom)
+{
+    if (!m_hasBase)
+        return QStringLiteral("no composition has been read");
+    const QList<qint64> base = baseOrder();
+    QList<qint64> a = topToBottom, b = base;
+    std::sort(a.begin(), a.end());
+    std::sort(b.begin(), b.end());
+    if (a != b)
+        return QStringLiteral("the new order must list every layer of the composition once");
+    const QList<qint64> current = orderAfterEdits();
+    if (topToBottom == current)
+        return {};
+    // A locked layer cannot be moved (as in AE's UI); it only shifts when
+    // other layers move past it. Any order that keeps the locked layers in
+    // the same order among themselves is reached by moving unlocked layers
+    // only, which is what the Bridge does.
+    QList<qint64> lockedBefore, lockedAfter;
+    for (const qint64 id : current)
+        if (switchAfterEdits(id, AeLayerSwitch::Locked))
+            lockedBefore << id;
+    for (const qint64 id : topToBottom)
+        if (switchAfterEdits(id, AeLayerSwitch::Locked))
+            lockedAfter << id;
+    if (lockedBefore != lockedAfter)
+        return QStringLiteral("locked layers cannot be moved past each other; unlock them first");
+    State next = m_state;
+    next.order = topToBottom == base ? QList<qint64>{} : topToBottom;
+    commit(std::move(next));
+    m_settingConflicts.remove({0, AeLayerSetting::Order});
+    return {};
+}
+
+QString AeEditSession::moveLayers(const QList<qint64> &layerIds, int index)
+{
+    if (!m_hasBase)
+        return QStringLiteral("no composition has been read");
+    const QList<qint64> current = orderAfterEdits();
+    QList<qint64> moving;
+    for (const qint64 id : current)
+        if (layerIds.contains(id))
+            moving << id;
+    if (moving.isEmpty() || moving.size() != QSet<qint64>(layerIds.begin(), layerIds.end()).size())
+        return QStringLiteral("the layers are not in this composition");
+    for (const qint64 id : moving) {
+        const QString why = whyNotEditableLayer(id);
+        if (!why.isEmpty())
+            return why;
+    }
+    // `index` counts positions in the current stack; layers above it that
+    // move do not count.
+    int insertAt = std::clamp(index, 0, static_cast<int>(current.size()));
+    for (int i = 0; i < std::min(insertAt, static_cast<int>(current.size())); ++i)
+        if (moving.contains(current[i]))
+            --insertAt;
+    QList<qint64> rest;
+    for (const qint64 id : current)
+        if (!moving.contains(id))
+            rest << id;
+    insertAt = std::clamp(insertAt, 0, static_cast<int>(rest.size()));
+    QList<qint64> order = rest.mid(0, insertAt);
+    order << moving << rest.mid(insertAt);
+    return setOrder(order);
+}
+
 bool AeEditSession::undo()
 {
+    m_groupPushed = false; // undoing inside a group starts it afresh
     if (m_undo.isEmpty())
         return false;
     m_state = m_undo.takeLast();
@@ -787,15 +1145,18 @@ bool AeEditSession::undo()
 
 void AeEditSession::discard()
 {
+    m_groupPushed = false;
     m_state = {};
     m_undo.clear();
     m_conflicts.clear();
     m_parentConflicts.clear();
+    m_settingConflicts.clear();
 }
 
 int AeEditSession::editCount() const
 {
-    qsizetype n = m_state.values.size() + m_state.parents.size();
+    qsizetype n = m_state.values.size() + m_state.parents.size() + m_state.names.size() + m_state.video.size() +
+                  m_state.locks.size() + (m_state.order.isEmpty() ? 0 : 1);
     for (const auto &k : m_state.keys)
         n += k.size();
     return static_cast<int>(n);
@@ -803,7 +1164,8 @@ int AeEditSession::editCount() const
 
 bool AeEditSession::hasEdits(qint64 layerId) const
 {
-    if (m_state.parents.contains(layerId))
+    if (m_state.parents.contains(layerId) || m_state.names.contains(layerId) || m_state.video.contains(layerId) ||
+        m_state.locks.contains(layerId) || isSettingEdited(layerId, AeLayerSetting::Order))
         return true;
     for (auto it = m_state.values.cbegin(); it != m_state.values.cend(); ++it)
         if (it.key().layerId == layerId)
@@ -851,6 +1213,22 @@ QStringList AeEditSession::describe() const
                         m_state.parentModes.value(it.key()) == AeParentMode::KeepPosition
                             ? QStringLiteral(" (keeping its position)")
                             : QStringLiteral(" (keeping its values)"));
+    }
+    for (auto it = m_state.names.cbegin(); it != m_state.names.cend(); ++it)
+        out << QStringLiteral("\"%1\" renamed \"%2\"").arg(layerLabel(it.key()), it.value());
+    for (auto it = m_state.video.cbegin(); it != m_state.video.cend(); ++it)
+        out << QStringLiteral("\"%1\" video %2").arg(layerLabel(it.key()), it.value() ? QStringLiteral("on")
+                                                                                       : QStringLiteral("off"));
+    for (auto it = m_state.locks.cbegin(); it != m_state.locks.cend(); ++it)
+        out << QStringLiteral("\"%1\" %2").arg(layerLabel(it.key()), it.value() ? QStringLiteral("locked")
+                                                                                 : QStringLiteral("unlocked"));
+    if (!m_state.order.isEmpty()) {
+        const QSet<qint64> movedIds = movedLayers();
+        QStringList moved;
+        for (qsizetype i = 0; i < m_state.order.size(); ++i)
+            if (movedIds.contains(m_state.order[i]))
+                moved << QStringLiteral("\"%1\" to %2").arg(layerLabel(m_state.order[i])).arg(i + 1);
+        out << QStringLiteral("layer order: %1").arg(moved.join(QStringLiteral(", ")));
     }
     for (auto it = m_state.values.cbegin(); it != m_state.values.cend(); ++it)
         out << QStringLiteral("%1: %2").arg(targetLabel(it.key()), num(it.value()));
@@ -906,7 +1284,8 @@ AeCompSnapshot AeEditSession::preview() const
                     p.value.push_back(it.value()[i]);
             }
         }
-        changed.insert(l->id);
+        if (transformProperty(it.key().property)) // Opacity and camera/light options move nothing
+            changed.insert(l->id);
     }
     for (auto it = m_state.keys.cbegin(); it != m_state.keys.cend(); ++it) {
         AeLayer *l = findLayer(snap, it.key().layerId);
@@ -951,13 +1330,30 @@ AeCompSnapshot AeEditSession::preview() const
                 }
             }
         }
-        changed.insert(l->id);
+        if (transformProperty(it.key().property)) // Opacity and camera/light options move nothing
+            changed.insert(l->id);
     }
     for (auto it = m_state.parents.cbegin(); it != m_state.parents.cend(); ++it)
         if (AeLayer *l = findLayer(snap, it.key())) {
             l->parentId = it.value();
             changed.insert(l->id);
         }
+    // Layer settings: they do not move anything (the video switch only hides).
+    for (auto it = m_state.names.cbegin(); it != m_state.names.cend(); ++it)
+        if (AeLayer *l = findLayer(snap, it.key()))
+            l->name = it.value();
+    for (auto it = m_state.video.cbegin(); it != m_state.video.cend(); ++it)
+        if (AeLayer *l = findLayer(snap, it.key()))
+            setSwitchOf(*l, AeLayerSwitch::Video, it.value());
+    for (auto it = m_state.locks.cbegin(); it != m_state.locks.cend(); ++it)
+        if (AeLayer *l = findLayer(snap, it.key()))
+            setSwitchOf(*l, AeLayerSwitch::Locked, it.value());
+    if (!m_state.order.isEmpty() && m_state.order.size() == snap.layers.size()) {
+        for (AeLayer &l : snap.layers)
+            l.index = static_cast<int>(m_state.order.indexOf(l.id));
+        std::stable_sort(snap.layers.begin(), snap.layers.end(),
+                         [](const AeLayer &a, const AeLayer &b) { return a.index < b.index; });
+    }
     // AE's matrices describe the comp before the edits: drop them for every
     // layer that moves (changed itself or below a changed layer).
     for (AeLayer &l : snap.layers) {
@@ -983,6 +1379,30 @@ AeCommitPlan AeEditSession::plan(const QString &label) const
         if (t.dimension >= 0)
             op.insert(QStringLiteral("dimension"), t.dimension);
     };
+    auto switchOp = [&](qint64 id, AeLayerSwitch which, bool on) {
+        const AeLayer *l = layer(id);
+        ops.push_back(QJsonObject{
+            {QStringLiteral("op"), QStringLiteral("setSwitch")},
+            {QStringLiteral("layerId"), static_cast<double>(id)},
+            {QStringLiteral("switch"), which == AeLayerSwitch::Video ? QStringLiteral("video") : QStringLiteral("locked")},
+            {QStringLiteral("value"), on},
+            {QStringLiteral("expect"), QJsonObject{{QStringLiteral("value"), l ? switchOf(*l, which) : !on}}}});
+    };
+    // 0. Unlocks first: everything after may touch those layers. A layer
+    // locked in AE that was unlocked, edited and locked again in RAF 3D is
+    // unlocked for the commit and locked again at its end (as in AE's UI);
+    // its lock is unchanged in the end.
+    QList<qint64> relock;
+    for (const AeLayer &l : m_base.layers) {
+        const bool unlocking = m_state.locks.contains(l.id) && !m_state.locks.value(l.id);
+        const bool touched = l.locked && !m_state.locks.contains(l.id) && hasEdits(l.id);
+        if (unlocking)
+            switchOp(l.id, AeLayerSwitch::Locked, false);
+        else if (touched) {
+            switchOp(l.id, AeLayerSwitch::Locked, false);
+            relock << l.id;
+        }
+    }
     // 1. Parenting (AE keeps the layer's values; KeepPosition values follow).
     for (auto it = m_state.parents.cbegin(); it != m_state.parents.cend(); ++it) {
         const AeLayer *l = layer(it.key());
@@ -992,6 +1412,25 @@ AeCommitPlan AeEditSession::plan(const QString &label) const
                        {QStringLiteral("expect"),
                         QJsonObject{{QStringLiteral("parentId"), static_cast<double>(l ? l->parentId : 0)}}}};
         ops.push_back(op);
+    }
+    // 1b. Names and the layer order.
+    for (auto it = m_state.names.cbegin(); it != m_state.names.cend(); ++it) {
+        const AeLayer *l = layer(it.key());
+        ops.push_back(QJsonObject{{QStringLiteral("op"), QStringLiteral("setName")},
+                                  {QStringLiteral("layerId"), static_cast<double>(it.key())},
+                                  {QStringLiteral("name"), it.value()},
+                                  {QStringLiteral("expect"),
+                                   QJsonObject{{QStringLiteral("name"), l ? l->name : QString()}}}});
+    }
+    if (!m_state.order.isEmpty()) {
+        QJsonArray order, expect;
+        for (const qint64 id : m_state.order)
+            order.push_back(static_cast<double>(id));
+        for (const qint64 id : baseOrder())
+            expect.push_back(static_cast<double>(id));
+        ops.push_back(QJsonObject{{QStringLiteral("op"), QStringLiteral("setOrder")},
+                                  {QStringLiteral("order"), order},
+                                  {QStringLiteral("expect"), QJsonObject{{QStringLiteral("order"), expect}}}});
     }
     // 2. Static values.
     for (auto it = m_state.values.cbegin(); it != m_state.values.cend(); ++it) {
@@ -1044,6 +1483,15 @@ AeCommitPlan AeEditSession::plan(const QString &label) const
             }
         }
 
+    // 4. Video switches, then locks last.
+    for (auto it = m_state.video.cbegin(); it != m_state.video.cend(); ++it)
+        switchOp(it.key(), AeLayerSwitch::Video, it.value());
+    for (auto it = m_state.locks.cbegin(); it != m_state.locks.cend(); ++it)
+        if (it.value())
+            switchOp(it.key(), AeLayerSwitch::Locked, true);
+    for (const qint64 id : std::as_const(relock))
+        switchOp(id, AeLayerSwitch::Locked, true); // expects AE's state as read (locked), like every op
+
     AeCommitPlan plan;
     plan.opCount = static_cast<int>(ops.size());
     plan.params = QJsonObject{{QStringLiteral("compId"), static_cast<double>(m_base.comp.id)},
@@ -1065,6 +1513,28 @@ AeVerification AeEditSession::verify(const AeCompSnapshot &after) const
         const AeLayer *l = findLayer(after, it.key());
         if (!l || l->parentId != it.value())
             v.notApplied << QStringLiteral("\"%1\" parent").arg(layer(it.key())->displayName());
+    }
+    for (auto it = m_state.names.cbegin(); it != m_state.names.cend(); ++it) {
+        ++v.checked;
+        const AeLayer *l = findLayer(after, it.key());
+        if (!l || l->displayName() != it.value())
+            v.notApplied << QStringLiteral("\"%1\" name").arg(layerLabel(it.key()));
+    }
+    for (const auto *edits : {&m_state.video, &m_state.locks}) {
+        const AeLayerSwitch which = edits == &m_state.video ? AeLayerSwitch::Video : AeLayerSwitch::Locked;
+        for (auto it = edits->cbegin(); it != edits->cend(); ++it) {
+            ++v.checked;
+            const AeLayer *l = findLayer(after, it.key());
+            if (!l || switchOf(*l, which) != it.value())
+                v.notApplied << QStringLiteral("\"%1\" %2").arg(layerLabel(it.key()),
+                                                                 which == AeLayerSwitch::Video ? QStringLiteral("video switch")
+                                                                                               : QStringLiteral("lock"));
+        }
+    }
+    if (!m_state.order.isEmpty()) {
+        ++v.checked;
+        if (orderOf(after) != m_state.order)
+            v.notApplied << QStringLiteral("layer order");
     }
     for (auto it = m_state.values.cbegin(); it != m_state.values.cend(); ++it) {
         ++v.checked;
@@ -1107,10 +1577,15 @@ AeVerification AeEditSession::verify(const AeCompSnapshot &after) const
             v.unexpected << name + QStringLiteral(" is gone");
             continue;
         }
-        if (a->index != b.index)
+        if (m_state.order.isEmpty() && a->index != b.index)
             v.unexpected << name + QStringLiteral(" moved in the layer stack");
-        if (a->name != b.name || a->flags != b.flags || !nearly(a->inPoint, b.inPoint) ||
-            !nearly(a->duration, b.duration))
+        QStringList flagsBefore = b.flags, flagsAfter = a->flags;
+        for (const auto &[edits, flag] : {std::pair{&m_state.video, QStringLiteral("videoActive")},
+                                          std::pair{&m_state.locks, QStringLiteral("locked")}})
+            if (edits->contains(b.id))
+                flagsBefore.removeAll(flag), flagsAfter.removeAll(flag);
+        if ((!m_state.names.contains(b.id) && a->name != b.name) || flagsBefore != flagsAfter ||
+            !nearly(a->inPoint, b.inPoint) || !nearly(a->duration, b.duration))
             v.unexpected << name + QStringLiteral(" layer settings");
         if (!m_state.parents.contains(b.id) && a->parentId != b.parentId)
             v.unexpected << name + QStringLiteral(" parent");
@@ -1198,10 +1673,29 @@ AeRebaseResult AeEditSession::rebase(const AeCompSnapshot &newBase)
         const AeLayer *n = findLayer(newBase, id);
         return !o || !n || o->parentId != n->parentId;
     };
+    const auto settingChanged = [&](qint64 id, AeLayerSetting setting) {
+        const AeLayer *o = findLayer(m_base, id);
+        const AeLayer *n = findLayer(newBase, id);
+        if (!o || !n)
+            return true;
+        switch (setting) {
+        case AeLayerSetting::Name: return o->name != n->name;
+        case AeLayerSetting::Video: return o->videoActive != n->videoActive;
+        case AeLayerSetting::Locked: return o->locked != n->locked;
+        default: return false;
+        }
+    };
     const auto conflict = [&](const AeTarget &t, const QString &message) {
         if (!m_conflicts.contains(t))
             r.conflicts << targetLabel(t) + QStringLiteral(": ") + message;
         m_conflicts.insert(t, message);
+    };
+    const auto settingConflict = [&](qint64 id, AeLayerSetting setting, const QString &message) {
+        if (!m_settingConflicts.contains({id, setting}))
+            r.conflicts << (setting == AeLayerSetting::Order
+                                ? QStringLiteral("layer order: ") + message
+                                : QStringLiteral("\"%1\" %2: %3").arg(layerLabel(id), settingName(setting), message));
+        m_settingConflicts.insert({id, setting}, message);
     };
     const auto parentConflict = [&](qint64 id, const QString &message) {
         if (!m_parentConflicts.contains(id))
@@ -1218,6 +1712,14 @@ AeRebaseResult AeEditSession::rebase(const AeCompSnapshot &newBase)
             stale = changed(it.key()) || lockedNow(it.key().layerId);
         for (auto it = old.parents.cbegin(); it != old.parents.cend() && !stale; ++it)
             stale = parentMoved(it.key()) || (it.value() && !findLayer(newBase, it.value())) || lockedNow(it.key());
+        for (auto it = old.names.cbegin(); it != old.names.cend() && !stale; ++it)
+            stale = settingChanged(it.key(), AeLayerSetting::Name) || lockedNow(it.key());
+        for (auto it = old.video.cbegin(); it != old.video.cend() && !stale; ++it)
+            stale = settingChanged(it.key(), AeLayerSetting::Video) || lockedNow(it.key());
+        for (auto it = old.locks.cbegin(); it != old.locks.cend() && !stale; ++it)
+            stale = settingChanged(it.key(), AeLayerSetting::Locked);
+        if (!old.order.isEmpty() && !stale)
+            stale = orderOf(newBase) != baseOrder();
         if (stale) {
             r.undoCleared = true;
             break;
@@ -1233,9 +1735,17 @@ AeRebaseResult AeEditSession::rebase(const AeCompSnapshot &newBase)
         layers.insert(it.key().layerId);
     for (auto it = m_state.parents.cbegin(); it != m_state.parents.cend(); ++it)
         layers.insert(it.key());
+    for (const auto *edits : {&m_state.video, &m_state.locks})
+        for (auto it = edits->cbegin(); it != edits->cend(); ++it)
+            layers.insert(it.key());
+    for (auto it = m_state.names.cbegin(); it != m_state.names.cend(); ++it)
+        layers.insert(it.key());
     for (const qint64 id : std::as_const(layers)) {
         if (findLayer(newBase, id))
             continue;
+        next.names.remove(id);
+        next.video.remove(id);
+        next.locks.remove(id);
         for (auto it = next.values.begin(); it != next.values.end();)
             it = it.key().layerId == id ? next.values.erase(it) : std::next(it);
         for (auto it = next.keys.begin(); it != next.keys.end();)
@@ -1340,6 +1850,56 @@ AeRebaseResult AeEditSession::rebase(const AeCompSnapshot &newBase)
         ++it;
     }
 
+    // 5. Layer settings. A switch AE changed can only have changed to what
+    // the edit asks (it has two states), so that edit is done.
+    for (auto it = next.names.begin(); it != next.names.end();) {
+        const qint64 id = it.key();
+        const AeLayer *n = findLayer(newBase, id);
+        if (settingChanged(id, AeLayerSetting::Name)) {
+            if (n->displayName() == it.value()) {
+                r.alreadyInAe << QStringLiteral("\"%1\" name").arg(layerLabel(id));
+                m_settingConflicts.remove({id, AeLayerSetting::Name});
+                it = next.names.erase(it);
+                continue;
+            }
+            settingConflict(id, AeLayerSetting::Name,
+                            QStringLiteral("After Effects renamed it \"%1\"").arg(n->displayName()));
+        } else if (lockedNow(id)) {
+            settingConflict(id, AeLayerSetting::Name, QStringLiteral("the layer was locked in After Effects"));
+        }
+        ++it;
+    }
+    for (auto *edits : {&next.video, &next.locks}) {
+        const AeLayerSetting setting = edits == &next.video ? AeLayerSetting::Video : AeLayerSetting::Locked;
+        for (auto it = edits->begin(); it != edits->end();) {
+            const qint64 id = it.key();
+            if (settingChanged(id, setting)) {
+                r.alreadyInAe << QStringLiteral("\"%1\" %2").arg(layerLabel(id), settingName(setting));
+                m_settingConflicts.remove({id, setting});
+                it = edits->erase(it);
+                continue;
+            }
+            if (setting == AeLayerSetting::Video && lockedNow(id))
+                settingConflict(id, setting, QStringLiteral("the layer was locked in After Effects"));
+            ++it;
+        }
+    }
+    if (!next.order.isEmpty()) {
+        const QList<qint64> aeNow = orderOf(newBase);
+        if (aeNow != baseOrder()) {
+            if (aeNow == next.order) {
+                r.alreadyInAe << QStringLiteral("layer order");
+                m_settingConflicts.remove({0, AeLayerSetting::Order});
+                next.order.clear();
+            } else {
+                settingConflict(0, AeLayerSetting::Order,
+                                aeNow.size() != next.order.size()
+                                    ? QStringLiteral("layers were added or deleted in After Effects")
+                                    : QStringLiteral("After Effects changed the layer order"));
+            }
+        }
+    }
+
     m_base = newBase;
     m_state = std::move(next);
     if (r.undoCleared)
@@ -1369,6 +1929,11 @@ void AeEditSession::pruneConflicts()
                                                                                  : m_conflicts.erase(it);
     for (auto it = m_parentConflicts.begin(); it != m_parentConflicts.end();)
         it = m_state.parents.contains(it.key()) ? std::next(it) : m_parentConflicts.erase(it);
+    for (auto it = m_settingConflicts.begin(); it != m_settingConflicts.end();) {
+        const bool exists = it.key().second == AeLayerSetting::Order ? !m_state.order.isEmpty()
+                                                                     : isSettingEdited(it.key().first, it.key().second);
+        it = exists ? std::next(it) : m_settingConflicts.erase(it);
+    }
 }
 
 QList<AeConflict> AeEditSession::conflicts() const
@@ -1379,6 +1944,16 @@ QList<AeConflict> AeEditSession::conflicts() const
         c.parent = true;
         c.layerId = it.key();
         c.label = QStringLiteral("\"%1\" parent").arg(layerLabel(it.key()));
+        c.message = it.value();
+        out << c;
+    }
+    for (auto it = m_settingConflicts.cbegin(); it != m_settingConflicts.cend(); ++it) {
+        AeConflict c;
+        c.setting = it.key().second;
+        c.layerId = it.key().first;
+        c.label = c.setting == AeLayerSetting::Order
+                      ? QStringLiteral("Layer order")
+                      : QStringLiteral("\"%1\" %2").arg(layerLabel(c.layerId), settingName(c.setting));
         c.message = it.value();
         out << c;
     }
@@ -1404,6 +1979,28 @@ bool AeEditSession::isConflicted(const AeTarget &t) const
 
 QString AeEditSession::keepMine(const AeConflict &c)
 {
+    if (c.setting != AeLayerSetting::None && c.setting != AeLayerSetting::Parent) {
+        const SettingKey key{c.setting == AeLayerSetting::Order ? 0 : c.layerId, c.setting};
+        if (c.setting == AeLayerSetting::Order) {
+            QList<qint64> mine = m_state.order, ae = baseOrder();
+            std::sort(mine.begin(), mine.end());
+            std::sort(ae.begin(), ae.end());
+            if (!m_state.order.isEmpty() && mine != ae)
+                return QStringLiteral("layers were added or deleted in After Effects; order them again");
+            if (m_state.order == baseOrder()) {
+                State next = m_state;
+                next.order.clear();
+                commit(std::move(next));
+            }
+        } else if (c.setting != AeLayerSetting::Locked) {
+            const QString why = whyNotEditableLayer(c.layerId);
+            if (!why.isEmpty())
+                return why;
+        }
+        m_settingConflicts.remove(key);
+        pruneConflicts();
+        return {};
+    }
     AeEditSession tmp = *this;
     if (c.parent) {
         if (!m_state.parents.contains(c.layerId)) {
@@ -1454,7 +2051,16 @@ QString AeEditSession::keepMine(const AeConflict &c)
 void AeEditSession::takeAe(const AeConflict &c)
 {
     State next = m_state;
-    if (c.parent) {
+    if (c.setting != AeLayerSetting::None && c.setting != AeLayerSetting::Parent) {
+        switch (c.setting) {
+        case AeLayerSetting::Name: next.names.remove(c.layerId); break;
+        case AeLayerSetting::Video: next.video.remove(c.layerId); break;
+        case AeLayerSetting::Locked: next.locks.remove(c.layerId); break;
+        case AeLayerSetting::Order: next.order.clear(); break;
+        default: break;
+        }
+        m_settingConflicts.remove({c.setting == AeLayerSetting::Order ? 0 : c.layerId, c.setting});
+    } else if (c.parent) {
         if (next.parentModes.value(c.layerId) == AeParentMode::KeepPosition) {
             // The values that kept it in place mean nothing without the parent.
             for (AeEditProperty p : {AeEditProperty::Position, AeEditProperty::Scale, AeEditProperty::Orientation,
@@ -1541,8 +2147,28 @@ QJsonObject AeEditSession::exportEdits() const
     for (auto it = m_parentConflicts.cbegin(); it != m_parentConflicts.cend(); ++it)
         parentConflicts.push_back(QJsonObject{{QStringLiteral("layerId"), static_cast<double>(it.key())},
                                               {QStringLiteral("message"), it.value()}});
+    QJsonArray settings, settingConflicts, order;
+    for (auto it = m_state.names.cbegin(); it != m_state.names.cend(); ++it)
+        settings.push_back(QJsonObject{{QStringLiteral("layerId"), static_cast<double>(it.key())},
+                                       {QStringLiteral("setting"), QStringLiteral("name")},
+                                       {QStringLiteral("value"), it.value()}});
+    for (const auto *edits : {&m_state.locks, &m_state.video})
+        for (auto it = edits->cbegin(); it != edits->cend(); ++it)
+            settings.push_back(QJsonObject{
+                {QStringLiteral("layerId"), static_cast<double>(it.key())},
+                {QStringLiteral("setting"), edits == &m_state.video ? QStringLiteral("video") : QStringLiteral("locked")},
+                {QStringLiteral("value"), it.value()}});
+    for (const qint64 id : m_state.order)
+        order.push_back(static_cast<double>(id));
+    for (auto it = m_settingConflicts.cbegin(); it != m_settingConflicts.cend(); ++it)
+        settingConflicts.push_back(QJsonObject{{QStringLiteral("layerId"), static_cast<double>(it.key().first)},
+                                               {QStringLiteral("setting"), settingName(it.key().second)},
+                                               {QStringLiteral("message"), it.value()}});
     return QJsonObject{{QStringLiteral("format"), QStringLiteral("raf3d-ae-edits")},
-                       {QStringLiteral("version"), 1},
+                       {QStringLiteral("version"), 2},
+                       {QStringLiteral("settings"), settings},
+                       {QStringLiteral("order"), order},
+                       {QStringLiteral("settingConflicts"), settingConflicts},
                        {QStringLiteral("base"),
                         QJsonObject{{QStringLiteral("comp"), m_base.comp.record}, {QStringLiteral("layers"), layers}}},
                        {QStringLiteral("values"), values},
@@ -1559,9 +2185,10 @@ QStringList AeEditSession::importEdits(const QJsonObject &json, QString *error)
             *error = why;
         return QStringList{};
     };
-    if (json.value(QStringLiteral("format")).toString() != QLatin1String("raf3d-ae-edits") ||
-        json.value(QStringLiteral("version")).toInt() != 1)
-        return fail(QStringLiteral("not a RAF 3D edit file of version 1"));
+    const int version = json.value(QStringLiteral("version")).toInt();
+    if (json.value(QStringLiteral("format")).toString() != QLatin1String("raf3d-ae-edits") || version < 1 ||
+        version > 2)
+        return fail(QStringLiteral("not a RAF 3D edit file of version 1 or 2"));
     const AeParseResult parsed = parseAeComp(json.value(QStringLiteral("base")).toObject());
     if (!parsed.snapshot)
         return fail(QStringLiteral("its composition data is invalid: %1").arg(parsed.error));
@@ -1581,6 +2208,30 @@ QStringList AeEditSession::importEdits(const QJsonObject &json, QString *error)
         if (!why.isEmpty())
             failed << what + QStringLiteral(": ") + why;
     };
+    // Settings in commit order: unlocks first (they make the rest editable).
+    const QJsonArray settings = json.value(QStringLiteral("settings")).toArray();
+    auto applySettings = [&](bool lockPass, bool lockValue) {
+        for (const QJsonValue &v : settings) {
+            const QJsonObject o = v.toObject();
+            const qint64 id = static_cast<qint64>(o.value(QStringLiteral("layerId")).toDouble());
+            const auto setting = settingFromName(o.value(QStringLiteral("setting")).toString());
+            if (!setting || id <= 0) {
+                if (!lockPass && !lockValue)
+                    failed << QStringLiteral("a layer setting RAF 3D cannot read");
+                continue;
+            }
+            const QString what = QStringLiteral("\"%1\" %2").arg(layerLabel(id), settingName(*setting));
+            if (*setting == AeLayerSetting::Locked) {
+                if (lockPass && o.value(QStringLiteral("value")).toBool() == lockValue)
+                    note(what, setSwitch(id, AeLayerSwitch::Locked, lockValue));
+            } else if (!lockPass && *setting == AeLayerSetting::Name) {
+                note(what, setName(id, o.value(QStringLiteral("value")).toString()));
+            } else if (!lockPass && *setting == AeLayerSetting::Video) {
+                note(what, setSwitch(id, AeLayerSwitch::Video, o.value(QStringLiteral("value")).toBool()));
+            }
+        }
+    };
+    applySettings(true, false);
     for (const QJsonValue &v : json.value(QStringLiteral("parents")).toArray()) {
         const QJsonObject o = v.toObject();
         const qint64 id = static_cast<qint64>(o.value(QStringLiteral("layerId")).toDouble());
@@ -1624,6 +2275,21 @@ QStringList AeEditSession::importEdits(const QJsonObject &json, QString *error)
             why = setInterpolation(t, time, interp);
         }
         note(what, why);
+    }
+    applySettings(false, false);
+    if (const QJsonArray order = json.value(QStringLiteral("order")).toArray(); !order.isEmpty()) {
+        QList<qint64> ids;
+        for (const QJsonValue &v : order)
+            ids << static_cast<qint64>(v.toDouble());
+        note(QStringLiteral("layer order"), setOrder(ids));
+    }
+    applySettings(true, true);
+    for (const QJsonValue &v : json.value(QStringLiteral("settingConflicts")).toArray()) {
+        const QJsonObject o = v.toObject();
+        const auto setting = settingFromName(o.value(QStringLiteral("setting")).toString());
+        if (setting && *setting != AeLayerSetting::Parent)
+            m_settingConflicts.insert({static_cast<qint64>(o.value(QStringLiteral("layerId")).toDouble()), *setting},
+                                      o.value(QStringLiteral("message")).toString());
     }
     for (const QJsonValue &v : json.value(QStringLiteral("conflicts")).toArray()) {
         AeTarget t;

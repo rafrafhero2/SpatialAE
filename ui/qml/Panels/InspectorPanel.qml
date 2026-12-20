@@ -4,12 +4,15 @@ import QtQuick.Controls
 // Inspector: properties of the selection, or of the comp when nothing is
 // selected. Content (sections of rows) is built in C++ (SceneViewModel).
 //
-// Rows of kind "values", "key" and "parent" are editable: edits are pending
-// in SceneViewModel (shown in the scene as a preview) until Commit.
+// Rows with a kind ("values", "toggle", "color", "name", "key", "parent")
+// are editable: edits are pending in SceneViewModel (shown in the scene as a
+// preview) until Commit. With several layers selected the rows they share
+// change all of them (objectIds); values that differ show as a dash.
 PanelFrame {
     id: root
 
     required property SceneViewModel sceneModel
+    required property AppSettings settings
     // Why the last edit was refused (UI state only).
     property string editError
 
@@ -128,12 +131,18 @@ PanelFrame {
                 }
             }
 
+            // Sections and rows are repeated by count, not by the arrays
+            // themselves: a new selection or edit then updates the existing
+            // rows in place instead of destroying and re-creating them (that
+            // re-creation was most of a selection's cost), and a field being
+            // scrubbed survives the preview updates.
             Repeater {
-                model: root.sceneModel.inspectorSections
+                model: root.sceneModel.inspectorSections.length
 
                 delegate: Column {
                     id: sectionItem
-                    required property var modelData
+                    required property int index
+                    readonly property var modelData: root.sceneModel.inspectorSections[index] || ({ title: "", rows: [] })
                     width: content.width
                     spacing: 3
 
@@ -155,11 +164,13 @@ PanelFrame {
                     }
 
                     Repeater {
-                        model: sectionItem.modelData.rows
+                        model: sectionItem.modelData.rows.length
 
                         delegate: Item {
                             id: rowItem
-                            required property var modelData
+                            required property int index
+                            readonly property var modelData: sectionItem.modelData.rows[index]
+                                                             || ({ label: "", value: "", badges: [] })
                             readonly property bool fullWidth: modelData.label.length === 0
                             readonly property color toneColor: modelData.tone === "warning" ? Theme.warning
                                                              : modelData.tone === "good" ? Theme.success
@@ -200,8 +211,8 @@ PanelFrame {
                                 }
                                 Text {
                                     width: parent.width
-                                    visible: text.length > 0 && valueColumn.kind !== "values"
-                                             && valueColumn.kind !== "parent"
+                                    visible: text.length > 0 && ["values", "parent", "toggle", "color", "name"]
+                                                                    .indexOf(valueColumn.kind) < 0
                                     text: rowItem.modelData.value
                                     color: rowItem.modelData.edited ? Theme.accent : rowItem.toneColor
                                     wrapMode: Text.Wrap
@@ -210,150 +221,318 @@ PanelFrame {
                                 }
 
                                 // A property's values at the current time, and its key toggle.
-                                Row {
-                                    visible: valueColumn.kind === "values"
+                                Loader {
+                                    active: valueColumn.kind === "values"
+                                    visible: active
                                     width: parent.width
-                                    spacing: 3
-                                    Repeater {
-                                        model: valueColumn.kind === "values" ? rowItem.modelData.numbers : []
-                                        delegate: NumberField {
-                                            required property real modelData
-                                            required property int index
-                                            width: (valueColumn.width - keyToggle.width - 3 * rowItem.modelData.numbers.length)
-                                                   / Math.max(1, rowItem.modelData.numbers.length)
-                                            value: modelData
-                                            edited: !!rowItem.modelData.edited
-                                            enabled: valueColumn.editable
-                                            ToolTip.visible: hovered && !enabled && (rowItem.modelData.reason || "").length > 0
+                                    sourceComponent: Row {
+                                        width: parent.width
+                                        spacing: 3
+                                        Repeater {
+                                            model: rowItem.modelData.numbers ? rowItem.modelData.numbers.length : 0
+                                            delegate: NumberField {
+                                                required property int index
+                                                width: (valueColumn.width - keyToggle.width - 22 - 3 * rowItem.modelData.numbers.length)
+                                                       / Math.max(1, rowItem.modelData.numbers.length)
+                                                value: rowItem.modelData.numbers ? rowItem.modelData.numbers[index] : NaN
+                                                edited: !!rowItem.modelData.edited
+                                                enabled: valueColumn.editable
+                                                ToolTip.visible: hovered && !enabled && (rowItem.modelData.reason || "").length > 0
+                                                ToolTip.delay: 500
+                                                ToolTip.text: rowItem.modelData.reason
+                                                onCommitted: v => root.report(root.sceneModel.setComponents(
+                                                                 rowItem.modelData.objectIds, rowItem.modelData.property,
+                                                                 rowItem.modelData.dimension, index, v))
+                                                // Drag to change, as in AE: one undo step per drag.
+                                                // Y (the second of X/Y/Z, or a separated Y) drags up/down.
+                                                vertical: rowItem.modelData.dimension === 1
+                                                          || (rowItem.modelData.dimension < 0 && index === 1
+                                                              && rowItem.modelData.numbers.length >= 2)
+                                                onScrubStarted: {
+                                                    const why = root.sceneModel.beginScrub(
+                                                        rowItem.modelData.objectIds, rowItem.modelData.property,
+                                                        rowItem.modelData.dimension, index)
+                                                    if (why.length > 0) {
+                                                        cancelScrub()
+                                                        root.report(why)
+                                                    }
+                                                }
+                                                minimum: rowItem.modelData.min !== undefined ? rowItem.modelData.min : -Infinity
+                                                maximum: rowItem.modelData.max !== undefined ? rowItem.modelData.max : Infinity
+                                                onScrubbed: d => root.sceneModel.scrubBy(d)
+                                                onScrubFinished: d => root.report(root.sceneModel.endScrub(d))
+                                                onScrubCanceled: root.sceneModel.cancelScrub()
+                                            }
+                                        }
+                                        Text {
+                                            width: implicitWidth
+                                            height: 22
+                                            visible: (rowItem.modelData.unit || "").length > 0
+                                            text: rowItem.modelData.unit || ""
+                                            color: Theme.textDisabled
+                                            verticalAlignment: Text.AlignVCenter
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: Theme.fontSizeSm - 1
+                                        }
+                                        Text {
+                                            id: keyToggle
+                                            width: 16
+                                            height: 22
+                                            text: rowItem.modelData.keyHere ? "\u25c6" : "\u25c7"
+                                            color: !rowItem.modelData.canKey ? Theme.textDisabled
+                                                 : rowItem.modelData.keyed ? Theme.warning : Theme.textSecondary
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
+                                            font.pixelSize: Theme.fontSizeMd
+                                            MouseArea {
+                                                id: keyMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                enabled: !!rowItem.modelData.canKey
+                                                onClicked: root.report(root.sceneModel.toggleKeyAtCurrentTime(
+                                                               rowItem.modelData.objectId, rowItem.modelData.property,
+                                                               rowItem.modelData.dimension))
+                                            }
+                                            ToolTip.visible: keyMouse.containsMouse
                                             ToolTip.delay: 500
-                                            ToolTip.text: rowItem.modelData.reason
-                                            onCommitted: v => root.report(root.sceneModel.setComponent(
-                                                             rowItem.modelData.objectId, rowItem.modelData.property,
-                                                             rowItem.modelData.dimension, index, v))
+                                            ToolTip.text: rowItem.modelData.keyHere
+                                                          ? qsTr("Remove the keyframe at the current time")
+                                                          : qsTr("Add a keyframe at the current time")
                                         }
-                                    }
-                                    Text {
-                                        id: keyToggle
-                                        width: 16
-                                        height: 22
-                                        text: rowItem.modelData.keyHere ? "\u25c6" : "\u25c7"
-                                        color: !rowItem.modelData.canKey ? Theme.textDisabled
-                                             : rowItem.modelData.keyed ? Theme.warning : Theme.textSecondary
-                                        horizontalAlignment: Text.AlignHCenter
-                                        verticalAlignment: Text.AlignVCenter
-                                        font.pixelSize: Theme.fontSizeMd
-                                        MouseArea {
-                                            id: keyMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            enabled: !!rowItem.modelData.canKey
-                                            onClicked: root.report(root.sceneModel.toggleKeyAtCurrentTime(
-                                                           rowItem.modelData.objectId, rowItem.modelData.property,
-                                                           rowItem.modelData.dimension))
-                                        }
-                                        ToolTip.visible: keyMouse.containsMouse
-                                        ToolTip.delay: 500
-                                        ToolTip.text: rowItem.modelData.keyHere
-                                                      ? qsTr("Remove the keyframe at the current time")
-                                                      : qsTr("Add a keyframe at the current time")
                                     }
                                 }
 
                                 // One keyframe: interpolation, Easy Ease, delete.
-                                Row {
-                                    visible: valueColumn.kind === "key"
+                                Loader {
+                                    active: valueColumn.kind === "key"
+                                    visible: active
                                     width: parent.width
-                                    spacing: 3
-                                    Repeater {
-                                        model: valueColumn.kind === "key" ? ["in", "out"] : []
-                                        delegate: ComboBox {
-                                            required property string modelData
-                                            readonly property string side: modelData
-                                            width: (valueColumn.width - 3) / 2
-                                            height: 22
-                                            font.pixelSize: Theme.fontSizeSm
-                                            enabled: valueColumn.editable
-                                            model: ["linear", "bezier", "hold"]
-                                            currentIndex: Math.max(0, model.indexOf(rowItem.modelData[side]))
-                                            ToolTip.visible: hovered
-                                            ToolTip.delay: 500
-                                            ToolTip.text: side === "in" ? qsTr("Incoming interpolation")
-                                                                        : qsTr("Outgoing interpolation")
-                                            onActivated: i => root.report(root.sceneModel.setKeyInterpolation(
-                                                              rowItem.modelData.objectId, rowItem.modelData.property,
-                                                              rowItem.modelData.dimension, rowItem.modelData.keyIndex,
-                                                              side === "in" ? model[i] : rowItem.modelData["in"],
-                                                              side === "out" ? model[i] : rowItem.modelData["out"]))
+                                    sourceComponent: Column {
+                                        width: parent.width
+                                        spacing: 2
+                                        Row {
+                                            width: parent.width
+                                            spacing: 3
+                                            Repeater {
+                                                model: ["in", "out"]
+                                                delegate: ComboBox {
+                                                    required property string modelData
+                                                    readonly property string side: modelData
+                                                    width: (valueColumn.width - 3) / 2
+                                                    height: 22
+                                                    font.pixelSize: Theme.fontSizeSm
+                                                    enabled: valueColumn.editable
+                                                    model: ["linear", "bezier", "hold"]
+                                                    currentIndex: Math.max(0, model.indexOf(rowItem.modelData[side]))
+                                                    ToolTip.visible: hovered
+                                                    ToolTip.delay: 500
+                                                    ToolTip.text: side === "in" ? qsTr("Incoming interpolation")
+                                                                                : qsTr("Outgoing interpolation")
+                                                    onActivated: i => root.report(root.sceneModel.setKeyInterpolation(
+                                                                      rowItem.modelData.objectId, rowItem.modelData.property,
+                                                                      rowItem.modelData.dimension, rowItem.modelData.keyIndex,
+                                                                      side === "in" ? model[i] : rowItem.modelData["in"],
+                                                                      side === "out" ? model[i] : rowItem.modelData["out"]))
+                                                }
+                                            }
+                                        }
+                                        Row {
+                                            spacing: 3
+                                            ToolbarButton {
+                                                implicitHeight: 22
+                                                text: qsTr("Easy Ease")
+                                                enabled: valueColumn.editable
+                                                toolTipText: qsTr("Bezier in and out, speed 0, 33.33 % influence (AE's Easy Ease)")
+                                                onClicked: root.report(root.sceneModel.easyEase(
+                                                               rowItem.modelData.objectId, rowItem.modelData.property,
+                                                               rowItem.modelData.dimension, rowItem.modelData.keyIndex))
+                                            }
+                                            ToolbarButton {
+                                                implicitHeight: 22
+                                                text: qsTr("Delete")
+                                                enabled: valueColumn.editable
+                                                toolTipText: qsTr("Delete this keyframe")
+                                                onClicked: root.report(root.sceneModel.deleteKey(
+                                                               rowItem.modelData.objectId, rowItem.modelData.property,
+                                                               rowItem.modelData.dimension, rowItem.modelData.keyIndex))
+                                            }
                                         }
                                     }
                                 }
-                                Row {
-                                    visible: valueColumn.kind === "key"
-                                    spacing: 3
-                                    ToolbarButton {
-                                        implicitHeight: 22
-                                        text: qsTr("Easy Ease")
+
+                                // An on/off property or layer switch.
+                                Loader {
+                                    active: valueColumn.kind === "toggle"
+                                    visible: active
+                                    width: parent.width
+                                    sourceComponent: CheckBox {
                                         enabled: valueColumn.editable
-                                        toolTipText: qsTr("Bezier in and out, speed 0, 33.33 % influence (AE's Easy Ease)")
-                                        onClicked: root.report(root.sceneModel.easyEase(
-                                                       rowItem.modelData.objectId, rowItem.modelData.property,
-                                                       rowItem.modelData.dimension, rowItem.modelData.keyIndex))
+                                        padding: 0
+                                        height: 22
+                                        font.pixelSize: Theme.fontSizeSm
+                                        text: rowItem.modelData.mixed ? qsTr("Mixed") : (rowItem.modelData.checked ? qsTr("On") : qsTr("Off"))
+                                        tristate: false
+                                        checkState: rowItem.modelData.mixed ? Qt.PartiallyChecked
+                                                  : rowItem.modelData.checked ? Qt.Checked : Qt.Unchecked
+                                        palette.windowText: rowItem.modelData.edited ? Theme.accent : Theme.textPrimary
+                                        // Mixed or off turns it on.
+                                        nextCheckState: () => rowItem.modelData.mixed || !rowItem.modelData.checked
+                                                              ? Qt.Checked : Qt.Unchecked
+                                        onClicked: {
+                                            const on = checkState === Qt.Checked
+                                            const a = rowItem.modelData.action
+                                            root.report(a === "property"
+                                                ? root.sceneModel.setComponents(rowItem.modelData.objectIds,
+                                                      rowItem.modelData.property, rowItem.modelData.dimension, 0, on ? 1 : 0)
+                                                : root.sceneModel.setLayerSwitch(rowItem.modelData.objectIds, a, on))
+                                        }
                                     }
-                                    ToolbarButton {
-                                        implicitHeight: 22
-                                        text: qsTr("Delete")
-                                        enabled: valueColumn.editable
-                                        toolTipText: qsTr("Delete this keyframe")
-                                        onClicked: root.report(root.sceneModel.deleteKey(
-                                                       rowItem.modelData.objectId, rowItem.modelData.property,
-                                                       rowItem.modelData.dimension, rowItem.modelData.keyIndex))
+                                }
+
+                                // A color (#RRGGBB; AE's alpha is kept).
+                                Loader {
+                                    active: valueColumn.kind === "color"
+                                    visible: active
+                                    width: parent.width
+                                    sourceComponent: Row {
+                                        spacing: Theme.spacingSm
+                                        Rectangle {
+                                            width: 22
+                                            height: 22
+                                            radius: Theme.radiusSm
+                                            color: rowItem.modelData.mixed ? "transparent" : (rowItem.modelData.hex || "transparent")
+                                            border.width: 1
+                                            border.color: Theme.divider
+                                        }
+                                        TextField {
+                                            width: 84
+                                            height: 22
+                                            padding: 2
+                                            leftPadding: 4
+                                            enabled: valueColumn.editable
+                                            font.family: Theme.monoFamily
+                                            font.pixelSize: Theme.fontSizeSm
+                                            color: rowItem.modelData.edited ? Theme.textPrimary : Theme.valueText
+                                            text: rowItem.modelData.mixed ? "" : (rowItem.modelData.hex || "")
+                                            placeholderText: rowItem.modelData.mixed ? qsTr("Mixed") : ""
+                                            validator: RegularExpressionValidator { regularExpression: /#?[0-9A-Fa-f]{0,6}/ }
+                                            onAccepted: focus = false
+                                            onEditingFinished: {
+                                                if (text.replace("#", "").toUpperCase() !== (rowItem.modelData.hex || "").replace("#", ""))
+                                                    root.report(root.sceneModel.setColor(rowItem.modelData.objectIds,
+                                                                                         rowItem.modelData.property, text))
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // The layer's name.
+                                Loader {
+                                    active: valueColumn.kind === "name"
+                                    visible: active
+                                    width: parent.width
+                                    sourceComponent: Column {
+                                        width: parent.width
+                                        spacing: 2
+                                        TextField {
+                                            id: nameField
+                                            width: parent.width
+                                            height: 24
+                                            padding: 2
+                                            leftPadding: 4
+                                            enabled: valueColumn.editable
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: Theme.fontSizeSm
+                                            color: rowItem.modelData.edited ? Theme.textPrimary : Theme.textPrimary
+                                            text: rowItem.modelData.value || ""
+                                            selectByMouse: true
+                                            onAccepted: focus = false
+                                            onEditingFinished: {
+                                                if (text !== rowItem.modelData.value) {
+                                                    const why = root.sceneModel.renameObject(rowItem.modelData.objectId, text)
+                                                    root.report(why)
+                                                    if (why.length > 0)
+                                                        text = rowItem.modelData.value
+                                                }
+                                            }
+                                            Keys.onEscapePressed: {
+                                                text = rowItem.modelData.value
+                                                focus = false
+                                            }
+                                            background: Rectangle {
+                                                color: nameField.activeFocus ? Theme.surfaceSunken
+                                                     : rowItem.modelData.edited ? Theme.accentMuted : Theme.surfaceRaised
+                                                radius: Theme.radiusSm
+                                            }
+                                        }
+                                        Text {
+                                            width: parent.width
+                                            visible: !!rowItem.modelData.edited
+                                            text: qsTr("In After Effects: %1").arg(rowItem.modelData.baseName || "")
+                                            color: Theme.textSecondary
+                                            elide: Text.ElideRight
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: Theme.fontSizeSm
+                                        }
                                     }
                                 }
 
                                 // The parent layer.
-                                Column {
-                                    visible: valueColumn.kind === "parent"
+                                Loader {
+                                    active: valueColumn.kind === "parent"
+                                    visible: active
                                     width: parent.width
-                                    spacing: 2
-                                    ComboBox {
-                                        id: parentBox
+                                    sourceComponent: Column {
                                         width: parent.width
-                                        height: 24
-                                        font.pixelSize: Theme.fontSizeSm
-                                        enabled: valueColumn.editable
-                                        textRole: "name"
-                                        valueRole: "id"
-                                        model: valueColumn.kind === "parent"
-                                               ? root.sceneModel.parentChoices(rowItem.modelData.objectId) : []
-                                        Component.onCompleted: currentIndex = indexOfValue(rowItem.modelData.parentObjectId)
-                                        onActivated: root.report(root.sceneModel.setParent(
-                                                         rowItem.modelData.objectId, currentValue, keepPosition.checked))
-                                    }
-                                    CheckBox {
-                                        id: keepPosition
-                                        visible: valueColumn.editable
-                                        text: qsTr("Keep position")
-                                        checked: true
-                                        padding: 0
-                                        font.pixelSize: Theme.fontSizeSm
-                                        ToolTip.visible: hovered
-                                        ToolTip.delay: 500
-                                        ToolTip.text: qsTr("On: also change Position, Rotation and Scale so the layer stays where it is (as AE's pick whip). Off: keep the values; the layer moves with its new parent.")
-                                    }
-                                    Text {
-                                        width: parent.width
-                                        visible: !!rowItem.modelData.edited
-                                        text: qsTr("In After Effects: %1").arg(rowItem.modelData.baseParent || "")
-                                        color: Theme.textSecondary
-                                        elide: Text.ElideRight
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: Theme.fontSizeSm
+                                        spacing: 2
+                                        ComboBox {
+                                            id: parentBox
+                                            width: parent.width
+                                            height: 24
+                                            font.pixelSize: Theme.fontSizeSm
+                                            enabled: valueColumn.editable
+                                            textRole: "name"
+                                            valueRole: "id"
+                                            model: root.sceneModel.parentChoicesFor(rowItem.modelData.objectIds)
+                                            displayText: rowItem.modelData.mixed ? qsTr("Mixed") : currentText
+                                            // From the model itself, so it follows both new choices
+                                            // and a new row (rows are reused across selections).
+                                            currentIndex: {
+                                                const choices = model || []
+                                                for (let i = 0; i < choices.length; ++i)
+                                                    if (choices[i].id === rowItem.modelData.parentObjectId)
+                                                        return i
+                                                return -1
+                                            }
+                                            onActivated: root.report(root.sceneModel.setParents(
+                                                             rowItem.modelData.objectIds, currentValue, keepPosition.checked))
+                                        }
+                                        CheckBox {
+                                            id: keepPosition
+                                            visible: valueColumn.editable
+                                            text: qsTr("Keep position")
+                                            checked: root.settings.parentKeepsPosition
+                                            padding: 0
+                                            font.pixelSize: Theme.fontSizeSm
+                                            ToolTip.visible: hovered
+                                            ToolTip.delay: 500
+                                            ToolTip.text: qsTr("On: also change Position, Rotation and Scale so the layer stays where it is (as AE's pick whip). Off: keep the values; the layer moves with its new parent.")
+                                        }
+                                        Text {
+                                            width: parent.width
+                                            visible: !!rowItem.modelData.edited && rowItem.modelData.baseParent !== undefined
+                                            text: qsTr("In After Effects: %1").arg(rowItem.modelData.baseParent || "")
+                                            color: Theme.textSecondary
+                                            elide: Text.ElideRight
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: Theme.fontSizeSm
+                                        }
                                     }
                                 }
 
                                 Text {
                                     width: parent.width
-                                    visible: (valueColumn.kind === "values" || valueColumn.kind === "parent")
+                                    visible: valueColumn.kind.length > 0 && valueColumn.kind !== "key"
                                              && !valueColumn.editable && (rowItem.modelData.reason || "").length > 0
                                     text: rowItem.modelData.reason || ""
                                     color: Theme.textDisabled

@@ -71,8 +71,11 @@ void OrbitView::frame(const Vec3 &min, const Vec3 &max, double viewportAspect)
     const Vec3 centre = (min + max) * 0.5;
     const double radius = std::max(1.0, (max - min).length() * 0.5);
     const double halfV = m_verticalFov * 0.5 * kDegToRad;
-    const double halfH = std::atan(std::tan(halfV) * std::max(viewportAspect, 1e-3));
-    const double fit = radius / std::sin(std::min(halfV, halfH));
+    const double aspect = std::max(viewportAspect, 1e-3);
+    const double halfH = std::atan(std::tan(halfV) * aspect);
+    // Orthographic: the view must be 2 * radius across in both directions.
+    const double fit = m_orthographic ? radius * std::max(1.0, 1.0 / aspect) / std::tan(halfV)
+                                      : radius / std::sin(std::min(halfV, halfH));
     m_pivot = centre;
     m_distance = std::clamp(fit * kFitMargin, kMinDistance, kMaxDistance);
 }
@@ -129,9 +132,15 @@ void OrbitView::setVerticalFov(double degrees)
     m_verticalFov = std::clamp(degrees, 1.0, 170.0);
 }
 
+double OrbitView::orthoHeight() const
+{
+    return 2.0 * m_distance * std::tan(m_verticalFov * 0.5 * kDegToRad);
+}
+
 ViewPose OrbitView::pose() const
 {
-    return {m_pivot + m_rotation.rotate({0, 0, 1}) * m_distance, m_rotation, m_verticalFov};
+    const double back = m_orthographic ? kOrthoBackoff : m_distance;
+    return {m_pivot + m_rotation.rotate({0, 0, 1}) * back, m_rotation, m_verticalFov};
 }
 
 std::optional<ViewPose> cameraViewPose(const scene::SceneData &scene, scene::ObjectId camera, double viewportAspect)

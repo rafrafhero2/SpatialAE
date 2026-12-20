@@ -54,17 +54,23 @@ const Rgba kLayerLine = srgb(0.55f, 0.62f, 0.72f);
 const Rgba kFlatLayerLine = srgb(0.62f, 0.52f, 0.78f);
 const Rgba kLayerFill = srgb(0.45f, 0.50f, 0.58f);
 const Rgba kSelected = srgb(1.0f, 0.65f, 0.19f);
+const Rgba kSelectedOther = srgb(0.98f, 0.82f, 0.55f);
+const Rgba kLink = {0.30f, 0.32f, 0.36f, 1.0f};
+const Rgba kLinkSelected = srgb(0.85f, 0.62f, 0.30f);
+const Rgba kCameraView = srgb(0.55f, 0.58f, 0.62f);
 const Rgba kCamera = srgb(0.80f, 0.82f, 0.86f);
 const Rgba kActiveCamera = srgb(0.40f, 0.85f, 0.55f);
 const Rgba kLight = srgb(0.98f, 0.85f, 0.35f);
 const Rgba kPoi = srgb(0.60f, 0.60f, 0.65f);
 const Rgba kAxisX = srgb(0.90f, 0.33f, 0.30f);
 const Rgba kAxisY = srgb(0.45f, 0.80f, 0.35f);
-const Rgba kAxisZ = srgb(0.35f, 0.55f, 0.95f);
+const Rgba kAxisZ = srgb(0.25f, 0.59f, 0.95f);
 const Rgba kModel = srgb(0.70f, 0.60f, 0.90f);
 const Rgba kFrame = srgb(0.75f, 0.77f, 0.80f);
-const Rgba kGrid = srgb(0.22f, 0.23f, 0.26f);
-const Rgba kGridAxis = srgb(0.32f, 0.33f, 0.37f);
+const Rgba kGrid = srgb(0.20f, 0.20f, 0.20f);
+const Rgba kGridAxisX = srgb(0.52f, 0.26f, 0.25f);
+const Rgba kGridAxisY = srgb(0.30f, 0.48f, 0.26f);
+const Rgba kGridAxisZ = srgb(0.20f, 0.36f, 0.58f);
 
 constexpr double kNullAxis = 50.0;
 constexpr double kLightMarker = 30.0;
@@ -102,7 +108,7 @@ std::optional<Vec3> worldPointOfInterest(const SceneData &scene, const SceneObje
 Rgba colorFor(const SceneObject &o, const DrawOptions &options, const Rgba &normal)
 {
     if (options.selected.contains(o.id))
-        return kSelected;
+        return o.id == options.active || !options.active.isValid() ? kSelected : kSelectedOther;
     if (o.type == ObjectType::Camera && o.id == options.activeCamera)
         return kActiveCamera;
     return normal;
@@ -260,7 +266,35 @@ SceneDrawing drawScene(const SceneData &scene, const DrawOptions &options)
                 out.lines.add(world->mapPoint(p), c);
         }
         for (const Vec3 &p : shape.worldSegments)
-            out.lines.add(p, selected ? kSelected : kPoi);
+            out.lines.add(p, selected ? colorFor(*o, options, kPoi) : kPoi);
+
+        // A selected camera also shows its whole view: the comp frame at the
+        // zoom distance (where the comp is seen at 100 %).
+        if (selected && o->type == ObjectType::Camera) {
+            if (const auto *cam = std::get_if<CameraData>(&o->data)) {
+                const math::CompFrame frame = scene.settings().compFrame();
+                const double hw = frame.squareWidth() * 0.5;
+                const double hh = frame.height * 0.5;
+                const Vec3 c[4] = {{-hw, -hh, -cam->zoom}, {hw, -hh, -cam->zoom}, {hw, hh, -cam->zoom},
+                                   {-hw, hh, -cam->zoom}};
+                for (int i = 0; i < 4; ++i) {
+                    out.links.add(world->translationPart(), kCameraView);
+                    out.links.add(world->mapPoint(c[i]), kCameraView);
+                    out.links.add(world->mapPoint(c[i]), kCameraView);
+                    out.links.add(world->mapPoint(c[(i + 1) % 4]), kCameraView);
+                }
+            }
+        }
+
+        if (options.parentLinks && o->parent.isValid()) {
+            const SceneObject *parent = scene.object(o->parent);
+            const auto parentWorld = scene.worldMatrix(o->parent);
+            if (parent && isDrawn(scene, *parent) && parentWorld && parentWorld->isFinite()) {
+                const bool lit = selected || options.selected.contains(o->parent);
+                out.links.add(world->mapPoint(o->transform.pivot), lit ? kLinkSelected : kLink);
+                out.links.add(parentWorld->mapPoint(parent->transform.pivot), lit ? kLinkSelected : kLink);
+            }
+        }
 
         if (shape.hasQuad) {
             Rgba fill = selected ? kSelected : kLayerFill;
@@ -303,12 +337,13 @@ VertexList drawGrid(const SceneSettings &, double spacing, int halfCount)
     const double extent = spacing * halfCount;
     for (int i = -halfCount; i <= halfCount; ++i) {
         const double d = i * spacing;
-        const Rgba c = i == 0 ? kGridAxis : kGrid;
-        v.add({d, 0, -extent}, c);
-        v.add({d, 0, extent}, c);
-        v.add({-extent, 0, d}, c);
-        v.add({extent, 0, d}, c);
+        v.add({d, 0, -extent}, i == 0 ? kGridAxisZ : kGrid); // runs along Z
+        v.add({d, 0, extent}, i == 0 ? kGridAxisZ : kGrid);
+        v.add({-extent, 0, d}, i == 0 ? kGridAxisX : kGrid); // runs along X
+        v.add({extent, 0, d}, i == 0 ? kGridAxisX : kGrid);
     }
+    v.add({0, -spacing * 2, 0}, kGridAxisY);
+    v.add({0, spacing * 2, 0}, kGridAxisY);
     return v;
 }
 

@@ -54,6 +54,12 @@ Dependency rules:
   Child panels receive it through their own `required property`. There are no
   context properties and no global singletons holding state.
 - QML-side styling values come from the `Theme` singleton only.
+- Preferences are two more C++ objects handed to `Main.qml` the same way:
+  `AppSettings` (typed settings, clamped, saved to an INI file as they
+  change) and `ShortcutRegistry` (every shortcut's action id, default and
+  the user's choice). Every menu `Action` binds its shortcut to
+  `shortcuts.keys[id]`, so changes apply at once; the application applies
+  the settings C++ owns (live sync, parent links, snapping steps, local axes).
 
 `AppViewModel` currently exposes: application name, version, build
 configuration, Qt version, log file path, status message, error count, and
@@ -127,15 +133,34 @@ view models as required properties; none holds scene state.
 | --- | --- | --- |
 | `MainToolbar` | project › comp, format, Read, Undo, Discard, Commit | `SceneViewModel` (`projectName`, `compName`, `compSummary`, edit state) |
 | `ConnectionIndicator` | link state pill; popup with plug-in, CEP panel, live sync, project, test | `AppViewModel`, `SceneViewModel.syncStatus` |
-| `SceneHierarchyPanel` | layers as a tree, kind icons, AE switches, edits, warnings | `SceneTreeModel` |
-| `ViewportPanel` | Qt Quick 3D view; view toolbar, presets, axis indicator, preview chip | `ViewportController` (`axes`, `showPreset`), `DrawingGeometry` |
+| `SceneHierarchyPanel` | layers as a tree, kind icons, eye and lock toggles, inline rename, drag to reorder or parent, context menu, edits, warnings | `SceneTreeModel`; edits through `SceneViewModel` (`renameObject`, `setLayerSwitch`, `dropObjects`, `arrangeSelection`, `setParents`) |
+| `ViewportPanel` | Qt Quick 3D view (perspective and orthographic cameras); transform and view toolbars, gizmo, box select, labels, axis indicator, preview chip | `ViewportController` (navigation, `pickAt`, `selectInRect`, `gizmo*`, `labels`, `axes`), `DrawingGeometry` |
 | `TimelinePanel` | ruler, layer spans, keyframes, read-time playhead | `SceneViewModel.timeline`, `timecodeAt` |
-| `InspectorPanel` | properties of the selection or the comp, editing | `SceneViewModel.inspectorSections` |
+| `InspectorPanel` | properties of the selection (one layer, or what several share) or the comp, editing | `SceneViewModel.inspectorSections`; rows carry `objectIds`, edits through `setComponents`, `setColor`, `setParents`, `setLayerSwitch`, `renameObject`; dragged numbers through `beginScrub` / `scrubBy` / `endScrub` / `cancelScrub` (one undo group, preview at most every 33 ms). Sections and rows are repeated by count and read their data by index, so a new selection or edit updates the existing rows instead of re-creating them; each row loads only the editor its kind needs |
+| `PreferencesDialog` | General, Viewport and Shortcuts tabs (key capture, conflicts, reset) | `AppSettings`, `ShortcutRegistry` |
 | `StatusBar` | messages, problems, pending edits, live sync | both view models |
 
 Math the overlays need is done in C++ and unit-tested: the view presets
 (`viewport::presetRotation`) and the axis indicator
-(`viewport::aeAxesOnScreen`) use the central AE ↔ RAF axis change. The
+(`viewport::aeAxesOnScreen`) use the central AE ↔ RAF axis change.
+
+Viewport interaction that must be exact is C++ (`viewport/`), and QML only
+draws and forwards pointer positions:
+
+- `Navigation/ViewProjection`: world ↔ pixel for perspective and
+  orthographic views. Picking (`pickObjectAt`, pixel tolerance), box
+  selection (`objectsInRect`) and the gizmo all use it; the Qt Quick 3D
+  cameras get the same values, and the smoke test checks that both put
+  points on the same pixels (measured: 0.0015 px).
+- `Gizmos/TransformGizmo`: move, rotate and scale handles as screen
+  polylines (constant size, always on top), hit testing, and drags that
+  give a world translation, a rotation about a world axis or scale factors
+  along the object's AE axes.
+- `core/Sync/AeTransformEdits`: turns that change into After Effects values
+  for each layer (Position, Point of Interest, X/Y/Z Rotation, Scale) with
+  the central conversions; `SceneViewModel` applies them as pending edits in
+  an `AeEditSession` group, so a drag is one undo step and a cancelled drag
+  leaves nothing behind. The
 timeline lists keys from the read and marks keys that differ from the base
 read as pending; keys AE counted but did not list (older reads) are shown as
 a count, never placed at guessed times.
@@ -193,14 +218,29 @@ and animation timings come from `Theme`.
 - `tst_aecoordinates`, `tst_cameramath`: Euler angles, AE ↔ RAF conversion
   checked against After Effects measurements in `tests/fixtures/ae-measurements`,
   and camera optics (see [coordinate-systems.md](coordinate-systems.md)).
-- `tst_viewport`: drawing data, picking, navigation, view presets and the
-  axis indicator.
+- `tst_viewport`: drawing data, picking (both projections), box selection,
+  navigation, orthographic framing, view presets, the axis indicator, and
+  the gizmo's hit testing and drags (move along an axis and in a plane,
+  rotate by the ring or edge-on, scale, snapping).
+- `tst_aetransformedits`: gizmo changes to AE values, checked by writing them
+  into a comp read from After Effects, importing it again and comparing
+  world positions and axes (top-level, nested and squashed parents,
+  separated dimensions, two-node and one-node cameras, 2D layers), and edit
+  groups as one undo step.
 - `tst_sceneviewmodel`: the interface's view-model data (timeline tracks and
   keys, pending edits on keys, project information, timecodes) from a comp
-  read in After Effects.
+  read in After Effects, and the Scene panel / Inspector edits: rename,
+  switches and locking, several layers as one all-or-nothing step, the
+  multi-selection inspector, reorder and arrange, drops that parent or
+  unparent, camera and light options.
+- `tst_preferences`: the shortcut registry (unique valid defaults, changes,
+  conflicts and replacing, reserved keys, key presses to sequences, saving
+  and ignoring a hand-edited file) and the settings (ranges, saving).
 - `app_smoke_test`: runs `RAF3D.exe --smoke-test`, which loads the real QML
   shell, waits for the first rendered frame, and fails on any QML warning or
-  reported problem.
+  reported problem. With `--ae-comp` it also drags the gizmo through the
+  controller (one pending edit, undone in one step) and compares Qt Quick
+  3D's projection with the controller's in both projections (under 1 px).
 - `tst_gizmomath`: unit tests for the viewport prototype's gizmo/camera math.
 - `viewport_prototype_smoke_test`: runs the viewport prototype's end-to-end
   checks (picking, gizmo drag, reparenting, orthographic, navigation isolation).

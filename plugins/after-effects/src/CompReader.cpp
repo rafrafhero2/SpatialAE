@@ -476,7 +476,8 @@ Json readLayer(AEGP_CompH comp, A_long index, const A_Time &t)
                               {"depthOfField", AEGP_LayerStream_DEPTH_OF_FIELD},
                               {"focusDistance", AEGP_LayerStream_FOCUS_DISTANCE},
                               {"aperture", AEGP_LayerStream_APERTURE},
-                              {"blurLevel", AEGP_LayerStream_BLUR_LEVEL}});
+                              {"blurLevel", AEGP_LayerStream_BLUR_LEVEL}},
+                             true); // keyframes listed: RAF 3D edits these
         AEGP_CameraType type = AEGP_CameraType_NONE;
         if (NOTE_OK(notes, S().cameras->AEGP_GetCameraType(layer, &type)))
             cam.set("cameraType", type == AEGP_CameraType_PERSPECTIVE    ? "perspective"
@@ -503,7 +504,8 @@ Json readLayer(AEGP_CompH comp, A_long index, const A_Time &t)
                                 {"shadowDiffusion", AEGP_LayerStream_SHADOW_DIFFUSION},
                                 {"falloffType", AEGP_LayerStream_LIGHT_FALLOFF_TYPE},
                                 {"falloffStart", AEGP_LayerStream_LIGHT_FALLOFF_START},
-                                {"falloffDistance", AEGP_LayerStream_LIGHT_FALLOFF_DISTANCE}});
+                                {"falloffDistance", AEGP_LayerStream_LIGHT_FALLOFF_DISTANCE}},
+                               true); // keyframes listed: RAF 3D edits these
         AEGP_LightType type = AEGP_LightType_NONE;
         if (NOTE_OK(notes, S().lights->AEGP_GetLightType(layer, &type))) {
             const char *name = "unknown";

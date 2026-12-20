@@ -17,6 +17,9 @@
 //                  marker, and a line to the point of interest (two-node)
 //   lights         a marker, spot cone or direction arrow; point of interest
 //   models         a 100 px box (their geometry is not imported)
+//   parent links   child anchor to parent anchor (DrawOptions::parentLinks)
+//   selected cameras  also their whole view: the comp frame at the zoom
+//                  distance, where the comp appears at 100 %
 // Not drawn: hidden objects (video switch off). Layer content (text glyphs,
 // footage pixels) is not rendered: layers show as their content rectangle.
 
@@ -53,11 +56,14 @@ struct SceneDrawing
 {
     VertexList lines; // line list: every two vertices form a segment
     VertexList fills; // triangle list
+    VertexList links; // line list: parent links and the selected camera's view
 };
 
 struct DrawOptions
 {
     QSet<scene::ObjectId> selected;
+    scene::ObjectId active;       // the selection's primary object, drawn brightest
+    bool parentLinks = true;      // a line from each child's anchor to its parent's
     scene::ObjectId activeCamera; // drawn in its own color
     // Camera frustum depth as a fraction of the camera's zoom distance.
     double frustumFraction = 0.12;
@@ -83,7 +89,9 @@ ObjectShape objectShape(const scene::SceneData &scene, const scene::SceneObject 
 SceneDrawing drawScene(const scene::SceneData &scene, const DrawOptions &options);
 
 // The composition frame (the rectangle AE's default camera sees at z = 0)
-// and a ground grid through the comp centre, in RAF world space.
+// and a ground grid through the comp centre, in RAF world space. The grid's
+// centre lines are drawn in the colors of the AE axes they run along (X red,
+// Z blue), with a short green line for Y.
 VertexList drawCompFrame(const scene::SceneSettings &settings);
 VertexList drawGrid(const scene::SceneSettings &settings, double spacing = 100.0, int halfCount = 20);
 

@@ -344,6 +344,11 @@ AeImportResult importAeComp(const AeCompSnapshot &snap)
     return result;
 }
 
+bool aeAimsAtPointOfInterest(const AeLayer &layer)
+{
+    return aimsAtPointOfInterest(layer);
+}
+
 AeTransformValues aeLayerTransformValues(const AeLayer &l)
 {
     AeTransformValues v;

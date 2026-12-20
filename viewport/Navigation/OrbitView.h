@@ -51,6 +51,13 @@ public:
     void setVerticalFov(double degrees);
     // Turns the view to `rotation` around the pivot (distance kept).
     void setRotation(const math::Quat &rotation);
+    // Orthographic: parallel projection showing `orthoHeight()` world units
+    // across the viewport height, the extent the perspective view shows at
+    // the pivot, so switching keeps the framing at the pivot. Orbit, pan,
+    // zoom (which scales that extent) and framing work the same in both.
+    void setOrthographic(bool orthographic) { m_orthographic = orthographic; }
+    [[nodiscard]] bool orthographic() const { return m_orthographic; }
+    [[nodiscard]] double orthoHeight() const;
 
     [[nodiscard]] ViewPose pose() const;
     [[nodiscard]] const math::Vec3 &pivot() const { return m_pivot; }
@@ -60,12 +67,16 @@ public:
     static constexpr double kMinDistance = 1.0;
     static constexpr double kMaxDistance = 1e6;
     static constexpr double kOrbitDegreesPerPixel = 0.3;
+    // Orthographic views place the eye this far behind the pivot so nothing
+    // in front of the view plane is clipped.
+    static constexpr double kOrthoBackoff = 100000.0;
 
 private:
     math::Vec3 m_pivot;
     math::Quat m_rotation = math::Quat::identity();
     double m_distance = 2666.67;
     double m_verticalFov = 39.6;
+    bool m_orthographic = false;
 };
 
 // After Effects' fixed views, named as in AE: Front looks along AE +Z (the

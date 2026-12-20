@@ -10,6 +10,14 @@ ApplicationWindow {
     // Provided by C++ (raf3d::app::Application) through initial properties.
     required property AppViewModel appModel
     required property SceneViewModel sceneModel
+    required property AppSettings settings
+    required property ShortcutRegistry shortcuts
+
+    // A refused menu edit (Layer menu) is shown as a warning toast.
+    function report(error) {
+        if (error.length > 0)
+            errorToast.show("warning", qsTr("Edit"), qsTr("Not changed: %1").arg(error))
+    }
 
     width: 1600
     height: 900
@@ -44,81 +52,251 @@ ApplicationWindow {
         button: Theme.surfaceRaised
         buttonText: Theme.textPrimary
         highlight: Theme.accent
-        highlightedText: "#ffffff"
+        highlightedText: Theme.textOnAccent
         light: Theme.surfaceHover
         midlight: Theme.surfaceRaised
         mid: Theme.divider
         dark: Theme.windowBackground
-        shadow: "#000000"
+        shadow: Theme.windowBackground
         toolTipBase: Theme.surfaceRaised
         toolTipText: Theme.textPrimary
         placeholderText: Theme.textDisabled
     }
 
+    // Every shortcut comes from the ShortcutRegistry (Edit > Preferences >
+    // Shortcuts), so a change applies at once.
     menuBar: MenuBar {
         Menu {
             title: qsTr("&File")
+            delegate: ShortcutMenuItem {}
             Action {
                 text: qsTr("&Read Active Comp")
-                shortcut: "Ctrl+R"
+                shortcut: window.shortcuts.keys["file.read"] || ""
                 enabled: window.sceneModel.canRead
                 onTriggered: window.sceneModel.readActiveComp()
             }
             MenuSeparator {}
             Action {
                 text: qsTr("E&xit")
-                shortcut: StandardKey.Quit
+                shortcut: window.shortcuts.keys["file.exit"] || ""
                 onTriggered: window.close()
             }
         }
         Menu {
             title: qsTr("&Edit")
+            delegate: ShortcutMenuItem {}
             Action {
                 text: qsTr("&Undo Edit")
-                shortcut: StandardKey.Undo
+                shortcut: window.shortcuts.keys["edit.undo"] || ""
                 enabled: window.sceneModel.canUndoEdit
                 onTriggered: window.sceneModel.undoEdit()
             }
             MenuSeparator {}
             Action {
+                text: qsTr("Select &All")
+                shortcut: window.shortcuts.keys["edit.selectAll"] || ""
+                enabled: window.sceneModel.hasScene
+                onTriggered: window.sceneModel.selectAll()
+            }
+            Action {
+                text: qsTr("Deselect All")
+                shortcut: window.shortcuts.keys["edit.deselectAll"] || ""
+                enabled: window.sceneModel.selectionCount > 0
+                onTriggered: window.sceneModel.select(0)
+            }
+            MenuSeparator {}
+            Action {
                 text: qsTr("&Commit to After Effects")
-                shortcut: "Ctrl+Return"
+                shortcut: window.shortcuts.keys["edit.commit"] || ""
                 enabled: window.sceneModel.canCommit
                 onTriggered: window.sceneModel.commitEdits()
             }
             Action {
                 text: qsTr("&Discard Edits")
+                shortcut: window.shortcuts.keys["edit.discard"] || ""
                 enabled: window.sceneModel.editCount > 0 && !window.sceneModel.committing
                 onTriggered: window.sceneModel.discardEdits()
+            }
+            MenuSeparator {}
+            Action {
+                text: qsTr("&Preferences\u2026")
+                shortcut: window.shortcuts.keys["edit.preferences"] || ""
+                onTriggered: preferencesDialog.open()
+            }
+        }
+        Menu {
+            title: qsTr("&Layer")
+            delegate: ShortcutMenuItem {}
+            Action {
+                text: qsTr("&Rename")
+                shortcut: window.shortcuts.keys["layer.rename"] || ""
+                enabled: window.sceneModel.selectionCount === 1
+                onTriggered: hierarchyPanel.renameSelection()
+            }
+            MenuSeparator {}
+            Action {
+                text: qsTr("&Video (Show)")
+                shortcut: window.shortcuts.keys["layer.video"] || ""
+                checkable: true
+                checked: window.sceneModel.selectionVisible
+                enabled: window.sceneModel.selectionCount > 0
+                onTriggered: window.report(window.sceneModel.setLayerSwitch(window.sceneModel.selectedIds, "video",
+                                                                            !window.sceneModel.selectionVisible))
+            }
+            Action {
+                text: qsTr("&Lock")
+                shortcut: window.shortcuts.keys["layer.lock"] || ""
+                checkable: true
+                checked: window.sceneModel.selectionLocked
+                enabled: window.sceneModel.selectionCount > 0
+                onTriggered: window.report(window.sceneModel.setLayerSwitch(window.sceneModel.selectedIds, "locked",
+                                                                            !window.sceneModel.selectionLocked))
+            }
+            Action {
+                text: qsTr("&Unparent")
+                shortcut: window.shortcuts.keys["layer.unparent"] || ""
+                enabled: window.sceneModel.selectionCount > 0
+                onTriggered: window.report(window.sceneModel.setParents(window.sceneModel.selectedIds, 0,
+                                                                        window.settings.parentKeepsPosition))
+            }
+            Menu {
+                title: qsTr("&Arrange")
+                delegate: ShortcutMenuItem {}
+                enabled: window.sceneModel.selectionCount > 0
+                Action {
+                    text: qsTr("Bring Layer to &Front")
+                    shortcut: window.shortcuts.keys["layer.bringToFront"] || ""
+                    enabled: window.sceneModel.selectionCount > 0
+                    onTriggered: window.report(window.sceneModel.arrangeSelection("front"))
+                }
+                Action {
+                    text: qsTr("Bring Layer For&ward")
+                    shortcut: window.shortcuts.keys["layer.bringForward"] || ""
+                    enabled: window.sceneModel.selectionCount > 0
+                    onTriggered: window.report(window.sceneModel.arrangeSelection("forward"))
+                }
+                Action {
+                    text: qsTr("Send Layer Back&ward")
+                    shortcut: window.shortcuts.keys["layer.sendBackward"] || ""
+                    enabled: window.sceneModel.selectionCount > 0
+                    onTriggered: window.report(window.sceneModel.arrangeSelection("backward"))
+                }
+                Action {
+                    text: qsTr("Send Layer to &Back")
+                    shortcut: window.shortcuts.keys["layer.sendToBack"] || ""
+                    enabled: window.sceneModel.selectionCount > 0
+                    onTriggered: window.report(window.sceneModel.arrangeSelection("back"))
+                }
             }
         }
         Menu {
             title: qsTr("&View")
-            enabled: window.sceneModel.hasScene
+            delegate: ShortcutMenuItem {}
             Action {
                 text: qsTr("&Comp View")
-                onTriggered: window.sceneModel.view.resetToComp()
+                shortcut: window.shortcuts.keys["view.compView"] || ""
+                enabled: window.sceneModel.hasScene
+                onTriggered: viewportPanel.compView()
             }
             Action {
                 text: qsTr("&Frame Selection")
+                shortcut: window.shortcuts.keys["view.frameSelection"] || ""
+                enabled: window.sceneModel.hasScene
                 onTriggered: window.sceneModel.view.frameSelection()
             }
             Action {
+                text: qsTr("Frame &All")
+                shortcut: window.shortcuts.keys["view.frameAll"] || ""
+                enabled: window.sceneModel.hasScene
+                onTriggered: window.sceneModel.view.frameAll()
+            }
+            Action {
                 text: qsTr("&Look Through Camera")
-                onTriggered: window.sceneModel.view.lookThroughCamera()
+                shortcut: window.shortcuts.keys["view.lookThrough"] || ""
+                enabled: window.sceneModel.hasScene
+                onTriggered: viewportPanel.lookThrough()
             }
             MenuSeparator {}
-            Action { text: qsTr("Front"); onTriggered: window.sceneModel.view.showPreset("front") }
-            Action { text: qsTr("Back"); onTriggered: window.sceneModel.view.showPreset("back") }
-            Action { text: qsTr("Left"); onTriggered: window.sceneModel.view.showPreset("left") }
-            Action { text: qsTr("Right"); onTriggered: window.sceneModel.view.showPreset("right") }
-            Action { text: qsTr("Top"); onTriggered: window.sceneModel.view.showPreset("top") }
-            Action { text: qsTr("Bottom"); onTriggered: window.sceneModel.view.showPreset("bottom") }
+            Action {
+                text: qsTr("&Orthographic")
+                shortcut: window.shortcuts.keys["view.orthographic"] || ""
+                enabled: window.sceneModel.hasScene
+                checkable: true
+                checked: window.sceneModel.view.orthographic
+                onTriggered: viewportPanel.toggleProjection()
+            }
+            Action { text: qsTr("Front"); shortcut: window.shortcuts.keys["view.front"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.showPreset("front", qsTr("Front")) }
+            Action { text: qsTr("Back"); shortcut: window.shortcuts.keys["view.back"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.showPreset("back", qsTr("Back")) }
+            Action { text: qsTr("Left"); shortcut: window.shortcuts.keys["view.left"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.showPreset("left", qsTr("Left")) }
+            Action { text: qsTr("Right"); shortcut: window.shortcuts.keys["view.right"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.showPreset("right", qsTr("Right")) }
+            Action { text: qsTr("Top"); shortcut: window.shortcuts.keys["view.top"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.showPreset("top", qsTr("Top")) }
+            Action { text: qsTr("Bottom"); shortcut: window.shortcuts.keys["view.bottom"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.showPreset("bottom", qsTr("Bottom")) }
+            MenuSeparator {}
+            Action {
+                text: qsTr("&Grid and Axes")
+                shortcut: window.shortcuts.keys["view.grid"] || ""
+                checkable: true
+                checked: window.settings.showGrid
+                onTriggered: window.settings.showGrid = !window.settings.showGrid
+            }
+            Action {
+                text: qsTr("&Parent Links")
+                shortcut: window.shortcuts.keys["view.parentLinks"] || ""
+                checkable: true
+                checked: window.sceneModel.parentLinks
+                onTriggered: window.sceneModel.parentLinks = !window.sceneModel.parentLinks
+            }
+            Action {
+                text: qsTr("Camera and Light &Names")
+                shortcut: window.shortcuts.keys["view.names"] || ""
+                checkable: true
+                checked: window.settings.showLabels
+                onTriggered: window.settings.showLabels = !window.settings.showLabels
+            }
+        }
+        Menu {
+            title: qsTr("&Transform")
+            delegate: ShortcutMenuItem {}
+            Action {
+                text: qsTr("&Move")
+                shortcut: window.shortcuts.keys["transform.move"] || ""
+                enabled: window.sceneModel.hasScene
+                checkable: true
+                checked: window.sceneModel.view.tool === "move"
+                onTriggered: window.sceneModel.view.tool = "move"
+            }
+            Action {
+                text: qsTr("&Rotate")
+                shortcut: window.shortcuts.keys["transform.rotate"] || ""
+                enabled: window.sceneModel.hasScene
+                checkable: true
+                checked: window.sceneModel.view.tool === "rotate"
+                onTriggered: window.sceneModel.view.tool = "rotate"
+            }
+            Action {
+                text: qsTr("&Scale")
+                shortcut: window.shortcuts.keys["transform.scale"] || ""
+                enabled: window.sceneModel.hasScene
+                checkable: true
+                checked: window.sceneModel.view.tool === "scale"
+                onTriggered: window.sceneModel.view.tool = "scale"
+            }
+            MenuSeparator {}
+            Action {
+                text: qsTr("&Local Axes")
+                shortcut: window.shortcuts.keys["transform.localAxes"] || ""
+                enabled: window.sceneModel.hasScene
+                checkable: true
+                checked: window.sceneModel.view.localSpace
+                onTriggered: window.sceneModel.view.localSpace = !window.sceneModel.view.localSpace
+            }
         }
         Menu {
             title: qsTr("&Sync")
+            delegate: ShortcutMenuItem {}
             Action {
                 text: qsTr("&Live Sync with After Effects")
+                shortcut: window.shortcuts.keys["sync.live"] || ""
                 checkable: true
                 checked: window.sceneModel.liveSync
                 onTriggered: window.sceneModel.liveSync = checked
@@ -131,12 +309,15 @@ ApplicationWindow {
         }
         Menu {
             title: qsTr("&Help")
+            delegate: ShortcutMenuItem {}
             Action {
                 text: qsTr("Open &Log Folder")
+                shortcut: window.shortcuts.keys["help.logFolder"] || ""
                 onTriggered: window.appModel.openLogFolder()
             }
             Menu {
                 title: qsTr("&Diagnostics")
+                delegate: ShortcutMenuItem {}
                 Action {
                     text: qsTr("Raise &Test Error")
                     onTriggered: window.appModel.raiseTestError()
@@ -145,6 +326,7 @@ ApplicationWindow {
             MenuSeparator {}
             Action {
                 text: qsTr("&About RAF 3D")
+                shortcut: window.shortcuts.keys["help.about"] || ""
                 onTriggered: aboutDialog.open()
             }
         }
@@ -178,7 +360,9 @@ ApplicationWindow {
         handle: SplitterHandle { vertical: false }
 
         SceneHierarchyPanel {
+            id: hierarchyPanel
             sceneModel: window.sceneModel
+            settings: window.settings
             SplitView.preferredWidth: Theme.sidePanelWidth
             SplitView.minimumWidth: Theme.sidePanelMinWidth
         }
@@ -190,7 +374,9 @@ ApplicationWindow {
             handle: SplitterHandle { vertical: true }
 
             ViewportPanel {
+                id: viewportPanel
                 sceneModel: window.sceneModel
+                settings: window.settings
                 SplitView.fillHeight: true
                 SplitView.minimumHeight: 200
             }
@@ -204,6 +390,7 @@ ApplicationWindow {
 
         InspectorPanel {
             sceneModel: window.sceneModel
+            settings: window.settings
             SplitView.preferredWidth: Theme.sidePanelWidth
             SplitView.minimumWidth: Theme.sidePanelMinWidth
         }
@@ -220,6 +407,12 @@ ApplicationWindow {
     AboutDialog {
         id: aboutDialog
         appModel: window.appModel
+    }
+
+    PreferencesDialog {
+        id: preferencesDialog
+        settings: window.settings
+        shortcuts: window.shortcuts
     }
 
     CloseDialog {

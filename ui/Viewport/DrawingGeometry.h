@@ -27,6 +27,7 @@ public:
         ObjectFills,
         CompFrame,
         Grid,
+        Links, // parent links and the selected camera's view
     };
     Q_ENUM(Part)
 

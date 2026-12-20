@@ -5,43 +5,50 @@ import QtQuick
 // Central design tokens. Components must read colors, spacing, typography and
 // timing from here instead of hard-coding values.
 QtObject {
+    // Colors are After Effects' own, measured from the pixels of After
+    // Effects 26.3's dark UI (Windows, its darkest brightness setting) on
+    // 2026-12-20; "derived" marks the few states that were not on screen,
+    // mixed from the measured ones. docs/ui-colors.md lists where each was read.
+
     // --- Color: surfaces (darkest to lightest) ---------------------------
-    readonly property color windowBackground: "#131416"
-    readonly property color viewportBackground: "#101113"
-    readonly property color panelBackground: "#1b1c1f"
-    readonly property color panelHeader: "#1f2124"
-    readonly property color toolbarBackground: "#1d1f22"
-    readonly property color surfaceSunken: "#151619"
-    readonly property color surfaceRaised: "#26282c"
-    readonly property color surfaceHover: "#2d3035"
-    readonly property color surfacePressed: "#363a40"
-    readonly property color divider: "#2a2c31"
-    readonly property color border: "#33363c"
-    readonly property color overlay: "#e01b1c1f" // floating chips over the viewport
+    readonly property color windowBackground: "#000000"   // AE: gaps between panels
+    readonly property color viewportBackground: "#161616" // AE: timeline track area (darkest)
+    readonly property color panelBackground: "#1d1d1d"    // AE: every panel and the tool bar
+    readonly property color panelHeader: "#1d1d1d"        // AE: panel tab row
+    readonly property color toolbarBackground: "#1d1d1d"  // AE: tool bar
+    readonly property color surfaceSunken: "#0e0e0e"      // AE: search field and input wells
+    readonly property color surfaceRaised: "#303030"      // AE: timeline layer row
+    readonly property color surfaceHover: "#3c3c3c"       // derived: between row and selected row
+    readonly property color surfacePressed: "#4b4b4b"     // AE: selected layer row
+    readonly property color divider: "#0e0e0e"            // AE: lines inside panels
+    readonly property color border: "#303030"             // AE: raised edges
+    readonly property color overlay: "#eb1d1d1d"          // panel gray, for chips over the viewport
     readonly property color shadow: "#80000000"
 
     // --- Color: text ------------------------------------------------------
-    readonly property color textPrimary: "#e4e6e9"
-    readonly property color textSecondary: "#9a9fa7"
-    readonly property color textDisabled: "#5a5f66"
+    readonly property color textPrimary: "#d0d0d0"   // AE: active tab and panel titles
+    readonly property color textSecondary: "#b0b0b0" // AE: labels, layer names, menus
+    readonly property color textDisabled: "#6b6b6b"  // derived: dimmed labels
     readonly property color textOnAccent: "#ffffff"
 
     // --- Color: accent and states ----------------------------------------
-    readonly property color accent: "#4c8dff"
-    readonly property color accentHover: "#649dff"
-    readonly property color accentPressed: "#3b7af0"
-    readonly property color accentMuted: "#2b4a80"
-    readonly property color selection: "#1f3a66"       // selected row
-    readonly property color selectionHover: "#25457a"
-    readonly property color selectionMark: "#4c8dff"   // edge bar of a selected row
+    readonly property color accent: "#2d8ceb"        // AE: Adobe blue (buttons, banners)
+    readonly property color accentHover: "#4096f3"   // AE: current-time indicator, editable values
+    readonly property color accentPressed: "#066ce7" // AE: the active tool's button
+    readonly property color accentMuted: "#244f7a"   // derived: accent at 45 % over the panel gray
+    readonly property color valueText: "#4096f3"     // AE: editable (scrubbable) numbers
+    readonly property color playhead: "#4096f3"      // AE: current-time indicator
+    readonly property color selection: "#4b4b4b"     // AE: selected layer row
+    readonly property color selectionHover: "#555555" // derived
+    readonly property color selectionMark: "#4096f3" // edge bar of a selected row
     readonly property color success: "#3fb97a"
     readonly property color warning: "#e0a63a"
     readonly property color error: "#e5534b"
 
-    // After Effects' axes (the viewport's axis indicator).
+    // After Effects' axes (gizmo, axis indicator, grid): red, green, blue.
     readonly property color axisX: "#e5534b"
     readonly property color axisY: "#57c26b"
-    readonly property color axisZ: "#4c8dff"
+    readonly property color axisZ: "#4096f3"
 
     // Layer kinds (scene hierarchy, timeline). Keys of objectTypeName().
     function kindColor(kind) {

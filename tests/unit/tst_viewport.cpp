@@ -3,7 +3,9 @@
 
 #include "Camera/CameraMath.h"
 #include "Math/AeCoordinates.h"
+#include "Gizmos/TransformGizmo.h"
 #include "Navigation/OrbitView.h"
+#include "Navigation/ViewProjection.h"
 #include "Scene/SceneData.h"
 #include "Scene/SceneDrawing.h"
 #include "Selection/ScenePicking.h"
@@ -188,7 +190,7 @@ private slots:
         QVERIFY(frame.bounds(&lo, &hi));
         QVERIFY(near(lo, {-1000, -250, 0}));
         QVERIFY(near(hi, {1000, 250, 0}));
-        QCOMPARE(drawGrid(settings, 100, 2).vertexCount(), 5 * 4);
+        QCOMPARE(drawGrid(settings, 100, 2).vertexCount(), 5 * 4 + 2); // plus the Y axis line
     }
 
     // --- Picking ---------------------------------------------------------------
@@ -335,6 +337,193 @@ private slots:
 
         const ObjectId notCamera = s.createObject(ObjectType::Null, QStringLiteral("N")).id;
         QVERIFY(!cameraViewPose(s, notCamera, 1.0).has_value());
+    }
+
+    // --- Projection -----------------------------------------------------------------
+
+    void projectionRoundTrip()
+    {
+        ViewPose pose{{100, 50, 2000}, Quat::fromAxisAngleDegrees({0.2, 1, 0}, 25), 40.0};
+        for (const bool ortho : {false, true}) {
+            const ViewProjection view(pose, ortho, 1500.0, 1280, 720);
+            for (const auto &[x, y] : {std::pair{0.0, 0.0}, {640.0, 360.0}, {1100.0, 90.0}, {33.0, 700.0}}) {
+                const Ray r = view.ray(x, y);
+                const auto p = view.project(r.origin + r.direction.normalized() * 1234.0);
+                QVERIFY(p.has_value());
+                QVERIFY2(std::abs(p->x - x) < 1e-6 && std::abs(p->y - y) < 1e-6, ortho ? "ortho" : "perspective");
+            }
+        }
+        // The centre pixel looks straight ahead; points behind the eye do not project.
+        const ViewProjection persp(pose, false, 0, 1280, 720);
+        QVERIFY(near(persp.ray(640, 360).direction, persp.forward(), 1e-9));
+        QVERIFY(!persp.project(pose.position - persp.forward() * 10).has_value());
+    }
+
+    void orthographicKeepsTheFramingAtThePivot()
+    {
+        OrbitView v;
+        v.setVerticalFov(30);
+        v.orbit(40, -25);
+        const ViewProjection persp(v.pose(), false, 0, 1000, 600);
+        v.setOrthographic(true);
+        const ViewProjection ortho(v.pose(), true, v.orthoHeight(), 1000, 600);
+        // A point in the view plane through the pivot lands on the same pixel.
+        const Vec3 offset = v.rotation().rotate({123, -45, 0});
+        const auto a = persp.project(v.pivot() + offset);
+        const auto b = ortho.project(v.pivot() + offset);
+        QVERIFY(a && b);
+        QVERIFY(std::abs(a->x - b->x) < 1e-6 && std::abs(a->y - b->y) < 1e-6);
+        QVERIFY(std::abs(persp.unitsPerPixel(v.pivot()) - ortho.unitsPerPixel(v.pivot())) < 1e-9);
+        // Framing in orthographic shows the whole box.
+        v.frame({-500, -100, -100}, {500, 100, 100}, 1000.0 / 600.0);
+        const ViewProjection framed(v.pose(), true, v.orthoHeight(), 1000, 600);
+        for (const Vec3 &corner : {Vec3{-500, -100, -100}, Vec3{500, 100, 100}}) {
+            const auto p = framed.project(corner);
+            QVERIFY(p && p->x >= 0 && p->x <= 1000 && p->y >= 0 && p->y <= 600);
+        }
+    }
+
+    void pickingAndBoxSelectInBothProjections()
+    {
+        SceneData s;
+        const ObjectId a = addLayer(s, {-300, 0, 0});
+        const ObjectId b = addLayer(s, {300, 0, 0});
+        for (const bool ortho : {false, true}) {
+            OrbitView v;
+            v.resetToComp(s.settings(), 2666.67, 1.6);
+            v.setOrthographic(ortho);
+            const ViewProjection view(v.pose(), ortho, v.orthoHeight(), 1600, 1000);
+            const auto pa = view.project({-200, -50, 0}); // inside layer a (AE's Y points down: RAF -Y)
+            QVERIFY(pa);
+            QCOMPARE(pickObjectAt(s, view, pa->x, pa->y).id, a);
+            const auto pb = view.project({300, 0, 0}); // b's corner (its anchor)
+            QVERIFY(pb);
+            QCOMPARE(objectsInRect(s, view, pb->x - 5, pb->y - 5, pb->x + 5, pb->y + 5), QList<ObjectId>{b});
+            QCOMPARE(objectsInRect(s, view, 0, 0, 1600, 1000), (QList<ObjectId>{a, b}));
+            QVERIFY(objectsInRect(s, view, 0, 0, 10, 10).isEmpty());
+        }
+    }
+
+    // --- Gizmo ----------------------------------------------------------------------
+
+    void gizmoHandlesAreHitWhereTheyAreDrawn()
+    {
+        OrbitView v;
+        v.orbit(60, 40); // a 3/4 view: every handle visible
+        const ViewProjection view(v.pose(), false, 0, 1200, 800);
+        const GizmoFrame frame = worldGizmoFrame({0, 0, 0});
+        const auto o = view.project(frame.origin);
+        const auto strokes = gizmoStrokes(GizmoTool::Move, frame, view);
+        QCOMPARE(gizmoHit(strokes, o->x, o->y), GizmoPart::Center);
+        const GizmoSizes sizes;
+        const double upp = view.unitsPerPixel(frame.origin);
+        for (int i = 0; i < 3; ++i) {
+            const auto tip = view.project(frame.origin + frame.axes[i] * (sizes.axisLength * 0.8 * upp));
+            QCOMPARE(gizmoHit(strokes, tip->x, tip->y), i == 0 ? GizmoPart::AxisX : i == 1 ? GizmoPart::AxisY : GizmoPart::AxisZ);
+        }
+        const auto plane = view.project(frame.origin + (frame.axes[0] + frame.axes[1]) * (26 * upp));
+        QCOMPARE(gizmoHit(strokes, plane->x, plane->y), GizmoPart::PlaneXY);
+        QCOMPARE(gizmoHit(strokes, o->x + 300, o->y + 300), GizmoPart::None);
+
+        // An axis pointing at the viewer is hidden (Front view: AE Z).
+        const ViewProjection front(OrbitView{}.pose(), false, 0, 1200, 800);
+        for (const GizmoStroke &st : gizmoStrokes(GizmoTool::Move, frame, front))
+            QVERIFY(st.part != GizmoPart::AxisZ && st.part != GizmoPart::PlaneYZ && st.part != GizmoPart::PlaneZX);
+        // 2D layers: no Z handles at all.
+        GizmoFrame flat = frame;
+        flat.moveAxes = {true, true, false};
+        for (const GizmoStroke &st : gizmoStrokes(GizmoTool::Move, flat, view))
+            QVERIFY(st.part != GizmoPart::AxisZ && st.part != GizmoPart::PlaneYZ && st.part != GizmoPart::PlaneZX);
+    }
+
+    void moveAlongAnAxisFollowsThePointer()
+    {
+        OrbitView v;
+        v.orbit(30, 20);
+        for (const bool ortho : {false, true}) {
+            v.setOrthographic(ortho);
+            const ViewProjection view(v.pose(), ortho, v.orthoHeight(), 1200, 800);
+            const GizmoFrame frame = worldGizmoFrame({50, 20, -30});
+            const double upp = view.unitsPerPixel(frame.origin);
+            const auto start = view.project(frame.origin + frame.axes[0] * (60 * upp));
+            const auto drag = beginGizmoDrag(GizmoTool::Move, GizmoPart::AxisX, frame, view, start->x, start->y);
+            QVERIFY(drag);
+            // Put the pointer where the axis point 200 units further is drawn.
+            const auto target = view.project(frame.origin + frame.axes[0] * (60 * upp + 200));
+            const GizmoDelta d = gizmoDragDelta(*drag, view, target->x, target->y);
+            QVERIFY2(near(d.translation, {200, 0, 0}, 1e-6), ortho ? "ortho" : "perspective");
+            // Snapping rounds to 10 units.
+            const auto off = view.project(frame.origin + frame.axes[0] * (60 * upp + 203.4));
+            QVERIFY(near(gizmoDragDelta(*drag, view, off->x, off->y, {.enabled = true}).translation, {200, 0, 0}, 1e-6));
+        }
+    }
+
+    void moveInAPlaneStaysInThePlane()
+    {
+        OrbitView v;
+        v.orbit(-35, 30);
+        const ViewProjection view(v.pose(), false, 0, 1200, 800);
+        const GizmoFrame frame = worldGizmoFrame({0, 0, 0});
+        const double upp = view.unitsPerPixel(frame.origin);
+        const auto start = view.project((frame.axes[2] + frame.axes[0]) * (26 * upp));
+        const auto drag = beginGizmoDrag(GizmoTool::Move, GizmoPart::PlaneZX, frame, view, start->x, start->y);
+        QVERIFY(drag);
+        const GizmoDelta d = gizmoDragDelta(*drag, view, start->x + 80, start->y - 30);
+        QVERIFY(std::abs(d.translation.dot(frame.axes[1])) < 1e-9); // no AE Y
+        QVERIFY(d.translation.length() > 1);
+    }
+
+    void rotateFollowsThePointerAroundTheRing()
+    {
+        // Front view: the Z ring faces the viewer. Dragging from its right
+        // (AE +X) to its top (AE -Y) turns -90 degrees about AE Z, as AE
+        // counts it (positive is clockwise on screen, since AE's Y points down).
+        const ViewProjection view(OrbitView{}.pose(), false, 0, 1200, 800);
+        const GizmoFrame frame = worldGizmoFrame({0, 0, 0});
+        const double r = GizmoSizes{}.ringRadius * view.unitsPerPixel(frame.origin);
+        const auto right = view.project({r, 0, 0});
+        const auto top = view.project({0, r, 0});
+        const auto strokes = gizmoStrokes(GizmoTool::Rotate, frame, view);
+        QCOMPARE(gizmoHit(strokes, right->x, right->y), GizmoPart::AxisZ);
+        const auto drag = beginGizmoDrag(GizmoTool::Rotate, GizmoPart::AxisZ, frame, view, right->x, right->y);
+        QVERIFY(drag && !drag->tangentRotation);
+        const GizmoDelta d = gizmoDragDelta(*drag, view, top->x, top->y);
+        QVERIFY(near(d.rotationAxis, {0, 0, -1}, 1e-12));
+        QVERIFY(std::abs(d.degrees + 90.0) < 1e-6);
+        QVERIFY(std::abs(gizmoDragDelta(*drag, view, top->x + 3, top->y, {.enabled = true}).degrees + 90.0) < 1e-9);
+
+        // The X ring is edge-on here: dragging along it still turns it.
+        const auto xTop = view.project({0, r, 0});
+        const auto edge = beginGizmoDrag(GizmoTool::Rotate, GizmoPart::AxisX, frame, view, xTop->x, xTop->y);
+        QVERIFY(edge && edge->tangentRotation);
+        QVERIFY(std::abs(gizmoDragDelta(*edge, view, xTop->x, xTop->y + 40).degrees) > 5.0);
+    }
+
+    void scaleHandlesGiveFactors()
+    {
+        OrbitView v;
+        v.orbit(30, 20);
+        const ViewProjection view(v.pose(), false, 0, 1200, 800);
+        const GizmoFrame frame = worldGizmoFrame({0, 0, 0});
+        const double upp = view.unitsPerPixel(frame.origin);
+        const auto o = view.project(frame.origin);
+        const auto end = view.project(frame.axes[1] * (GizmoSizes{}.axisLength * upp));
+        const auto drag = beginGizmoDrag(GizmoTool::Scale, GizmoPart::AxisY, frame, view, end->x, end->y);
+        QVERIFY(drag);
+        // Dragging the handle as far again from the origin doubles AE Y only.
+        const GizmoDelta d = gizmoDragDelta(*drag, view, 2 * end->x - o->x, 2 * end->y - o->y);
+        QVERIFY(near(d.scale, {1, 2, 1}, 1e-6));
+        const auto uniform = beginGizmoDrag(GizmoTool::Scale, GizmoPart::Center, frame, view, o->x, o->y);
+        const GizmoDelta u = gizmoDragDelta(*uniform, view, o->x + 60, o->y - 60);
+        QVERIFY(near(u.scale, {2, 2, 2}, 1e-9));
+    }
+
+    void gizmoAngleHelpers()
+    {
+        QVERIFY(std::abs(signedAngleDegrees({1, 0, 0}, {0, 1, 0}, {0, 0, 1}) - 90.0) < 1e-12);
+        QVERIFY(std::abs(signedAngleDegrees({1, 0, 0}, {0, 1, 0}, {0, 0, -1}) + 90.0) < 1e-12);
+        QVERIFY(!closestLineParameter({{0, 0, 10}, {0, 0, -1}}, {}, {0, 0, 1}).has_value());
+        QVERIFY(!rayPlane({{0, 0, 10}, {1, 0, 0}}, {}, {0, 0, 1}).has_value());
     }
 };
 

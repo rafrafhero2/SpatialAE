@@ -455,8 +455,109 @@ int runAeWriteSelfTest(AeLink &link, int connectTimeoutMs)
         bad.insert(QStringLiteral("label"), QStringLiteral("not \u00e4scii"));
         t.expectRefused(QStringLiteral("invalid label"), bad, QStringLiteral("invalid_params"));
         t.expectRefused(QStringLiteral("unknown property"),
-                        rawRequest(t.compId(), {rawSetValue(t.id("W Static"), "opacity", 50)}),
+                        rawRequest(t.compId(), {rawSetValue(t.id("W Static"), "material", 50)}),
                         QStringLiteral("invalid_params"));
+        t.expectRefused(QStringLiteral("opacity out of range"),
+                        rawRequest(t.compId(), {rawSetValue(t.id("W Static"), "opacity", 150)}),
+                        QStringLiteral("invalid_params"));
+        t.expectRefused(QStringLiteral("camera option on a solid"),
+                        rawRequest(t.compId(), {rawSetValue(t.id("W Static"), "zoom", 1000)}),
+                        QStringLiteral("rejected"));
+        QJsonObject rename{{QStringLiteral("op"), QStringLiteral("setName")},
+                           {QStringLiteral("layerId"), static_cast<double>(t.id("W Locked"))},
+                           {QStringLiteral("name"), QStringLiteral("X")}};
+        t.expectRefused(QStringLiteral("rename of a locked layer"), rawRequest(t.compId(), {rename}),
+                        QStringLiteral("rejected"));
+    }
+
+    // --- 8. Layer settings: name, video, lock ----------------------------------
+    {
+        AeEditSession s;
+        s.setBase(t.now());
+        const qint64 flat = t.id("W Flat"), child = t.id("W Child"), statik = t.id("W Static");
+        const QString renamed = QStringLiteral("W Flat \u00e9\u4e2d\u2014renamed");
+        QStringList refused;
+        refused << s.setName(flat, renamed);
+        refused << s.setSwitch(statik, AeLayerSwitch::Video, false);
+        refused << s.setSwitch(child, AeLayerSwitch::Locked, true);
+        refused << s.setValue({statik, AeEditProperty::Opacity}, {40});
+        refused.removeAll(QString());
+        checks.check(refused.isEmpty(), QStringLiteral("rename, video, lock and opacity accepted"),
+                     refused.join(QStringLiteral(" | ")));
+        if (t.commit(s, QStringLiteral("layer settings"))) {
+            AeEditSession back;
+            back.setBase(t.now());
+            QStringList r2;
+            r2 << back.setName(flat, QStringLiteral("W Flat"));
+            r2 << back.setSwitch(statik, AeLayerSwitch::Video, true);
+            r2 << back.setSwitch(child, AeLayerSwitch::Locked, false);
+            r2.removeAll(QString());
+            checks.check(r2.isEmpty(), QStringLiteral("settings back accepted"), r2.join(QStringLiteral(" | ")));
+            t.commit(back, QStringLiteral("layer settings back"));
+        }
+    }
+
+    // --- 9. A locked layer: unlock, edit, lock again in one commit ------------
+    {
+        AeEditSession s;
+        s.setBase(t.now());
+        const qint64 locked = t.id("W Locked");
+        QStringList refused;
+        refused << s.setSwitch(locked, AeLayerSwitch::Locked, false);
+        refused << s.setValue({locked, AeEditProperty::Position}, {1600, 800, 0});
+        refused << s.setSwitch(locked, AeLayerSwitch::Locked, true);
+        refused.removeAll(QString());
+        checks.check(refused.isEmpty(), QStringLiteral("edit of a locked layer accepted"),
+                     refused.join(QStringLiteral(" | ")));
+        if (t.commit(s, QStringLiteral("locked layer edit")))
+            checks.check(t.layer("W Locked").locked && t.layer("W Locked").position.value.value(0) == 1600.0,
+                         QStringLiteral("locked layer edit: moved and locked again"));
+    }
+
+    // --- 10. Layer order ---------------------------------------------------------
+    {
+        AeEditSession s;
+        s.setBase(t.now());
+        const QList<qint64> before = s.orderAfterEdits();
+        QStringList refused;
+        refused << s.moveLayers({t.id("W Flat")}, 0);                                // bottom to top
+        refused << s.moveLayers({t.id("W Static")}, static_cast<int>(before.size())); // past the locked layer
+        refused.removeAll(QString());
+        checks.check(refused.isEmpty(), QStringLiteral("reorder accepted"), refused.join(QStringLiteral(" | ")));
+        measured(QStringLiteral("order before %1").arg(numbers(QList<double>(before.begin(), before.end()))));
+        if (t.commit(s, QStringLiteral("layer order"))) {
+            AeEditSession back;
+            back.setBase(t.now());
+            checks.check(back.setOrder(before).isEmpty(), QStringLiteral("order back accepted"));
+            t.commit(back, QStringLiteral("layer order back"));
+        }
+    }
+
+    // --- 11. Camera and light options -------------------------------------------
+    if (byName(t.now(), QStringLiteral("W Camera")) && byName(t.now(), QStringLiteral("W Light"))) {
+        AeEditSession s;
+        s.setBase(t.now());
+        const qint64 cam = t.id("W Camera"), light = t.id("W Light");
+        QStringList refused;
+        refused << s.setValue({cam, AeEditProperty::Zoom}, {1800});
+        refused << s.setValue({cam, AeEditProperty::DepthOfField}, {1});
+        refused << s.setValue({cam, AeEditProperty::FocusDistance}, {1500});
+        refused << s.setValue({cam, AeEditProperty::Aperture}, {40});
+        refused << s.setValue({cam, AeEditProperty::BlurLevel}, {150});
+        refused << s.setValue({light, AeEditProperty::Intensity}, {150});
+        refused << s.setValue({light, AeEditProperty::Color}, {1.0, 0.5, 0.25, 1.0});
+        refused << s.setValue({light, AeEditProperty::ConeAngle}, {60});
+        refused << s.setValue({light, AeEditProperty::ConeFeather}, {25});
+        refused << s.setValue({light, AeEditProperty::CastsShadows}, {1});
+        refused << s.setValue({light, AeEditProperty::ShadowDarkness}, {70});
+        refused << s.setValue({light, AeEditProperty::ShadowDiffusion}, {12});
+        refused.removeAll(QString());
+        checks.check(refused.isEmpty(), QStringLiteral("camera and light edits accepted"),
+                     refused.join(QStringLiteral(" | ")));
+        t.commit(s, QStringLiteral("camera and light"));
+    } else {
+        checks.check(false, QStringLiteral("\"W Camera\" and \"W Light\" exist"),
+                     QStringLiteral("the comp is from an older build-write-test.jsx: build it again"));
     }
 
     qCInfo(lcApp).noquote() << QStringLiteral("Write self-test %1: %2 passed, %3 failed. Each commit is one step in "

@@ -21,6 +21,8 @@
 //   W Locked      3D solid, locked
 //   W Expression  3D solid, Position driven by an expression
 //   W Flat        2D solid
+//   W Camera      one-node camera, zoom 2666.67
+//   W Light       spot light, intensity 100, cone 90
 (function () {
     function solid3d(comp, name, color) {
         var l = comp.layers.addSolid(color, name, 200, 200, 1.0);
@@ -38,6 +40,15 @@
         var c = app.project.items.addComp("RAF 3D Write Test", 1920, 1080, 1.0, 10, 25);
         c.parentFolder = folder;
         c.bgColor = [0.08, 0.08, 0.1];
+
+        var light = c.layers.addLight("W Light", [960, 300]);
+        light.lightType = LightType.SPOT;
+        light.autoOrient = AutoOrientType.NO_AUTO_ORIENT;
+        light.transform.position.setValue([960, 300, -600]);
+
+        var cam = c.layers.addCamera("W Camera", [960, 540]);
+        cam.autoOrient = AutoOrientType.NO_AUTO_ORIENT;
+        cam.transform.position.setValue([960, 540, -2666.67]);
 
         var flat = c.layers.addSolid([0.5, 0.5, 0.5], "W Flat", 200, 200, 1.0);
         flat.transform.position.setValue([200, 900]);

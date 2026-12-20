@@ -44,6 +44,8 @@ qt_add_library(raf3d_core STATIC
     Sync/AeSceneImport.h
     Sync/AeSync.cpp
     Sync/AeSync.h
+    Sync/AeTransformEdits.cpp
+    Sync/AeTransformEdits.h
 )
 add_library(raf3d::core ALIAS raf3d_core)
 

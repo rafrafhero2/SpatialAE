@@ -6,8 +6,12 @@
 # uploads what this produces.
 
 add_library(raf3d_viewport STATIC
+    Gizmos/TransformGizmo.cpp
+    Gizmos/TransformGizmo.h
     Navigation/OrbitView.cpp
     Navigation/OrbitView.h
+    Navigation/ViewProjection.cpp
+    Navigation/ViewProjection.h
     Scene/SceneDrawing.cpp
     Scene/SceneDrawing.h
     Selection/ScenePicking.cpp

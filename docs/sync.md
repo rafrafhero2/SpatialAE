@@ -111,6 +111,22 @@ session is **rebased** onto it (`AeEditSession::rebase`):
 | deleted the layer, or the layer named as a new parent | the edit is dropped as stale, and the report says so |
 | only the comp's current time | nothing: authored state is compared, not sampled values |
 
+Layer settings (Scene panel and Inspector edits) follow the same table, with
+these choices:
+
+| Setting | AE changed it | Result |
+| --- | --- | --- |
+| Name | to the name the edit asks | dropped as already in AE |
+| Name | to another name | conflict |
+| Video, Locked switch | at all | the edit is dropped: AE's switch wins, it is already what the user sees in AE |
+| Layer order | AE's order now matches the edit | dropped as already in AE |
+| Layer order | layers moved in another way | conflict |
+| Layer order | layers were added or deleted | conflict that **Keep Mine** cannot keep (the order no longer lists every layer); take AE's and arrange again |
+
+A layer that is locked after the pending edits (in AE or by an edit) takes no
+other edit until it is unlocked; the commit unlocks and relocks it around
+the other changes in the same undo step ([ipc-protocol.md](ipc-protocol.md)).
+
 The user resolves each conflict in the Inspector:
 
 - **Keep Mine**: the edit is replayed through the normal checks on the new

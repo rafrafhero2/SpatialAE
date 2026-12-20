@@ -16,6 +16,7 @@ set(RAF3D_QML_FILES
     qml/Components/Icon.qml
     qml/Components/StatusDot.qml
     qml/Components/Tag.qml
+    qml/Components/ShortcutMenuItem.qml
     qml/Panels/MainToolbar.qml
     qml/Panels/SceneHierarchyPanel.qml
     qml/Panels/ViewportPanel.qml
@@ -26,6 +27,7 @@ set(RAF3D_QML_FILES
     qml/Panels/SyncNotices.qml
     qml/Panels/CloseDialog.qml
     qml/Panels/ConnectionIndicator.qml
+    qml/Panels/PreferencesDialog.qml
 )
 
 # Files live in sub-folders on disk for organization, but are flattened into
@@ -46,8 +48,12 @@ qt_add_qml_module(raf3d_ui
     OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/qml/RAF3D/UI"
     QML_FILES ${RAF3D_QML_FILES}
     SOURCES
+        ViewModels/AppSettings.cpp
+        ViewModels/AppSettings.h
         ViewModels/AppViewModel.cpp
         ViewModels/AppViewModel.h
+        ViewModels/ShortcutRegistry.cpp
+        ViewModels/ShortcutRegistry.h
         ViewModels/SceneTreeModel.cpp
         ViewModels/SceneTreeModel.h
         ViewModels/SceneViewModel.cpp

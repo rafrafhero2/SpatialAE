@@ -33,7 +33,8 @@ endforeach()
 # Compositions read from After Effects through the Bridge (--save-ae-comp).
 raf3d_add_unit_test(tst_aeedits unit/tst_aeedits.cpp)
 raf3d_add_unit_test(tst_aesync unit/tst_aesync.cpp)
-foreach(test IN ITEMS tst_aesceneimport tst_aeedits tst_aesync)
+raf3d_add_unit_test(tst_aetransformedits unit/tst_aetransformedits.cpp)
+foreach(test IN ITEMS tst_aesceneimport tst_aeedits tst_aesync tst_aetransformedits)
     target_compile_definitions(${test} PRIVATE
         RAF3D_AE_COMPS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-comps")
 endforeach()
@@ -45,6 +46,11 @@ target_link_libraries(tst_sceneviewmodel PRIVATE raf3d_ui)
 target_include_directories(tst_sceneviewmodel PRIVATE "${PROJECT_SOURCE_DIR}/ui/ViewModels")
 target_compile_definitions(tst_sceneviewmodel PRIVATE
     RAF3D_AE_COMPS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-comps")
+
+# Preferences: shortcut registry and application settings (temporary INI files).
+raf3d_add_unit_test(tst_preferences unit/tst_preferences.cpp)
+target_link_libraries(tst_preferences PRIVATE raf3d_ui)
+target_include_directories(tst_preferences PRIVATE "${PROJECT_SOURCE_DIR}/ui/ViewModels")
 
 # Viewport logic (drawing data, picking, navigation camera) without a GPU.
 raf3d_add_unit_test(tst_viewport unit/tst_viewport.cpp)

@@ -1,6 +1,8 @@
 // The scene view model's data for the editor UI: the timeline (layer spans
-// and keyframes as read, pending edits marked), project information and
-// timecodes. No QML and no After Effects connection.
+// and keyframes as read, pending edits marked), project information,
+// timecodes, and the Scene panel / Inspector edits (rename, switches,
+// reorder, parenting, camera and light options, several layers at once).
+// No QML and no After Effects connection.
 #include "SceneViewModel.h"
 
 #include <QtCore/QFile>
@@ -9,6 +11,8 @@
 #include <QtCore/QJsonObject>
 #include <QtTest/QTest>
 
+#include <algorithm>
+
 using raf3d::ui::SceneViewModel;
 
 namespace {
@@ -16,6 +20,12 @@ namespace {
 constexpr qint64 kCardB = 34;   // separated Position, 2 keys on X
 constexpr qint64 kWiggler = 30; // Position expression
 constexpr qint64 kFlyer = 28;   // 2 Position keys
+constexpr qint64 kCameraOne = 41;
+constexpr qint64 kKeyLight = 40;
+constexpr qint64 kCardAChild = 38;
+constexpr qint64 kCardA = 36;
+constexpr qint64 kRig = 32;
+constexpr qint64 kBackground = 16; // locked in AE
 
 QJsonObject key(qint64 value, qint64 scale, const QJsonValue &v)
 {
@@ -93,6 +103,38 @@ QVariantMap trackOf(const SceneViewModel &model, qint64 layerId)
 QVariantList keysOf(const SceneViewModel &model, qint64 layerId)
 {
     return trackOf(model, layerId).value(QStringLiteral("keys")).toList();
+}
+
+qint64 objectOf(const SceneViewModel &model, qint64 layerId)
+{
+    return trackOf(model, layerId).value(QStringLiteral("objectId")).toLongLong();
+}
+
+// Layer ids top to bottom, as the timeline shows them (the preview).
+QList<qint64> stack(const SceneViewModel &model)
+{
+    QList<std::pair<int, qint64>> byIndex;
+    for (const QVariant &t : model.timeline().value(QStringLiteral("tracks")).toList())
+        byIndex.append({t.toMap().value(QStringLiteral("index")).toInt(), t.toMap().value(QStringLiteral("layerId")).toLongLong()});
+    std::sort(byIndex.begin(), byIndex.end());
+    QList<qint64> ids;
+    for (const auto &[i, id] : byIndex)
+        ids << id;
+    return ids;
+}
+
+// The inspector row `label` in section `title` (prefix match), or empty.
+QVariantMap inspectorRow(const SceneViewModel &model, const QString &title, const QString &label)
+{
+    for (const QVariant &sec : model.inspectorSections()) {
+        const QVariantMap m = sec.toMap();
+        if (!m.value(QStringLiteral("title")).toString().startsWith(title))
+            continue;
+        for (const QVariant &r : m.value(QStringLiteral("rows")).toList())
+            if (r.toMap().value(QStringLiteral("label")).toString() == label)
+                return r.toMap();
+    }
+    return {};
 }
 
 } // namespace
@@ -174,6 +216,236 @@ private slots:
         QCOMPARE(trackOf(model, kCardB).value(QStringLiteral("edited")).toBool(), false);
         model.undoEdit();
         QCOMPARE(keysOf(model, kFlyer)[0].toMap().value(QStringLiteral("edited")).toBool(), false);
+    }
+
+    void renameAndSwitches()
+    {
+        SceneViewModel model(nullptr);
+        QVERIFY(model.loadAeComp(withKeyframes()));
+        const qint64 rig = objectOf(model, kRig);
+        QCOMPARE(model.renameObject(rig, QStringLiteral("Rig Main")), QString());
+        QCOMPARE(trackOf(model, kRig).value(QStringLiteral("name")).toString(), QStringLiteral("Rig Main"));
+        QCOMPARE(trackOf(model, kRig).value(QStringLiteral("edited")).toBool(), true);
+        QVERIFY(!model.renameObject(rig, QStringLiteral("   ")).isEmpty());
+        QVERIFY(model.canUndoEdit());
+        model.undoEdit();
+        QCOMPARE(trackOf(model, kRig).value(QStringLiteral("name")).toString(), QStringLiteral("Rig"));
+        QCOMPARE(model.renameObject(rig, QStringLiteral("Rig Main")), QString());
+        model.select(rig);
+        const QVariantMap name = inspectorRow(model, QStringLiteral("Layer"), QStringLiteral("Name"));
+        QCOMPARE(name.value(QStringLiteral("kind")).toString(), QStringLiteral("name"));
+        QCOMPARE(name.value(QStringLiteral("edited")).toBool(), true);
+        QCOMPARE(name.value(QStringLiteral("baseName")).toString(), QStringLiteral("Rig"));
+
+        // Video off, then lock: a locked layer takes no other edit.
+        QCOMPARE(model.setLayerSwitch({rig}, QStringLiteral("video"), false), QString());
+        QCOMPARE(trackOf(model, kRig).value(QStringLiteral("shown")).toBool(), false);
+        QCOMPARE(model.selectionVisible(), false);
+        QCOMPARE(model.setLayerSwitch({rig}, QStringLiteral("locked"), true), QString());
+        QCOMPARE(model.selectionLocked(), true);
+        QVERIFY(!model.setComponents({rig}, QStringLiteral("rotationZ"), -1, 0, 30.0).isEmpty());
+        QVERIFY(!model.setLayerSwitch({rig}, QStringLiteral("video"), true).isEmpty());
+        QVERIFY(!model.renameObject(rig, QStringLiteral("Other")).isEmpty());
+        QCOMPARE(inspectorRow(model, QStringLiteral("Layer"), QStringLiteral("Video")).value(QStringLiteral("editable")).toBool(),
+                 false);
+        QCOMPARE(model.setLayerSwitch({rig}, QStringLiteral("locked"), false), QString());
+        QCOMPARE(model.setComponents({rig}, QStringLiteral("rotationZ"), -1, 0, 30.0), QString());
+        QVERIFY(!model.setLayerSwitch({rig}, QStringLiteral("sideways"), true).isEmpty());
+
+        // AE's locked Background: only unlocking.
+        const qint64 bg = objectOf(model, kBackground);
+        QVERIFY(!model.renameObject(bg, QStringLiteral("BG")).isEmpty());
+        QCOMPARE(model.setLayerSwitch({bg}, QStringLiteral("locked"), false), QString());
+        QCOMPARE(model.renameObject(bg, QStringLiteral("BG")), QString());
+    }
+
+    void severalLayersAllOrNothing()
+    {
+        SceneViewModel model(nullptr);
+        QVERIFY(model.loadAeComp(withKeyframes()));
+        const qint64 a = objectOf(model, kCardA), rig = objectOf(model, kRig), bg = objectOf(model, kBackground);
+        const int before = model.editCount();
+        QCOMPARE(model.setComponents({a, rig}, QStringLiteral("opacity"), -1, 0, 40.0), QString());
+        QCOMPARE(trackOf(model, kCardA).value(QStringLiteral("edited")).toBool(), true);
+        QCOMPARE(trackOf(model, kRig).value(QStringLiteral("edited")).toBool(), true);
+        // One undo step for the whole call.
+        model.undoEdit();
+        QCOMPARE(model.editCount(), before);
+        QCOMPARE(trackOf(model, kRig).value(QStringLiteral("edited")).toBool(), false);
+        // The locked layer refuses: nothing changes, and the reason names it.
+        const QString why = model.setComponents({a, rig, bg}, QStringLiteral("opacity"), -1, 0, 40.0);
+        QVERIFY(why.contains(QStringLiteral("Background")));
+        QCOMPARE(model.editCount(), before);
+        QCOMPARE(trackOf(model, kCardA).value(QStringLiteral("edited")).toBool(), false);
+
+        // The inspector of two layers: shared rows, differing values mixed.
+        model.select(a);
+        model.selectObject(rig, SceneViewModel::Add);
+        QCOMPARE(model.inspectorTitle(), QStringLiteral("2 layers"));
+        const QVariantMap pos = inspectorRow(model, QStringLiteral("Transform"), QStringLiteral("Position"));
+        QCOMPARE(pos.value(QStringLiteral("objectIds")).toList().size(), 2);
+        const QVariantList numbers = pos.value(QStringLiteral("numbers")).toList();
+        QVERIFY(std::any_of(numbers.begin(), numbers.end(), [](const QVariant &v) { return qIsNaN(v.toDouble()); }));
+        QCOMPARE(model.setComponents(pos.value(QStringLiteral("objectIds")).toList(), QStringLiteral("position"), -1, 2,
+                                     -50.0),
+                 QString());
+        const QVariantMap after = inspectorRow(model, QStringLiteral("Transform"), QStringLiteral("Position"));
+        QCOMPARE(after.value(QStringLiteral("numbers")).toList()[2].toDouble(), -50.0);
+        QCOMPARE(after.value(QStringLiteral("edited")).toBool(), true);
+        QCOMPARE(after.value(QStringLiteral("canKey")).toBool(), false);
+        QVERIFY(!inspectorRow(model, QStringLiteral("Layers"), QStringLiteral("Locked")).isEmpty());
+    }
+
+    // Dragging a number in the Inspector: each step replaces the last, the
+    // value stays in range, the end applies the exact final delta, and the
+    // whole drag is one undo step. Cancel puts everything back.
+    void scrubIsOneUndoStep()
+    {
+        SceneViewModel model(nullptr);
+        QVERIFY(model.loadAeComp(withKeyframes()));
+        const qint64 a = objectOf(model, kCardA), rig = objectOf(model, kRig), bg = objectOf(model, kBackground);
+        const auto valueOf = [&](qint64 object, const QString &label, int component) {
+            model.select(object);
+            return inspectorRow(model, QStringLiteral("Transform"), label)
+                .value(QStringLiteral("numbers"))
+                .toList()
+                .value(component, qQNaN())
+                .toDouble();
+        };
+        const QString position = QStringLiteral("Position");
+        const double startA = valueOf(a, position, 0), startRig = valueOf(rig, position, 0);
+        QVERIFY(std::isfinite(startA) && std::isfinite(startRig));
+
+        // Two layers, Position X: each moves by the same amount from its own start.
+        QCOMPARE(model.beginScrub({a, rig}, QStringLiteral("position"), -1, 0), QString());
+        QVERIFY(model.scrubbing());
+        model.scrubBy(5.0);  // applied at once
+        model.scrubBy(10.0); // throttled: waits for the interval...
+        model.scrubBy(300.0);
+        model.undoEdit(); // refused while dragging
+        QVERIFY(model.scrubbing());
+        QCOMPARE(trackOf(model, kCardA).value(QStringLiteral("edited")).toBool(), true);
+        // ...but the end applies the exact final delta.
+        QCOMPARE(model.endScrub(25.5), QString());
+        QVERIFY(!model.scrubbing());
+        QCOMPARE(valueOf(a, position, 0), startA + 25.5);
+        QCOMPARE(valueOf(rig, position, 0), startRig + 25.5);
+        QCOMPARE(trackOf(model, kRig).value(QStringLiteral("edited")).toBool(), true);
+        // One undo step for the whole drag.
+        model.undoEdit();
+        QCOMPARE(trackOf(model, kCardA).value(QStringLiteral("edited")).toBool(), false);
+        QCOMPARE(trackOf(model, kRig).value(QStringLiteral("edited")).toBool(), false);
+        QCOMPARE(valueOf(a, position, 0), startA);
+
+        // Kept in range: Opacity stops at 0.
+        QCOMPARE(model.beginScrub({a}, QStringLiteral("opacity"), -1, 0), QString());
+        QCOMPARE(model.endScrub(-1000.0), QString());
+        QCOMPARE(valueOf(a, QStringLiteral("Opacity"), 0), 0.0);
+        model.undoEdit();
+
+        // Cancel: back to the start, nothing to undo.
+        QCOMPARE(model.beginScrub({a}, QStringLiteral("position"), -1, 1), QString());
+        model.scrubBy(40.0);
+        model.cancelScrub();
+        QVERIFY(!model.scrubbing());
+        QCOMPARE(trackOf(model, kCardA).value(QStringLiteral("edited")).toBool(), false);
+
+        // A locked layer refuses before anything changes; switches cannot be dragged.
+        QVERIFY(model.beginScrub({a, bg}, QStringLiteral("opacity"), -1, 0).contains(QStringLiteral("Background")));
+        QVERIFY(!model.scrubbing());
+        QVERIFY(!model.beginScrub({a}, QStringLiteral("castsShadows"), -1, 0).isEmpty());
+        QVERIFY(!model.scrubbing());
+    }
+
+    void reorderAndArrange()
+    {
+        SceneViewModel model(nullptr);
+        QVERIFY(model.loadAeComp(withKeyframes()));
+        const QList<qint64> original = stack(model);
+        const qint64 rig = objectOf(model, kRig), flyer = objectOf(model, kFlyer);
+        QCOMPARE(model.moveObjectsTo({rig}, 0), QString());
+        QCOMPARE(stack(model).first(), kRig);
+        QCOMPARE(trackOf(model, kRig).value(QStringLiteral("edited")).toBool(), true);
+        // Only what moved counts as edited, not what shifted.
+        QCOMPARE(trackOf(model, original.first()).value(QStringLiteral("edited")).toBool(), false);
+        model.undoEdit();
+        QCOMPARE(stack(model), original);
+
+        // Arrange, as AE: one step forward, then to the back.
+        model.select(flyer);
+        const int at = static_cast<int>(original.indexOf(kFlyer));
+        QCOMPARE(model.arrangeSelection(QStringLiteral("forward")), QString());
+        QCOMPARE(stack(model).indexOf(kFlyer), at - 1);
+        QCOMPARE(model.arrangeSelection(QStringLiteral("back")), QString());
+        // The locked Background is at the bottom and cannot move.
+        const QList<qint64> now = stack(model);
+        QVERIFY(now.indexOf(kFlyer) > now.indexOf(kRig));
+        QVERIFY(!model.arrangeSelection(QStringLiteral("sideways")).isEmpty());
+
+        // A drop above or below a row moves the layers next to it.
+        QCOMPARE(model.dropObjects({rig}, objectOf(model, kCardA), QStringLiteral("below"), true), QString());
+        const QList<qint64> dropped = stack(model);
+        QCOMPARE(dropped.indexOf(kRig), dropped.indexOf(kCardA) + 1);
+    }
+
+    void dropToParentAndUnparent()
+    {
+        SceneViewModel model(nullptr);
+        QVERIFY(model.loadAeComp(withKeyframes()));
+        const qint64 a = objectOf(model, kCardA), child = objectOf(model, kCardAChild), flyer = objectOf(model, kFlyer),
+                     b = objectOf(model, kCardB);
+        // Onto its own child: a parenting loop, refused.
+        QVERIFY(!model.dropObjects({a}, child, QStringLiteral("onto"), true).isEmpty());
+        // Flyer auto-orients along its path: keeping its position is refused
+        // (the edit layer explains why); keeping its values works.
+        QVERIFY(model.dropObjects({flyer}, b, QStringLiteral("onto"), true).contains(QStringLiteral("orients")));
+        QCOMPARE(model.dropObjects({flyer}, b, QStringLiteral("onto"), false), QString());
+        model.select(flyer);
+        QCOMPARE(inspectorRow(model, QStringLiteral("Layer"), QStringLiteral("Parent")).value(QStringLiteral("parentObjectId"))
+                     .toLongLong(),
+                 objectOf(model, kCardB));
+        QCOMPARE(model.dropObjects({flyer}, 0, QStringLiteral("root"), false), QString());
+        QCOMPARE(inspectorRow(model, QStringLiteral("Layer"), QStringLiteral("Parent")).value(QStringLiteral("parentObjectId"))
+                     .toLongLong(),
+                 0);
+        // Parent choices for two layers leave out both and their children.
+        const QVariantList choices = model.parentChoicesFor({a, flyer});
+        QVERIFY(choices.size() > 1);
+        for (const QVariant &c : choices) {
+            const qint64 id = c.toMap().value(QStringLiteral("id")).toLongLong();
+            QVERIFY(id != a && id != flyer && id != child);
+        }
+    }
+
+    void cameraAndLightOptions()
+    {
+        SceneViewModel model(nullptr);
+        QVERIFY(model.loadAeComp(withKeyframes()));
+        const qint64 cam = objectOf(model, kCameraOne), light = objectOf(model, kKeyLight);
+        model.select(cam);
+        const QVariantMap zoom = inspectorRow(model, QStringLiteral("Camera options"), QStringLiteral("Zoom"));
+        QCOMPARE(zoom.value(QStringLiteral("kind")).toString(), QStringLiteral("values"));
+        QCOMPARE(zoom.value(QStringLiteral("editable")).toBool(), true);
+        QVERIFY(inspectorRow(model, QStringLiteral("Transform"), QStringLiteral("Opacity")).isEmpty());
+        QCOMPARE(model.setComponents({cam}, QStringLiteral("zoom"), -1, 0, 1500.0), QString());
+        QCOMPARE(inspectorRow(model, QStringLiteral("Camera options"), QStringLiteral("Zoom"))
+                     .value(QStringLiteral("numbers")).toList()[0].toDouble(),
+                 1500.0);
+        QCOMPARE(model.setComponents({cam}, QStringLiteral("depthOfField"), -1, 0, 1.0), QString());
+        QCOMPARE(inspectorRow(model, QStringLiteral("Camera options"), QStringLiteral("Depth of Field"))
+                     .value(QStringLiteral("checked")).toBool(),
+                 true);
+        QVERIFY(!model.setComponents({cam}, QStringLiteral("zoom"), -1, 0, -5.0).isEmpty());
+
+        model.select(light);
+        QCOMPARE(model.setColor({light}, QStringLiteral("color"), QStringLiteral("#FF8000")), QString());
+        QCOMPARE(inspectorRow(model, QStringLiteral("Light options"), QStringLiteral("Color")).value(QStringLiteral("hex"))
+                     .toString(),
+                 QStringLiteral("#FF8000"));
+        QVERIFY(!model.setColor({light}, QStringLiteral("color"), QStringLiteral("orange")).isEmpty());
+        QCOMPARE(model.setComponents({light}, QStringLiteral("intensity"), -1, 0, 150.0), QString());
+        // A camera option on a light is refused.
+        QVERIFY(!model.setComponents({light}, QStringLiteral("zoom"), -1, 0, 900.0).isEmpty());
     }
 
     void projectAndTimecode()

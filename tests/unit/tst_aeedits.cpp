@@ -713,6 +713,270 @@ private slots:
         QVERIFY2(d.join(u'\n').contains(QStringLiteral("\"Card B\" X Position at frame 50: delete keyframe")),
                  qPrintable(d.join(u'\n')));
     }
+
+    // --- Layer settings: name, switches, order -------------------------------
+
+    void renameIsPendingAndValidated()
+    {
+        AeEditSession s;
+        s.setBase(hdSnapshot());
+        QCOMPARE(s.setName(kRig, QStringLiteral("Rig Main")), QString());
+        QCOMPARE(s.nameAfterEdits(kRig), QStringLiteral("Rig Main"));
+        QCOMPARE(layerOf(s.preview(), kRig).displayName(), QStringLiteral("Rig Main"));
+        QCOMPARE(layerOf(s.base(), kRig).name, QStringLiteral("Rig")); // AE untouched
+        QVERIFY(s.isSettingEdited(kRig, AeLayerSetting::Name));
+        QCOMPARE(s.editCount(), 1);
+        QVERIFY(!s.setName(kRig, QStringLiteral("  ")).isEmpty());
+        QVERIFY(!s.setName(kRig, QStringLiteral("a\nb")).isEmpty());
+        QVERIFY(!s.setName(kRig, QString(AeEditSession::kMaxNameLength + 1, QLatin1Char('x'))).isEmpty());
+        QCOMPARE(s.editCount(), 1);
+        // Back to AE's name: no edit.
+        QCOMPARE(s.setName(kRig, QStringLiteral("Rig")), QString());
+        QCOMPARE(s.editCount(), 0);
+        // A layer that shows its source name: the same name is no edit.
+        const QString shown = layerOf(s.base(), kCardA).displayName();
+        QVERIFY(layerOf(s.base(), kCardA).name.isEmpty() && !shown.isEmpty());
+        QCOMPARE(s.setName(kCardA, shown), QString());
+        QCOMPARE(s.editCount(), 0);
+        // A locked layer cannot be renamed.
+        QVERIFY(s.setName(kBackground, QStringLiteral("BG")).contains(QStringLiteral("locked")));
+
+        QCOMPARE(s.setName(kRig, QStringLiteral("Rig Main")), QString());
+        const QJsonObject op = opsOf(s)[0].toObject();
+        QCOMPARE(op.value(QStringLiteral("op")).toString(), QStringLiteral("setName"));
+        QCOMPARE(op.value(QStringLiteral("name")).toString(), QStringLiteral("Rig Main"));
+        QCOMPARE(op.value(QStringLiteral("expect")).toObject().value(QStringLiteral("name")).toString(),
+                 QStringLiteral("Rig"));
+    }
+
+    void switchesAndLocking()
+    {
+        AeEditSession s;
+        s.setBase(hdSnapshot());
+        QCOMPARE(s.setSwitch(kRig, AeLayerSwitch::Video, false), QString());
+        const AeCompSnapshot preview = s.preview();
+        const AeLayer &pv = layerOf(preview, kRig);
+        QVERIFY(!pv.videoActive && !pv.flags.contains(QStringLiteral("videoActive")));
+        {
+            const AeImportResult r = importAeComp(s.preview());
+            QVERIFY(!r.scene.object(r.objectForLayer.value(kRig))->visible);
+        }
+
+        // Locked in AE: only unlocking is accepted.
+        const AeTarget bg{kBackground, AeEditProperty::Position};
+        QVERIFY(s.setValue(bg, {100, 100, 0}).contains(QStringLiteral("unlock")));
+        QVERIFY(!s.setSwitch(kBackground, AeLayerSwitch::Video, false).isEmpty());
+        QCOMPARE(s.setSwitch(kBackground, AeLayerSwitch::Locked, false), QString());
+        QCOMPARE(s.setValue(bg, {100, 100, 0}), QString());
+        // Locking a layer makes it refuse edits until it is unlocked again.
+        QCOMPARE(s.setSwitch(kTitle, AeLayerSwitch::Locked, true), QString());
+        QVERIFY(s.setValue({kTitle, AeEditProperty::RotationZ}, {5}).contains(QStringLiteral("unlock")));
+
+        // The commit unlocks first and locks last; values sit between.
+        QJsonArray ops = opsOf(s);
+        auto opName = [&](int i) { return ops[i].toObject().value(QStringLiteral("op")).toString(); };
+        QCOMPARE(opName(0), QStringLiteral("setSwitch"));
+        QCOMPARE(ops[0].toObject().value(QStringLiteral("layerId")).toDouble(), double(kBackground));
+        QCOMPARE(ops[0].toObject().value(QStringLiteral("value")).toBool(), false);
+        QCOMPARE(opName(1), QStringLiteral("setValue"));
+        QCOMPARE(ops[2].toObject().value(QStringLiteral("switch")).toString(), QStringLiteral("video"));
+        QCOMPARE(ops[3].toObject().value(QStringLiteral("switch")).toString(), QStringLiteral("locked"));
+        QCOMPARE(ops[3].toObject().value(QStringLiteral("value")).toBool(), true);
+        QCOMPARE(ops.size(), 4);
+
+        // Locked again after the edit: unlocked for the commit, locked at its end.
+        QCOMPARE(s.setSwitch(kBackground, AeLayerSwitch::Locked, true), QString());
+        QVERIFY(!s.isSettingEdited(kBackground, AeLayerSetting::Locked));
+        ops = opsOf(s);
+        QCOMPARE(opName(0), QStringLiteral("setSwitch"));
+        QCOMPARE(ops[0].toObject().value(QStringLiteral("value")).toBool(), false);
+        const QJsonObject last = ops.last().toObject();
+        QCOMPARE(last.value(QStringLiteral("layerId")).toDouble(), double(kBackground));
+        QCOMPARE(last.value(QStringLiteral("value")).toBool(), true);
+        QCOMPARE(last.value(QStringLiteral("expect")).toObject().value(QStringLiteral("value")).toBool(), true);
+    }
+
+    void reorderMovesOnlyWhatWasMoved()
+    {
+        AeEditSession s;
+        s.setBase(hdSnapshot());
+        const QList<qint64> before = s.orderAfterEdits();
+        QCOMPARE(before.size(), 17);
+        QCOMPARE(s.moveLayers({kRig}, 0), QString());
+        QCOMPARE(s.orderAfterEdits().front(), kRig);
+        QCOMPARE(s.movedLayers(), QSet<qint64>{kRig});
+        QVERIFY(s.isSettingEdited(kRig, AeLayerSetting::Order));
+        QVERIFY(!s.isSettingEdited(kCameraTwoNode, AeLayerSetting::Order)); // shifted, not moved
+        const AeCompSnapshot pv = s.preview();
+        QCOMPARE(pv.layers.front().id, kRig);
+        QCOMPARE(layerOf(pv, kRig).index, 0);
+        QCOMPARE(layerOf(pv, kCameraTwoNode).index, 1);
+        QCOMPARE(s.editCount(), 1);
+
+        const QJsonObject op = opsOf(s)[0].toObject();
+        QCOMPARE(op.value(QStringLiteral("op")).toString(), QStringLiteral("setOrder"));
+        QCOMPARE(op.value(QStringLiteral("order")).toArray().size(), 17);
+        QCOMPARE(op.value(QStringLiteral("order")).toArray()[0].toDouble(), double(kRig));
+        QCOMPARE(op.value(QStringLiteral("expect")).toObject().value(QStringLiteral("order")).toArray()[7].toDouble(),
+                 double(kRig));
+
+        // Locked layers stay where they are among each other; moving one is refused.
+        QVERIFY(s.moveLayers({kBackground}, 0).contains(QStringLiteral("locked")));
+        // Moving past a locked layer is fine.
+        QCOMPARE(s.moveLayers({kTitle}, 17), QString());
+        QCOMPARE(s.orderAfterEdits().back(), kTitle);
+        // Back where AE has them: no edit.
+        QCOMPARE(s.setOrder(before), QString());
+        QCOMPARE(s.editCount(), 0);
+        QVERIFY(!s.setOrder(before.mid(1)).isEmpty()); // not every layer
+        // Several layers keep their relative order.
+        QCOMPARE(s.moveLayers({kTitle, kCardA}, 2), QString());
+        const QList<qint64> o = s.orderAfterEdits();
+        QCOMPARE(o.indexOf(kCardA) + 1, o.indexOf(kTitle));
+        QCOMPARE(o.indexOf(kCardA), 2);
+    }
+
+    void settingsVerifyAfterCommit()
+    {
+        AeEditSession s;
+        s.setBase(hdSnapshot());
+        QCOMPARE(s.setName(kRig, QStringLiteral("Rig Main")), QString());
+        QCOMPARE(s.setSwitch(kCardB, AeLayerSwitch::Video, false), QString());
+        QCOMPARE(s.moveLayers({kSquash}, 1), QString());
+        // AE did exactly that.
+        AeVerification v = s.verify(s.preview());
+        QVERIFY2(v.ok, qPrintable((v.notApplied + v.unexpected).join(QStringLiteral("; "))));
+        QVERIFY(v.checked >= 3);
+        // AE did nothing.
+        v = s.verify(s.base());
+        QVERIFY(!v.ok);
+        QCOMPARE(v.notApplied.size(), 3);
+        // Something RAF 3D did not ask for changed.
+        AeCompSnapshot after = s.preview();
+        layerOf(after, kTitle).name = QStringLiteral("Other");
+        v = s.verify(after);
+        QVERIFY(!v.ok && v.unexpected.size() == 1);
+    }
+
+    void settingsRebase()
+    {
+        AeEditSession s;
+        s.setBase(hdSnapshot());
+        QCOMPARE(s.setName(kRig, QStringLiteral("Mine")), QString());
+        QCOMPARE(s.setSwitch(kCardB, AeLayerSwitch::Video, false), QString());
+        QCOMPARE(s.moveLayers({kSquash}, 0), QString());
+
+        // AE renamed the same layer, turned the same switch, and reordered.
+        AeCompSnapshot next = hdSnapshot();
+        layerOf(next, kRig).name = QStringLiteral("Theirs");
+        layerOf(next, kCardB).videoActive = false;
+        std::swap(layerOf(next, kTitle).index, layerOf(next, kCardA).index);
+        const AeRebaseResult r = s.rebase(next);
+        QCOMPARE(r.conflicts.size(), 2); // name and order
+        QVERIFY(r.alreadyInAe.join(QLatin1Char(' ')).contains(QStringLiteral("video")));
+        QVERIFY(s.isSettingConflicted(kRig, AeLayerSetting::Name));
+        QVERIFY(s.isSettingConflicted(0, AeLayerSetting::Order));
+        QVERIFY(!s.whyNotCommittable().isEmpty());
+        QCOMPARE(s.nameAfterEdits(kRig), QStringLiteral("Mine")); // the preview keeps the user's
+
+        for (const AeConflict &c : s.conflicts()) {
+            QVERIFY(c.setting == AeLayerSetting::Name || c.setting == AeLayerSetting::Order);
+            QCOMPARE(s.keepMine(c), QString()); // same layers: the order can be kept
+        }
+        QVERIFY(!s.hasConflicts());
+        QCOMPARE(s.nameAfterEdits(kRig), QStringLiteral("Mine"));
+        QCOMPARE(s.orderAfterEdits().front(), kSquash);
+
+        // A layer deleted in AE: the order cannot be kept as it is.
+        AeCompSnapshot fewer = next;
+        fewer.layers.removeIf([](const AeLayer &l) { return l.id == kTitle; });
+        for (AeLayer &l : fewer.layers)
+            if (l.index > layerOf(next, kTitle).index)
+                --l.index;
+        s.rebase(fewer);
+        const QList<AeConflict> cs = s.conflicts();
+        QCOMPARE(cs.size(), 1);
+        QCOMPARE(cs[0].setting, AeLayerSetting::Order);
+        QVERIFY(!s.keepMine(cs[0]).isEmpty());
+        s.takeAe(cs[0]);
+        QVERIFY(!s.isOrderEdited());
+        QVERIFY(!s.hasConflicts());
+
+        // AE renamed it to what RAF 3D asked: done.
+        AeCompSnapshot same = fewer;
+        layerOf(same, kRig).name = QStringLiteral("Mine");
+        const AeRebaseResult r3 = s.rebase(same);
+        QVERIFY(r3.alreadyInAe.join(QLatin1Char(' ')).contains(QStringLiteral("name")));
+        QVERIFY(!s.isSettingEdited(kRig, AeLayerSetting::Name));
+    }
+
+    void settingsSurviveRecovery()
+    {
+        AeEditSession s;
+        s.setBase(hdSnapshot());
+        QCOMPARE(s.setSwitch(kBackground, AeLayerSwitch::Locked, false), QString());
+        QCOMPARE(s.setName(kBackground, QStringLiteral("BG")), QString());
+        QCOMPARE(s.setSwitch(kRig, AeLayerSwitch::Video, false), QString());
+        QCOMPARE(s.moveLayers({kTitle}, 0), QString());
+        QCOMPARE(s.setSwitch(kCardA, AeLayerSwitch::Locked, true), QString());
+        const QJsonObject saved = s.exportEdits();
+        QCOMPARE(saved.value(QStringLiteral("version")).toInt(), 2);
+
+        AeEditSession t;
+        QString error;
+        const QStringList failed = t.importEdits(saved, &error);
+        QVERIFY2(failed.isEmpty() && error.isEmpty(), qPrintable(failed.join(QStringLiteral("; ")) + error));
+        QCOMPARE(t.editCount(), s.editCount());
+        QCOMPARE(t.nameAfterEdits(kBackground), QStringLiteral("BG"));
+        QVERIFY(!t.switchAfterEdits(kBackground, AeLayerSwitch::Locked));
+        QVERIFY(t.switchAfterEdits(kCardA, AeLayerSwitch::Locked));
+        QVERIFY(!t.switchAfterEdits(kRig, AeLayerSwitch::Video));
+        QCOMPARE(t.orderAfterEdits(), s.orderAfterEdits());
+        QCOMPARE(QJsonDocument(opsOf(t)).toJson(), QJsonDocument(opsOf(s)).toJson());
+    }
+
+    // --- Opacity, camera and light options -------------------------------------
+
+    void cameraAndLightProperties()
+    {
+        AeEditSession s;
+        s.setBase(hdSnapshot());
+        constexpr qint64 kCameraOneNode = 41, kKeyLight = 40;
+        QCOMPARE(s.setValue({kCameraOneNode, AeEditProperty::Zoom}, {1500}), QString());
+        QCOMPARE(s.setValue({kCameraOneNode, AeEditProperty::DepthOfField}, {1}), QString());
+        QVERIFY(!s.setValue({kCameraOneNode, AeEditProperty::DepthOfField}, {0.5}).isEmpty());
+        QVERIFY(!s.setValue({kCameraOneNode, AeEditProperty::Zoom}, {0}).isEmpty());
+        QVERIFY(!s.setValue({kCameraOneNode, AeEditProperty::Opacity}, {50}).isEmpty());
+        QVERIFY(!s.setValue({kRig, AeEditProperty::Zoom}, {1500}).isEmpty()); // not a camera
+        QCOMPARE(s.setValue({kKeyLight, AeEditProperty::Intensity}, {150}), QString());
+        QCOMPARE(s.setValue({kKeyLight, AeEditProperty::Color}, {1, 0.5, 0.25, 1}), QString());
+        QVERIFY(!s.setValue({kKeyLight, AeEditProperty::Color}, {1, 0.5, 0.25}).isEmpty());
+        QVERIFY(!s.setValue({kKeyLight, AeEditProperty::Color}, {2, 0.5, 0.25, 1}).isEmpty());
+        QVERIFY(!s.setValue({kKeyLight, AeEditProperty::ConeAngle}, {200}).isEmpty());
+        QCOMPARE(s.setValue({kKeyLight, AeEditProperty::ConeAngle}, {60}), QString());
+        QCOMPARE(s.setValue({kKeyLight, AeEditProperty::ShadowDarkness}, {40}), QString());
+        QCOMPARE(s.setValue({kRig, AeEditProperty::Opacity}, {50}), QString());
+        QVERIFY(!s.setValue({kRig, AeEditProperty::Opacity}, {120}).isEmpty());
+        QCOMPARE(s.setValue({kTitle, AeEditProperty::Opacity}, {25}), QString()); // 2D layers have Opacity
+
+        const AeCompSnapshot pv = s.preview();
+        QCOMPARE(layerOf(pv, kCameraOneNode).zoom.scalar(), 1500.0);
+        QCOMPARE(layerOf(pv, kKeyLight).color.value, (QList<double>{1, 0.5, 0.25, 1}));
+        // The scene shows the new zoom: a camera option is no placement change.
+        QVERIFY(layerOf(pv, kCameraOneNode).toWorld.has_value());
+        const AeImportResult r = importAeComp(pv);
+        const auto *cam = std::get_if<scene::CameraData>(&r.scene.object(r.objectForLayer.value(kCameraOneNode))->data);
+        QVERIFY(cam);
+        QCOMPARE(cam->zoom, 1500.0);
+
+        QStringList names;
+        for (const QJsonValue &op : opsOf(s))
+            names << op.toObject().value(QStringLiteral("property")).toString();
+        for (const char *n : {"zoom", "depthOfField", "intensity", "color", "coneAngle", "shadowDarkness", "opacity"})
+            QVERIFY2(names.contains(QLatin1String(n)), n);
+        AeVerification v = s.verify(pv);
+        QVERIFY2(v.ok, qPrintable((v.notApplied + v.unexpected).join(QStringLiteral("; "))));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestAeEdits)

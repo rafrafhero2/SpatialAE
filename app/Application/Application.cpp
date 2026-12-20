@@ -1,4 +1,4 @@
-#include "Application/Application.h"
+﻿#include "Application/Application.h"
 
 #include "AeLink.h"
 #include "AeRouter.h"
@@ -9,7 +9,9 @@
 #include "Application/FatalError.h"
 #include "Diagnostics/ErrorReporter.h"
 #include "Diagnostics/Logging.h"
+#include "ViewModels/AppSettings.h"
 #include "ViewModels/AppViewModel.h"
+#include "ViewModels/ShortcutRegistry.h"
 #include "ViewModels/SceneViewModel.h"
 #include "ViewModels/ViewportController.h"
 #include "raf3d/BuildInfo.h"
@@ -236,6 +238,36 @@ int Application::exec(int &argc, char **argv)
         /*diagnosticsEnabled=*/!isReleaseBuild || m_commandLine.options.verbose);
     m_sceneViewModel = std::make_unique<ui::SceneViewModel>(
         m_aeRouter.get(), [this](const QString &status) { m_appViewModel->setStatusMessage(status); });
+    // Preferences (Edit > Preferences). The smoke test and other test runs
+    // use the defaults and save nothing.
+    const bool testRun = m_commandLine.options.smokeTest || m_commandLine.options.noAeLink;
+    const QString settingsFile = testRun ? QString() : QDir(dataRoot()).filePath(QStringLiteral("settings.ini"));
+    if (!settingsFile.isEmpty())
+        QDir().mkpath(dataRoot());
+    m_settings = std::make_unique<ui::AppSettings>(settingsFile);
+    m_shortcuts = std::make_unique<ui::ShortcutRegistry>(settingsFile);
+    {
+        ui::AppSettings *settings = m_settings.get();
+        ui::SceneViewModel *scene = m_sceneViewModel.get();
+        auto apply = [settings, scene] {
+            scene->setParentLinks(settings->showParentLinks());
+            scene->view()->setSnapSteps(settings->snapMove(), settings->snapRotate(), settings->snapScale());
+        };
+        apply();
+        scene->view()->setLocalSpace(settings->localAxes());
+        if (liveLink)
+            scene->setLiveSync(settings->liveSync());
+        QObject::connect(settings, &ui::AppSettings::changed, scene, apply);
+        // The menus change these directly: remember the choice.
+        QObject::connect(scene, &ui::SceneViewModel::parentLinksChanged, settings,
+                         [settings, scene] { settings->setShowParentLinks(scene->parentLinks()); });
+        QObject::connect(scene, &ui::SceneViewModel::syncChanged, settings, [settings, scene, liveLink] {
+            if (liveLink)
+                settings->setLiveSync(scene->liveSync());
+        });
+        QObject::connect(scene->view(), &ui::ViewportController::toolChanged, settings,
+                         [settings, scene] { settings->setLocalAxes(scene->view()->localSpace()); });
+    }
     // Pending edits survive a closed or crashed RAF 3D (docs/sync.md).
     if (liveLink && m_commandLine.options.aeCompFile.isEmpty())
         m_sceneViewModel->setRecoveryFile(QDir(dataRoot()).filePath(QStringLiteral("recovery/pending-edits.json")));
@@ -307,7 +339,9 @@ bool Application::loadUserInterface()
 
     // The C++ -> QML contract: Main.qml declares `required property AppViewModel appModel`.
     m_engine->setInitialProperties({{QStringLiteral("appModel"), QVariant::fromValue(m_appViewModel.get())},
-                                    {QStringLiteral("sceneModel"), QVariant::fromValue(m_sceneViewModel.get())}});
+                                    {QStringLiteral("sceneModel"), QVariant::fromValue(m_sceneViewModel.get())},
+                                    {QStringLiteral("settings"), QVariant::fromValue(m_settings.get())},
+                                    {QStringLiteral("shortcuts"), QVariant::fromValue(m_shortcuts.get())}});
     m_engine->loadFromModule("RAF3D.UI", "Main");
 
     if (creationFailed || m_engine->rootObjects().isEmpty()) {
@@ -367,6 +401,7 @@ int Application::runSmokeTest()
 
     // With a composition loaded (--ae-comp): select every object, pick at
     // the view centre, frame, look through the camera, and render again.
+    bool viewportOk = true;
     if (frameRendered && m_sceneViewModel->hasScene()) {
         ui::SceneViewModel &scene = *m_sceneViewModel;
         ui::ViewportController &view = *scene.view();
@@ -416,6 +451,66 @@ int Application::runSmokeTest()
                                 << editNotes.join(QStringLiteral(" | ")) << "::"
                                 << scene.editSummary().join(QStringLiteral(" | "));
 
+        // The gizmo end to end through the controller: drag the edited
+        // layer's X arrow 40 px, then undo the drag in one step.
+        bool gizmoOk = true;
+        if (edited != 0) {
+            view.resetToComp();
+            view.setTool(QStringLiteral("move"));
+            QPointF from;
+            for (const QVariant &v : view.gizmo()) {
+                const QVariantMap stroke = v.toMap();
+                const QVariantList points = stroke.value(QStringLiteral("points")).toList();
+                if (stroke.value(QStringLiteral("part")) == QLatin1String("x") && !stroke.value(QStringLiteral("filled")).toBool() &&
+                    points.size() == 2)
+                    from = (points[0].toPointF() + points[1].toPointF()) / 2.0;
+            }
+            const QStringList before = scene.editSummary();
+            const bool began = !from.isNull() && view.beginGizmoDrag(from.x(), from.y());
+            view.dragGizmo(from.x() + 40.0, from.y(), false);
+            view.endGizmoDrag();
+            const QStringList dragged = scene.editSummary();
+            scene.undoEdit();
+            gizmoOk = began && dragged != before && scene.editSummary() == before;
+            qCInfo(lcApp).noquote() << "Smoke test gizmo: began" << began << "changed" << (dragged != before)
+                                    << "undone" << (scene.editSummary() == before);
+        }
+
+        // Qt Quick 3D's cameras and the ViewportController's projection
+        // (used for picking and the gizmo) put points on the same pixels.
+        double worstPixels = -1.0;
+        if (QObject *view3d = window->findChild<QObject *>(QStringLiteral("viewport3d"))) {
+            for (const bool ortho : {false, true}) {
+                view.resetToComp();
+                view.orbit(-70, -30);
+                view.setOrthographic(ortho);
+                frameRendered = false;
+                QObject::connect(window, &QQuickWindow::frameSwapped, &loop, [&] {
+                    frameRendered = true;
+                    loop.quit();
+                }, Qt::SingleShotConnection);
+                QTimer::singleShot(kSmokeTestFrameTimeoutMs, &loop, &QEventLoop::quit);
+                window->update();
+                loop.exec();
+                const viewport::ViewProjection projection = view.projection();
+                for (const math::Vec3 &p : {math::Vec3{0, 0, 0}, math::Vec3{500, 200, -300}, math::Vec3{-400, -150, 600}}) {
+                    QVector3D onScreen;
+                    QMetaObject::invokeMethod(view3d, "mapFrom3DScene", Q_RETURN_ARG(QVector3D, onScreen),
+                                              Q_ARG(QVector3D, QVector3D(float(p.x), float(p.y), float(p.z))));
+                    const auto mine = projection.project(p);
+                    if (mine)
+                        worstPixels = std::max(worstPixels, std::hypot(onScreen.x() - mine->x, onScreen.y() - mine->y));
+                }
+            }
+            view.setOrthographic(false);
+        }
+        const bool projectionOk = worstPixels >= 0.0 && worstPixels < 1.0;
+        qCInfo(lcApp).noquote() << "Smoke test projection: largest difference" << worstPixels << "px";
+        if (!gizmoOk || !projectionOk)
+            qCWarning(lcApp).noquote() << "Smoke test: viewport check failed (gizmo" << gizmoOk << "projection"
+                                       << projectionOk << ")";
+        viewportOk = gizmoOk && projectionOk;
+
         // Final state, for --smoke-screenshot: an angled view of the whole
         // comp with the edited (else the first) layer selected.
         const qint64 keep = scene.selectedId();
@@ -447,7 +542,7 @@ int Application::runSmokeTest()
     QCoreApplication::processEvents();
 
     const int problems = m_errorReporter->countAtLeast(Severity::Warning);
-    const bool passed = frameRendered && window->isVisible() && problems == 0;
+    const bool passed = frameRendered && window->isVisible() && problems == 0 && viewportOk;
 
     qCInfo(lcApp).nospace() << "Smoke test " << (passed ? "PASSED" : "FAILED")
                             << ": frameRendered=" << frameRendered

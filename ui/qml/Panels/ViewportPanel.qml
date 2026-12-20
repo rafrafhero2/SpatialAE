@@ -13,6 +13,12 @@ PanelFrame {
     readonly property ViewportController view: sceneModel.view
     // The preset last chosen, until the view is moved by hand.
     property string presetName
+    // Grid and names are preferences (Edit > Preferences, View menu).
+    required property AppSettings settings
+    readonly property bool showGrid: root.settings.showGrid
+    readonly property bool showLabels: root.settings.showLabels
+    // The gizmo handle under the pointer ("" for none).
+    property string hoverPart
 
     title: qsTr("Viewport")
     iconName: "views"
@@ -23,9 +29,10 @@ PanelFrame {
             anchors.verticalCenter: parent ? parent.verticalCenter : undefined
             visible: root.sceneModel.hasScene
             rightPadding: Theme.spacingSm
+            readonly property string projection: root.view.orthographic ? qsTr("orthographic") : qsTr("perspective")
             text: root.view.lookingThrough.length > 0 ? qsTr("Looking through %1").arg(root.view.lookingThrough)
-                : root.presetName.length > 0 ? qsTr("%1 view, perspective").arg(root.presetName)
-                : qsTr("Free view, perspective")
+                : root.presetName.length > 0 ? qsTr("%1 view, %2").arg(root.presetName).arg(projection)
+                : qsTr("Free view, %1").arg(projection)
             color: root.view.lookingThrough.length > 0 ? Theme.success : Theme.textSecondary
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSizeSm
@@ -42,15 +49,26 @@ PanelFrame {
         if (root.view.showPreset(name))
             root.presetName = label
     }
+    function compView() {
+        root.view.resetToComp()
+        root.presetName = ""
+    }
+    function toggleProjection() {
+        root.view.orthographic = !root.view.orthographic
+    }
+    function axisColor(axis) {
+        return axis === 0 ? Theme.axisX : axis === 1 ? Theme.axisY : axis === 2 ? Theme.axisZ : Theme.textPrimary
+    }
 
     View3D {
         id: view3d
+        objectName: "viewport3d"
         anchors.fill: parent
         visible: root.sceneModel.hasScene
-        camera: viewCamera
+        camera: root.view.orthographic ? orthoCamera : perspectiveCamera
 
-        onWidthChanged: root.updateAspect()
-        onHeightChanged: root.updateAspect()
+        onWidthChanged: root.updateSize()
+        onHeightChanged: root.updateSize()
 
         environment: SceneEnvironment {
             backgroundMode: SceneEnvironment.Color
@@ -59,8 +77,10 @@ PanelFrame {
             antialiasingQuality: SceneEnvironment.High
         }
 
+        // Both cameras take the ViewportController's values, which also
+        // drive picking and the gizmo (viewport::ViewProjection).
         PerspectiveCamera {
-            id: viewCamera
+            id: perspectiveCamera
             position: root.view.position
             rotation: root.view.rotation
             fieldOfView: root.view.fieldOfView
@@ -68,22 +88,33 @@ PanelFrame {
             clipNear: root.view.clipNear
             clipFar: root.view.clipFar
         }
+        OrthographicCamera {
+            id: orthoCamera
+            position: root.view.position
+            rotation: root.view.rotation
+            horizontalMagnification: root.view.orthoMagnification
+            verticalMagnification: root.view.orthoMagnification
+            clipNear: root.view.clipNear
+            clipFar: root.view.clipFar
+        }
 
         component LineModel: Model {
             property alias part: lineGeometry.part
+            property alias opacityValue: lineMaterial.opacity
             pickable: false
             geometry: DrawingGeometry {
                 id: lineGeometry
                 sceneModel: root.sceneModel
             }
             materials: DefaultMaterial {
+                id: lineMaterial
                 lighting: DefaultMaterial.NoLighting
                 vertexColorsEnabled: true
                 diffuseColor: "white"
             }
         }
 
-        LineModel { part: DrawingGeometry.Grid }
+        LineModel { part: DrawingGeometry.Grid; visible: root.showGrid }
         LineModel { part: DrawingGeometry.CompFrame }
 
         Model {
@@ -102,44 +133,74 @@ PanelFrame {
             }
         }
 
+        LineModel { part: DrawingGeometry.Links; opacityValue: 0.85 }
         LineModel { part: DrawingGeometry.ObjectLines }
     }
 
-    function updateAspect() {
+    function updateSize() {
         if (view3d.width > 0 && view3d.height > 0)
-            root.view.aspect = view3d.width / view3d.height
+            root.view.setViewportSize(view3d.width, view3d.height)
+    }
+    Component.onCompleted: updateSize()
+
+    // Selection mode from the keyboard modifiers (SceneViewModel.SelectMode).
+    function clickMode(modifiers) {
+        return (modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) ? SceneViewModel.Toggle : SceneViewModel.Replace
+    }
+    function boxMode(modifiers) {
+        return (modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) ? SceneViewModel.Add : SceneViewModel.Replace
     }
 
-    // Mouse: left drag orbits, middle (or Shift + left) drag pans, right drag
-    // and the wheel zoom; a left click selects.
+    // Mouse: left click selects (Shift or Ctrl toggles), left drag on empty
+    // space draws a selection box, left drag on the gizmo transforms;
+    // Alt + left drag orbits, middle drag pans, right drag (or Alt + right)
+    // zooms, the wheel zooms.
     MouseArea {
         id: input
         anchors.fill: view3d
         enabled: root.sceneModel.hasScene
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
-        hoverEnabled: false
+        hoverEnabled: true
         focus: true
         cursorShape: mode === 1 ? Qt.ClosedHandCursor : mode === 2 ? Qt.SizeAllCursor
-                   : mode === 3 ? Qt.SizeVerCursor : Qt.ArrowCursor
+                   : mode === 3 ? Qt.SizeVerCursor : mode === 4 ? Qt.ClosedHandCursor
+                   : root.hoverPart.length > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
 
         property point last
         property point pressPos
         property bool dragged: false
-        property int mode: 0 // 1 orbit, 2 pan, 3 dolly
+        property int mode: 0 // 1 orbit, 2 pan, 3 zoom, 4 gizmo, 5 click or box
 
         onPressed: mouse => {
             forceActiveFocus()
             last = Qt.point(mouse.x, mouse.y)
             pressPos = last
             dragged = false
-            if (mouse.button === Qt.MiddleButton || (mouse.button === Qt.LeftButton && (mouse.modifiers & Qt.ShiftModifier)))
+            const alt = mouse.modifiers & Qt.AltModifier
+            if (mouse.button === Qt.MiddleButton) {
                 mode = 2
-            else if (mouse.button === Qt.RightButton)
-                mode = 3
-            else
+            } else if (mouse.button === Qt.RightButton) {
+                if (root.view.gizmoDragging) {
+                    root.view.cancelGizmoDrag()
+                    mode = 0
+                } else {
+                    mode = 3
+                }
+            } else if (alt) {
                 mode = 1
+            } else if (root.view.beginGizmoDrag(mouse.x, mouse.y)) {
+                mode = 4
+            } else {
+                if (root.view.gizmoProblem.length > 0)
+                    hint.flash(root.view.gizmoProblem)
+                mode = 5
+            }
         }
         onPositionChanged: mouse => {
+            if (mode === 0) {
+                root.hoverPart = root.view.gizmoPartAt(mouse.x, mouse.y)
+                return
+            }
             const dx = mouse.x - last.x
             const dy = mouse.y - last.y
             if (!dragged && Math.abs(mouse.x - pressPos.x) + Math.abs(mouse.y - pressPos.y) < 4)
@@ -150,40 +211,214 @@ PanelFrame {
                 root.view.orbit(dx, dy)
                 root.presetName = ""
             } else if (mode === 2) {
-                root.view.pan(dx, dy, view3d.height)
+                root.view.pan(dx, dy)
             } else if (mode === 3) {
                 root.view.dolly(-dy / 40)
+            } else if (mode === 4) {
+                root.view.dragGizmo(mouse.x, mouse.y, mouse.modifiers & Qt.ControlModifier)
             }
         }
         onReleased: mouse => {
-            if (!dragged && mouse.button === Qt.LeftButton) {
-                const a = view3d.mapTo3DScene(Qt.vector3d(mouse.x, mouse.y, 0))
-                const b = view3d.mapTo3DScene(Qt.vector3d(mouse.x, mouse.y, 100))
-                root.sceneModel.pick(a, b)
+            if (mode === 4) {
+                const problem = root.view.gizmoProblem
+                root.view.endGizmoDrag()
+                if (problem.length > 0)
+                    hint.flash(problem)
+            } else if (mode === 5) {
+                if (dragged)
+                    root.view.selectInRect(pressPos.x, pressPos.y, mouse.x, mouse.y, root.boxMode(mouse.modifiers))
+                else
+                    root.view.pickAt(mouse.x, mouse.y, root.clickMode(mouse.modifiers))
             }
             mode = 0
+            dragged = false
+        }
+        onCanceled: {
+            if (mode === 4)
+                root.view.cancelGizmoDrag()
+            mode = 0
+            dragged = false
+        }
+        onExited: if (mode === 0) root.hoverPart = ""
+        onDoubleClicked: mouse => {
+            if (mouse.button === Qt.LeftButton && root.sceneModel.selectedId !== 0)
+                root.view.frameSelection()
         }
         onWheel: wheel => root.view.dolly(wheel.angleDelta.y / 120)
 
-        Keys.onPressed: event => {
-            if (event.key === Qt.Key_F) {
-                root.view.frameSelection()
-                event.accepted = true
-            } else if (event.key === Qt.Key_Home) {
-                root.view.resetToComp()
-                root.presetName = ""
-                event.accepted = true
-            } else if (event.key === Qt.Key_C) {
-                root.lookThrough()
-                event.accepted = true
-            } else if (event.key === Qt.Key_Escape) {
+        // Escape is fixed: it cancels a gizmo drag, else clears the
+        // selection. Every other key is a window shortcut (Main.qml, from
+        // the ShortcutRegistry), so it can be changed in Preferences.
+        Keys.onEscapePressed: {
+            if (root.view.gizmoDragging) {
+                root.view.cancelGizmoDrag()
+                mode = 0
+            } else {
                 root.sceneModel.select(0)
-                event.accepted = true
             }
         }
     }
 
     // --- Overlays ------------------------------------------------------------
+
+    // Names of cameras, lights and the active object.
+    Repeater {
+        model: root.showLabels && root.sceneModel.hasScene ? root.view.labels : []
+        delegate: Rectangle {
+            required property var modelData
+            x: modelData.x + 10
+            y: modelData.y - height - 6
+            width: labelText.implicitWidth + 10
+            height: labelText.implicitHeight + 4
+            radius: 3
+            color: Theme.overlay
+            opacity: 0.9
+            border.width: modelData.selected ? 1 : 0
+            border.color: Theme.selectionMark
+            Text {
+                id: labelText
+                anchors.centerIn: parent
+                text: parent.modelData.text
+                color: parent.modelData.selected ? Theme.textPrimary : Theme.textSecondary
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSizeXs
+            }
+        }
+    }
+
+    // The transform gizmo, drawn from screen polylines computed in C++.
+    Item {
+        id: gizmoLayer
+        anchors.fill: view3d
+        visible: root.sceneModel.hasScene
+
+        Repeater {
+            model: root.view.gizmo
+            delegate: Shape {
+                id: stroke
+                required property var modelData
+                readonly property bool plane: modelData.part.length === 2
+                readonly property bool hot: modelData.part === (root.view.gizmoDragging ? root.view.gizmoDragPart : root.hoverPart)
+                readonly property color tint: root.axisColor(modelData.axis)
+                anchors.fill: parent
+                preferredRendererType: Shape.CurveRenderer
+                opacity: modelData.behind ? 0.25 : root.view.gizmoDragging && !hot ? 0.35 : 1
+                ShapePath {
+                    strokeColor: stroke.hot ? Qt.lighter(stroke.tint, 1.4) : stroke.tint
+                    strokeWidth: stroke.modelData.filled ? 1 : stroke.hot ? 3.2 : 2
+                    fillColor: !stroke.modelData.filled ? "transparent"
+                             : stroke.plane ? Qt.rgba(stroke.tint.r, stroke.tint.g, stroke.tint.b, stroke.hot ? 0.6 : 0.32)
+                             : stroke.modelData.part === "center" ? Qt.rgba(1, 1, 1, stroke.hot ? 0.55 : 0.18)
+                             : (stroke.hot ? Qt.lighter(stroke.tint, 1.4) : stroke.tint)
+                    joinStyle: ShapePath.RoundJoin
+                    capStyle: ShapePath.RoundCap
+                    PathPolyline {
+                        path: stroke.modelData.filled ? stroke.modelData.points.concat([stroke.modelData.points[0]])
+                                                      : stroke.modelData.points
+                    }
+                }
+            }
+        }
+    }
+
+    // Selection box.
+    Rectangle {
+        visible: input.mode === 5 && input.dragged
+        x: Math.min(input.pressPos.x, input.last.x)
+        y: Math.min(input.pressPos.y, input.last.y)
+        width: Math.abs(input.last.x - input.pressPos.x)
+        height: Math.abs(input.last.y - input.pressPos.y)
+        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.12)
+        border.width: 1
+        border.color: Theme.accent
+    }
+
+    // What the drag has changed so far.
+    Rectangle {
+        visible: root.view.gizmoDragging && root.view.gizmoReadout.length > 0
+        x: Math.min(input.last.x + 18, parent.width - width - 4)
+        y: Math.max(input.last.y - height - 10, 4)
+        width: readoutColumn.implicitWidth + Theme.spacingSm * 2
+        height: readoutColumn.implicitHeight + 6
+        radius: Theme.radiusSm
+        color: Theme.overlay
+        border.width: 1
+        border.color: Theme.border
+        Column {
+            id: readoutColumn
+            anchors.centerIn: parent
+            Text {
+                text: root.view.gizmoReadout
+                color: Theme.textPrimary
+                font.family: Theme.monoFamily
+                font.pixelSize: Theme.fontSizeSm
+            }
+            Text {
+                visible: root.view.gizmoProblem.length > 0
+                width: Math.min(implicitWidth, 360)
+                wrapMode: Text.Wrap
+                text: root.view.gizmoProblem
+                color: Theme.warning
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSizeXs
+            }
+        }
+    }
+    component BarSeparator: Rectangle {
+        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+        width: 1
+        height: 18
+        color: Theme.divider
+    }
+
+    // Floating transform toolbar.
+    Rectangle {
+        id: toolBar
+        visible: root.sceneModel.hasScene
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.margins: Theme.spacingSm
+        width: toolRow.implicitWidth + Theme.spacingXs * 2
+        height: toolRow.implicitHeight + Theme.spacingXs * 2
+        radius: Theme.radiusMd
+        color: Theme.overlay
+        border.width: 1
+        border.color: Theme.border
+
+        Row {
+            id: toolRow
+            anchors.centerIn: parent
+            spacing: Theme.spacingXxs
+
+            ToolbarButton {
+                iconName: "move"
+                checked: root.view.tool === "move"
+                toolTipText: qsTr("Move (V): drag an arrow, a square for a plane, or the centre in the view plane. Ctrl snaps to 10 px")
+                onClicked: root.view.tool = "move"
+            }
+            ToolbarButton {
+                iconName: "rotate"
+                checked: root.view.tool === "rotate"
+                toolTipText: qsTr("Rotate (W): drag a ring. Sets X, Y and Z Rotation; Orientation is kept. Ctrl snaps to 15\u00b0")
+                onClicked: root.view.tool = "rotate"
+            }
+            ToolbarButton {
+                iconName: "scale"
+                checked: root.view.tool === "scale"
+                toolTipText: qsTr("Scale (S): drag a handle for one axis or the centre for all. Always along the layer's own axes. Ctrl snaps to 10 %")
+                onClicked: root.view.tool = "scale"
+            }
+            BarSeparator {}
+            ToolbarButton {
+                iconName: root.view.localSpace ? "local" : "world"
+                text: root.view.localSpace ? qsTr("Local") : qsTr("World")
+                toolTipText: root.view.localSpace
+                    ? qsTr("Local axes: move and rotate along the layer's own axes (L switches to World)")
+                    : qsTr("World axes: move and rotate along the comp's X, Y and Z (L switches to Local)")
+                onClicked: root.view.localSpace = !root.view.localSpace
+            }
+        }
+    }
 
     // Floating view toolbar.
     Rectangle {
@@ -207,10 +442,7 @@ PanelFrame {
             ToolbarButton {
                 iconName: "home"
                 toolTipText: qsTr("Comp view: After Effects' default view of the comp (Home)")
-                onClicked: {
-                    root.view.resetToComp()
-                    root.presetName = ""
-                }
+                onClicked: root.compView()
             }
             ToolbarButton {
                 iconName: "frame"
@@ -218,23 +450,29 @@ PanelFrame {
                 onClicked: root.view.frameSelection()
             }
             ToolbarButton {
+                iconName: "frameAll"
+                toolTipText: qsTr("Frame all objects (A)")
+                onClicked: root.view.frameAll()
+            }
+            ToolbarButton {
                 iconName: "camera"
                 checked: root.view.lookingThrough.length > 0
                 toolTipText: qsTr("Look through the selected camera, or the comp's active camera (C)")
                 onClicked: root.lookThrough()
             }
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                width: 1
-                height: 18
-                color: Theme.divider
+            BarSeparator {}
+            ToolbarButton {
+                iconName: root.view.orthographic ? "orthographic" : "perspective"
+                text: root.view.orthographic ? qsTr("Ortho") : qsTr("Persp")
+                toolTipText: qsTr("Switch between perspective and orthographic projection (O)")
+                onClicked: root.toggleProjection()
             }
             ToolbarButton {
                 id: presetButton
                 text: root.presetName.length > 0 ? root.presetName : qsTr("View")
                 iconName: "views"
                 checked: presetMenu.visible
-                toolTipText: qsTr("Turn the view to one of After Effects' fixed views (shown in perspective)")
+                toolTipText: qsTr("After Effects' fixed views, shown orthographic as in After Effects; orbiting returns to perspective")
                 onClicked: presetMenu.visible ? presetMenu.close() : presetMenu.popup(presetButton, 0, presetButton.height + 4)
 
                 Menu {
@@ -255,13 +493,42 @@ PanelFrame {
                     }
                 }
             }
+            ToolbarButton {
+                id: showButton
+                iconName: "eye"
+                checked: showMenu.visible
+                toolTipText: qsTr("Show or hide the grid, parent links and names")
+                onClicked: showMenu.visible ? showMenu.close() : showMenu.popup(showButton, 0, showButton.height + 4)
+
+                Menu {
+                    id: showMenu
+                    MenuItem {
+                        text: qsTr("Grid and Axes")
+                        checkable: true
+                        checked: root.showGrid
+                        onTriggered: root.settings.showGrid = !root.settings.showGrid
+                    }
+                    MenuItem {
+                        text: qsTr("Parent Links")
+                        checkable: true
+                        checked: root.sceneModel.parentLinks
+                        onTriggered: root.sceneModel.parentLinks = !root.sceneModel.parentLinks
+                    }
+                    MenuItem {
+                        text: qsTr("Camera and Light Names")
+                        checkable: true
+                        checked: root.showLabels
+                        onTriggered: root.settings.showLabels = !root.settings.showLabels
+                    }
+                }
+            }
         }
     }
 
     // Pending edits: the viewport is a preview, not After Effects.
     Rectangle {
         visible: root.sceneModel.hasScene && root.sceneModel.editCount > 0
-        anchors.top: parent.top
+        anchors.top: toolBar.bottom
         anchors.left: parent.left
         anchors.margins: Theme.spacingSm
         width: previewRow.implicitWidth + Theme.spacingMd * 2
@@ -350,7 +617,7 @@ PanelFrame {
                     Text {
                         anchors.centerIn: parent
                         text: axis.modelData.label
-                        color: axis.away ? axis.tint : "#101113"
+                        color: axis.away ? axis.tint : Theme.windowBackground
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSizeXs
                         font.weight: Font.Bold
@@ -382,7 +649,8 @@ PanelFrame {
         elide: Text.ElideRight
         property string flashText
         text: flashText.length > 0 ? flashText
-            : qsTr("Drag orbit \u00b7 Middle or Shift+drag pan \u00b7 Wheel or right-drag zoom \u00b7 F frame \u00b7 Home comp view \u00b7 C look through")
+            : root.view.gizmoUnavailable.length > 0 ? qsTr("No gizmo: %1").arg(root.view.gizmoUnavailable)
+            : qsTr("Click select \u00b7 Drag box \u00b7 Alt+drag orbit \u00b7 Middle-drag pan \u00b7 Wheel or right-drag zoom \u00b7 F frame \u00b7 A all \u00b7 O ortho \u00b7 V/W/S tools")
         color: flashText.length > 0 ? Theme.warning : Theme.textSecondary
         font.family: Theme.fontFamily
         font.pixelSize: Theme.fontSizeSm

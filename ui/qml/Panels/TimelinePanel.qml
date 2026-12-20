@@ -57,7 +57,7 @@ PanelFrame {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.sceneModel.timecodeAt(root.readTime)
-                color: Theme.accent
+                color: Theme.playhead
                 font.family: Theme.monoFamily
                 font.pixelSize: Theme.fontSizeMd
                 MouseArea {
@@ -334,8 +334,8 @@ PanelFrame {
                                 radius: keyItem.interp === "bezier" ? width / 2 : 1
                                 rotation: keyItem.interp === "hold" || keyItem.interp === "bezier" ? 0 : 45
                                 color: keyItem.modelData.edited ? Theme.accent
-                                     : keyMouse.containsMouse ? "#ffffff"
-                                     : track.selected ? "#e8eaed" : "#b5bac2"
+                                     : keyMouse.containsMouse ? Theme.textOnAccent
+                                     : track.selected ? Theme.textPrimary : Theme.textSecondary
                                 border.width: 1
                                 border.color: Theme.windowBackground
                             }
@@ -413,7 +413,7 @@ PanelFrame {
                 x: root.xOf(root.readTime) - width / 2
                 width: 1
                 height: parent.height
-                color: Theme.accent
+                color: Theme.playhead
             }
             Rectangle {
                 x: root.xOf(root.readTime) - width / 2
@@ -421,7 +421,7 @@ PanelFrame {
                 width: 9
                 height: 9
                 rotation: 45
-                color: Theme.accent
+                color: Theme.playhead
             }
         }
 

@@ -228,23 +228,58 @@ the step in AE's Edit > Undo menu. `ops`: 1–500 operations, applied in order:
 | `deleteKey` | `layerId`, `property`, `dimension`?, `time` | `AEGP_DeleteKeyframe`; the key must exist (or be added earlier in the request) |
 | `setInterpolation` | `layerId`, `property`, `dimension`?, `time`, `in`, `out`, `inEase`?, `outEase`?, `continuous`?, `autoBezier`? | `AEGP_SetKeyframeInterpolation`, temporal ease, flags |
 | `setParent` | `layerId`, `parentId` (0 = none) | `AEGP_SetLayerParent`: the layer keeps its values (measured: it moves with the new parent) |
+| `setName` | `layerId`, `name` | `AEGP_SetLayerName` (UTF-16). 1–1023 UTF-16 units, not blank, no control characters; invalid UTF-8 is refused |
+| `setSwitch` | `layerId`, `switch` (`video` or `locked`), `on` | `AEGP_SetLayerFlag` with `AEGP_LayerFlag_VIDEO_ACTIVE` or `AEGP_LayerFlag_LOCKED` |
+| `setOrder` | `order`: every layer id of the comp, top to bottom | `AEGP_ReorderLayer` (0-based index), only for unlocked layers; at most one per request |
 
-`property` is `position`, `anchorPoint` (the Point of Interest of cameras and
-lights), `scale`, `orientation`, `rotationX`, `rotationY` or `rotationZ`.
+`property` is one of:
+
+| `property` | Layers | Values |
+| --- | --- | --- |
+| `position`, `anchorPoint` (Point of Interest of cameras and lights), `scale`, `orientation`, `rotationX`, `rotationY`, `rotationZ` | as AE allows (below) | coordinates ±1e6, scale ±1e5 %, angles ±1e6° |
+| `opacity` | not cameras or lights | 0–100 % |
+| `zoom`, `focusDistance` | cameras | 1–1e6 px |
+| `aperture` | cameras | 0–1e5 px |
+| `blurLevel` | cameras | 0–1e4 % |
+| `depthOfField` | cameras | 0 or 1 |
+| `intensity` | lights | −1e5–1e5 % |
+| `color` | lights | `[r, g, b, a]`, each 0–1 |
+| `coneAngle` | lights (spot) | 0–180° |
+| `coneFeather` | lights (spot) | 0–100 % |
+| `shadowDarkness` | lights | 0–100 % |
+| `shadowDiffusion` | lights | 0–1e5 px |
+| `castsShadows` | lights | 0 or 1 |
+
+The Bridge checks the layer type itself (a camera property on a solid is
+`rejected`) and AE's own `AEGP_IsStreamLegal` (a cone angle on a point
+light). Changing the light type, the camera type (one-node, two-node) and
+light falloff are not supported: no op writes them.
+
 `dimension` (0–2) addresses one separated Position dimension and is required
 when Position is separated. `time` is `[value, scale]` in comp time, within
-the comp. Values: a number for 1D streams, else an array; limits: coordinates
-±1e6, scale ±1e5 %, angles ±1e6°, speed ±1e7, influence 0.1–100 %.
+the comp. Values: a number for 1D streams, else an array; speed ±1e7,
+influence 0.1–100 %.
 
-Each op may carry `expect`: `{"value"?, "keys"?, "parentId"?}`, what RAF 3D
-read (for key ops, the value of the key at `time`). If AE holds something
+Each op may carry `expect`: `{"value"?, "keys"?, "parentId"?, "name"?,
+"order"?}`, what RAF 3D read (for key ops, the value of the key at `time`;
+for `setSwitch`, the switch as a boolean `value`). If AE holds something
 else, the whole request fails with `conflict`.
+
+**Locked layers.** A locked layer takes no write in AE. The Bridge simulates
+the lock through the request: a layer may take other ops only after a
+`setSwitch locked false` earlier in the same request, and nothing after a
+`setSwitch locked true`. RAF 3D builds its requests in this order:
+unlocks (with a temporary unlock of a layer AE has locked that has other
+edits) → `setParent` → `setName` → `setOrder` → values and keys → `video`
+switches → locks (and the relock of temporarily unlocked layers). A
+`setOrder` must list every layer once and keep the locked layers in their
+relative order; the Bridge moves only unlocked layers, top down.
 
 The Bridge works in three phases on AE's main thread:
 
 1. **Validate everything, write nothing.** The comp exists; no modal dialog
    is open (`host_busy` otherwise); every layer exists (`not_found`), is not
-   locked, has the stream (`AEGP_IsStreamLegal`), and the stream is not driven
+   locked (as simulated above), has the stream (`AEGP_IsStreamLegal`), and the stream is not driven
    by an enabled expression; 2D layers only take Position, Anchor Point, Scale
    and Z Rotation; cameras and lights have no Scale, and their Point of
    Interest only when they aim at it; keys are inside the comp and the

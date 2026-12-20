@@ -25,8 +25,7 @@ AbstractButton {
     ToolTip.text: toolTipText
 
     readonly property color foreground: !root.enabled ? Theme.textDisabled
-                                       : root.primary ? Theme.textOnAccent
-                                       : root.checked ? Theme.textPrimary
+                                       : root.primary || root.checked ? Theme.textOnAccent
                                        : root.hovered ? Theme.textPrimary : Theme.textSecondary
 
     background: Rectangle {
@@ -35,12 +34,10 @@ AbstractButton {
                                : root.pressed ? Theme.accentPressed
                                : root.hovered ? Theme.accentHover : Theme.accent)
              : !root.enabled ? "transparent"
+             : root.checked ? (root.hovered ? Theme.accent : Theme.accentPressed) // AE: the active tool
              : root.pressed ? Theme.surfacePressed
-             : root.checked ? Theme.surfaceRaised
              : root.hovered ? Theme.surfaceHover
              : "transparent"
-        border.width: root.checked && !root.primary ? 1 : 0
-        border.color: Theme.border
 
         Behavior on color {
             ColorAnimation { duration: Theme.durationFast }

@@ -43,27 +43,47 @@ constexpr double kMaxScale = 1.0e5;      // percent
 constexpr double kMaxAngle = 1.0e6;      // degrees
 constexpr double kMaxSpeed = 1.0e7;      // ease speed, units per second
 
+constexpr std::size_t kMaxName = 1023;   // UTF-16 code units in a layer name
+
+// Which layers a property belongs to.
+enum class Owner { Any, NotCameraOrLight, Camera, Light };
+
 struct PropertySpec
 {
     const char *name;
     AEGP_LayerStream stream;
-    double limit;
-    bool flat; // writable on a 2D layer (AE ignores the others there)
-    bool angle; // degrees; orientation is also wrapped to 0-360 by AE
-    bool wraps;
+    double min, max;
+    bool flat;    // writable on a 2D layer (AE ignores the others there)
+    bool wraps;   // orientation: AE wraps it to 0-360
+    bool integer; // switches: 0 or 1
+    Owner owner;
 };
 
+// The same ranges as RAF 3D's AeEditSession (core/Sync/AeEdits).
 const PropertySpec kProperties[] = {
-    {"position", AEGP_LayerStream_POSITION, kMaxCoordinate, true, false, false},
-    {"anchorPoint", AEGP_LayerStream_ANCHORPOINT, kMaxCoordinate, true, false, false},
-    {"scale", AEGP_LayerStream_SCALE, kMaxScale, true, false, false},
-    {"orientation", AEGP_LayerStream_ORIENTATION, kMaxAngle, false, true, true},
-    {"rotationX", AEGP_LayerStream_ROTATE_X, kMaxAngle, false, true, false},
-    {"rotationY", AEGP_LayerStream_ROTATE_Y, kMaxAngle, false, true, false},
-    {"rotationZ", AEGP_LayerStream_ROTATE_Z, kMaxAngle, true, true, false},
+    {"position", AEGP_LayerStream_POSITION, -kMaxCoordinate, kMaxCoordinate, true, false, false, Owner::Any},
+    {"anchorPoint", AEGP_LayerStream_ANCHORPOINT, -kMaxCoordinate, kMaxCoordinate, true, false, false, Owner::Any},
+    {"scale", AEGP_LayerStream_SCALE, -kMaxScale, kMaxScale, true, false, false, Owner::NotCameraOrLight},
+    {"orientation", AEGP_LayerStream_ORIENTATION, -kMaxAngle, kMaxAngle, false, true, false, Owner::Any},
+    {"rotationX", AEGP_LayerStream_ROTATE_X, -kMaxAngle, kMaxAngle, false, false, false, Owner::Any},
+    {"rotationY", AEGP_LayerStream_ROTATE_Y, -kMaxAngle, kMaxAngle, false, false, false, Owner::Any},
+    {"rotationZ", AEGP_LayerStream_ROTATE_Z, -kMaxAngle, kMaxAngle, true, false, false, Owner::Any},
+    {"opacity", AEGP_LayerStream_OPACITY, 0.0, 100.0, true, false, false, Owner::NotCameraOrLight},
+    {"zoom", AEGP_LayerStream_ZOOM, 0.001, kMaxCoordinate, false, false, false, Owner::Camera},
+    {"depthOfField", AEGP_LayerStream_DEPTH_OF_FIELD, 0.0, 1.0, false, false, true, Owner::Camera},
+    {"focusDistance", AEGP_LayerStream_FOCUS_DISTANCE, 0.0, kMaxCoordinate, false, false, false, Owner::Camera},
+    {"aperture", AEGP_LayerStream_APERTURE, 0.0, kMaxCoordinate, false, false, false, Owner::Camera},
+    {"blurLevel", AEGP_LayerStream_BLUR_LEVEL, 0.0, kMaxScale, false, false, false, Owner::Camera},
+    {"intensity", AEGP_LayerStream_INTENSITY, -kMaxScale, kMaxScale, false, false, false, Owner::Light},
+    {"color", AEGP_LayerStream_COLOR, 0.0, 1.0, false, false, false, Owner::Light},
+    {"coneAngle", AEGP_LayerStream_CONE_ANGLE, 0.0, 180.0, false, false, false, Owner::Light},
+    {"coneFeather", AEGP_LayerStream_CONE_FEATHER, 0.0, 100.0, false, false, false, Owner::Light},
+    {"castsShadows", AEGP_LayerStream_CASTS_SHADOWS, 0.0, 1.0, false, false, true, Owner::Light},
+    {"shadowDarkness", AEGP_LayerStream_SHADOW_DARKNESS, 0.0, 100.0, false, false, false, Owner::Light},
+    {"shadowDiffusion", AEGP_LayerStream_SHADOW_DIFFUSION, 0.0, kMaxCoordinate, false, false, false, Owner::Light},
 };
 
-enum class Kind { SetValue, SetKey, DeleteKey, SetInterpolation, SetParent };
+enum class Kind { SetValue, SetKey, DeleteKey, SetInterpolation, SetParent, SetName, SetSwitch, SetOrder };
 
 struct Op
 {
@@ -86,11 +106,24 @@ struct Op
     std::optional<bool> continuous, autoBezier;
     A_long parentId = 0;
     AEGP_LayerH parent = nullptr;
+    AEGP_CompH comp = nullptr;
+    std::wstring name;                 // SetName, null-free UTF-16
+    AEGP_LayerFlags flag = 0;          // SetSwitch: AEGP_LayerFlag_VIDEO_ACTIVE or _LOCKED
+    bool on = false;
+    std::vector<A_long> order;         // SetOrder: layer ids, top to bottom
+    std::vector<AEGP_LayerH> orderLayers;
+    std::set<A_long> lockedAtOrder;    // SetOrder: layers locked when it runs (not moved)
     bool applied = false;
 
     [[nodiscard]] std::string target() const
     {
+        if (kind == Kind::SetOrder)
+            return "the layer order";
         std::string t = "layer \"" + layerName + "\"";
+        if (kind == Kind::SetName)
+            return t + " name";
+        if (kind == Kind::SetSwitch)
+            return t + (flag == AEGP_LayerFlag_LOCKED ? " lock" : " video switch");
         if (property) {
             t += std::string(" ") + property->name;
             if (dimension >= 0)
@@ -116,8 +149,9 @@ std::int64_t integerField(const Json &o, const char *key, const std::string &pat
     return *v;
 }
 
-// A value: a number (1D) or an array of `count` finite numbers within limit.
-std::array<double, 4> numbers(const Json &j, int count, double limit, const std::string &path)
+// A value: a number (1D) or an array of `count` finite numbers in min..max
+// (whole numbers when `integer`).
+std::array<double, 4> numbers(const Json &j, int count, double min, double max, bool integer, const std::string &path)
 {
     std::array<double, 4> out{};
     if (count == 1 && j.isNumber()) {
@@ -133,8 +167,10 @@ std::array<double, 4> numbers(const Json &j, int count, double limit, const std:
     }
     for (int i = 0; i < count; ++i) {
         const double v = out[static_cast<std::size_t>(i)];
-        if (!std::isfinite(v) || std::fabs(v) > limit)
-            bad(path, format("%g is outside -%g..%g", v, limit, limit));
+        if (!std::isfinite(v) || v < min || v > max)
+            bad(path, format("%g is outside %g..%g", v, min, max));
+        if (integer && v != std::round(v))
+            bad(path, format("%g must be 0 or 1", v));
     }
     return out;
 }
@@ -298,6 +334,12 @@ Kind kindFromName(const std::string &name, const std::string &path)
         return Kind::SetInterpolation;
     if (name == "setParent")
         return Kind::SetParent;
+    if (name == "setName")
+        return Kind::SetName;
+    if (name == "setSwitch")
+        return Kind::SetSwitch;
+    if (name == "setOrder")
+        return Kind::SetOrder;
     bad(path + ".op", "unknown op \"" + name + "\"");
 }
 
@@ -312,15 +354,29 @@ const PropertySpec *propertyFromName(const std::string &name, const std::string 
 // Opens the target stream: the property, or one separated dimension of it.
 void openStream(Op &op, const Json &j, AEGP_LayerFlags flags)
 {
-    if (!(flags & AEGP_LayerFlag_LAYER_IS_3D) && !op.property->flat)
-        throw Rejected{op.target() + ": a 2D layer only uses Position, Anchor Point, Scale and Rotation"};
+    if (!(flags & AEGP_LayerFlag_LAYER_IS_3D) && !op.property->flat && op.property->owner == Owner::Any)
+        throw Rejected{op.target() + ": a 2D layer only uses Position, Anchor Point, Scale, Rotation and Opacity"};
     // AE reports Scale and the Anchor Point (Point of Interest) on cameras and
     // lights, but its UI hides them unless the layer aims at the point.
     AEGP_ObjectType object = AEGP_ObjectType_NONE;
     AE_CHECK(S().layers->AEGP_GetLayerObjectType(op.layer, &object));
-    if (object == AEGP_ObjectType_CAMERA || object == AEGP_ObjectType_LIGHT) {
-        if (op.property->stream == AEGP_LayerStream_SCALE)
-            throw Rejected{op.target() + ": cameras and lights have no Scale"};
+    const bool camera = object == AEGP_ObjectType_CAMERA, light = object == AEGP_ObjectType_LIGHT;
+    switch (op.property->owner) {
+    case Owner::Any: break;
+    case Owner::NotCameraOrLight:
+        if (camera || light)
+            throw Rejected{op.target() + ": cameras and lights do not use it"};
+        break;
+    case Owner::Camera:
+        if (!camera)
+            throw Rejected{op.target() + ": only cameras have it"};
+        break;
+    case Owner::Light:
+        if (!light)
+            throw Rejected{op.target() + ": only lights have it"};
+        break;
+    }
+    if (camera || light) {
         if (op.property->stream == AEGP_LayerStream_ANCHORPOINT && !(flags & AEGP_LayerFlag_LOOK_AT_POI))
             throw Rejected{op.target() + ": the layer does not aim at a point of interest"};
     }
@@ -351,10 +407,55 @@ void openStream(Op &op, const Json &j, AEGP_LayerFlags flags)
     }
     op.type = streamType(op.stream.get());
     op.count = valueCount(op.type);
-    if (op.count < 1 || op.count > 3)
+    if (op.count < 1 || op.count > 4)
         throw Rejected{op.target() + ": unsupported value type"};
     if (expressionEnabled(op.stream.get()))
         throw Rejected{op.target() + ": it is driven by an enabled expression; RAF 3D does not write under it"};
+}
+
+// The layer ids of the comp, top to bottom.
+std::vector<A_long> layerOrder(AEGP_CompH comp)
+{
+    A_long n = 0;
+    AE_CHECK(S().layers->AEGP_GetCompNumLayers(comp, &n));
+    std::vector<A_long> ids;
+    for (A_long i = 0; i < n; ++i) {
+        AEGP_LayerH layer = nullptr;
+        AE_CHECK(S().layers->AEGP_GetCompLayerByIndex(comp, i, &layer));
+        ids.push_back(layerId(layer));
+    }
+    return ids;
+}
+
+bool flagOf(AEGP_LayerH layer, AEGP_LayerFlags flag)
+{
+    AEGP_LayerFlags flags = 0;
+    AE_CHECK(S().layers->AEGP_GetLayerFlags(layer, &flags));
+    return (flags & flag) != 0;
+}
+
+// Strict UTF-8 to UTF-16; nothing for invalid text.
+std::optional<std::wstring> wideName(const std::string &text)
+{
+    if (text.empty())
+        return std::wstring{};
+    const int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()),
+                                      nullptr, 0);
+    if (n <= 0)
+        return std::nullopt;
+    std::wstring out(static_cast<std::size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), out.data(), n);
+    return out;
+}
+
+// Raw layer name (empty when the layer shows its source name).
+std::string ownName(AEGP_LayerH layer)
+{
+    AEGP_MemHandle name = nullptr, source = nullptr;
+    AE_CHECK(S().layers->AEGP_GetLayerName(S().id, layer, &name, &source));
+    std::string n = takeString(name);
+    takeString(source);
+    return n;
 }
 
 void checkExpect(const Op &op, const Json &expect, const A_Time &now)
@@ -364,6 +465,28 @@ void checkExpect(const Op &op, const Json &expect, const A_Time &now)
     if (!expect.isObject())
         bad(op.path + ".expect", "must be an object");
     const std::string changed = op.target() + " changed in After Effects since RAF 3D read it";
+    if (op.kind == Kind::SetName) {
+        if (expect.contains("name") && (!expect["name"].isString() || ownName(op.layer) != expect["name"].asString()))
+            throw Conflict{changed};
+        return;
+    }
+    if (op.kind == Kind::SetSwitch) {
+        if (expect.contains("value") && (!expect["value"].isBool() || flagOf(op.layer, op.flag) != expect["value"].asBool()))
+            throw Conflict{changed};
+        return;
+    }
+    if (op.kind == Kind::SetOrder) {
+        if (expect.contains("order")) {
+            const Json &want = expect["order"];
+            const std::vector<A_long> actual = layerOrder(op.comp);
+            bool same = want.isArray() && want.asArray().size() == actual.size();
+            for (std::size_t i = 0; same && i < actual.size(); ++i)
+                same = want.asArray()[i].asInteger(0, std::numeric_limits<A_long>::max()) == actual[i];
+            if (!same)
+                throw Conflict{changed};
+        }
+        return;
+    }
     if (expect.contains("parentId")) {
         const A_long want = static_cast<A_long>(
             integerField(expect, "parentId", op.path + ".expect", 0, std::numeric_limits<A_long>::max()));
@@ -378,8 +501,8 @@ void checkExpect(const Op &op, const Json &expect, const A_Time &now)
             throw Conflict{changed + " (keyframes)"};
     }
     if (expect.contains("value")) {
-        const std::array<double, 4> want =
-            numbers(expect["value"], op.count, std::numeric_limits<double>::max(), op.path + ".expect.value");
+        const std::array<double, 4> want = numbers(expect["value"], op.count, -std::numeric_limits<double>::max(),
+                                                   std::numeric_limits<double>::max(), false, op.path + ".expect.value");
         const A_Time at = op.time.value_or(now);
         if (!sameValue(op, valueAt(op, at), want))
             throw Conflict{changed};
@@ -401,8 +524,14 @@ TimeKey timeKey(const std::optional<A_Time> &t)
 
 StreamKey keyOf(const Op &op)
 {
-    return {op.layerId, op.property ? op.property->name : "", op.dimension};
+    const char *what = op.property                    ? op.property->name
+                       : op.kind == Kind::SetName     ? "#name"
+                       : op.kind == Kind::SetOrder    ? "#order"
+                       : op.kind == Kind::SetSwitch   ? (op.flag == AEGP_LayerFlag_LOCKED ? "#locked" : "#video")
+                                                      : "#parent";
+    return {op.layerId, what, op.dimension};
 }
+
 
 // --- Writing and reading back --------------------------------------------------
 
@@ -451,6 +580,41 @@ void write(Op &op)
     case Kind::SetParent:
         AE_CHECK(S().layers->AEGP_SetLayerParent(op.layer, op.parent));
         break;
+    case Kind::SetName:
+        AE_CHECK(S().layers->AEGP_SetLayerName(op.layer, reinterpret_cast<const A_UTF16Char *>(op.name.c_str())));
+        break;
+    case Kind::SetSwitch:
+        AE_CHECK(S().layers->AEGP_SetLayerFlag(op.layer, op.flag, op.on ? TRUE : FALSE));
+        break;
+    case Kind::SetOrder: {
+        // Only unlocked layers are moved (a locked one cannot be, as in AE's
+        // UI); validation made sure the locked ones keep their relative
+        // order, so moving the others reaches the order asked for.
+        // Top to bottom: place the layer that belongs at i; when a locked
+        // layer belongs there, move the unlocked layers above it to the
+        // bottom until it is (each gets placed again further down).
+        const std::size_t n = op.order.size();
+        std::size_t guard = 0;
+        for (std::size_t i = 0; i < n; ++i) {
+            for (;;) {
+                if (++guard > n * n + n + 8)
+                    throw HostFailure{"the layer order did not converge"};
+                AEGP_LayerH at = nullptr;
+                AE_CHECK(S().layers->AEGP_GetCompLayerByIndex(op.comp, static_cast<A_long>(i), &at));
+                const A_long atId = layerId(at);
+                if (atId == op.order[i])
+                    break;
+                if (!op.lockedAtOrder.count(op.order[i])) {
+                    AE_CHECK(S().layers->AEGP_ReorderLayer(op.orderLayers[i], static_cast<A_long>(i)));
+                    continue;
+                }
+                if (op.lockedAtOrder.count(atId))
+                    throw HostFailure{"a locked layer is in the way of the new order"};
+                AE_CHECK(S().layers->AEGP_ReorderLayer(at, static_cast<A_long>(n - 1)));
+            }
+        }
+        break;
+    }
     }
     op.applied = true;
 }
@@ -517,6 +681,27 @@ Json readBack(const Op &op, const A_Time &now)
         ok = actual == op.parentId;
         break;
     }
+    case Kind::SetName: {
+        const std::string actual = ownName(op.layer);
+        r.set("name", actual);
+        ok = wideName(actual) == op.name;
+        break;
+    }
+    case Kind::SetSwitch: {
+        const bool actual = flagOf(op.layer, op.flag);
+        r.set("value", actual);
+        ok = actual == op.on;
+        break;
+    }
+    case Kind::SetOrder: {
+        const std::vector<A_long> actual = layerOrder(op.comp);
+        Json::Array a;
+        for (const A_long id : actual)
+            a.emplace_back(static_cast<std::int64_t>(id));
+        r.set("order", Json(std::move(a)));
+        ok = actual == op.order;
+        break;
+    }
     }
     r.set("ok", ok);
     return r;
@@ -562,6 +747,8 @@ Json applyEdits(const Json &params)
     std::vector<Op> ops;
     ops.reserve(opsJson.asArray().size());
     std::map<A_long, A_long> parents;      // layer -> parent after the ops so far
+    std::map<A_long, bool> locks;          // layer -> locked after the ops so far
+    bool orderSeen = false;
     std::set<std::pair<StreamKey, TimeKey>> keysAdded; // keys earlier ops create
     for (std::size_t i = 0; i < opsJson.asArray().size(); ++i) {
         const Json &j = opsJson.asArray()[i];
@@ -571,16 +758,86 @@ Json applyEdits(const Json &params)
         if (!j.isObject())
             bad(op.path, "must be an object");
         op.kind = kindFromName(j["op"].asString(), op.path);
+        op.comp = comp;
+        auto lockedNow = [&](AEGP_LayerH layer, A_long id) {
+            const auto it = locks.find(id);
+            return it != locks.end() ? it->second : flagOf(layer, AEGP_LayerFlag_LOCKED);
+        };
+
+        if (op.kind == Kind::SetOrder) {
+            if (orderSeen)
+                bad(op.path, "only one setOrder op per request");
+            orderSeen = true;
+            const std::vector<A_long> current = layerOrder(comp);
+            const Json &list = j["order"];
+            if (!list.isArray() || list.asArray().size() != current.size())
+                bad(op.path + ".order", format("must list all %zu layers of the comp", current.size()));
+            std::set<A_long> seen;
+            for (const Json &v : list.asArray()) {
+                const auto id = v.asInteger(1, std::numeric_limits<A_long>::max());
+                if (!id || !seen.insert(static_cast<A_long>(*id)).second)
+                    bad(op.path + ".order", "must list each layer id once");
+                op.order.push_back(static_cast<A_long>(*id));
+                op.orderLayers.push_back(layerById(comp, static_cast<A_long>(*id)));
+            }
+            std::vector<A_long> lockedBefore, lockedAfter;
+            for (std::size_t k = 0; k < op.order.size(); ++k)
+                if (lockedNow(op.orderLayers[k], op.order[k]))
+                    op.lockedAtOrder.insert(op.order[k]);
+            for (const A_long id : current)
+                if (op.lockedAtOrder.count(id))
+                    lockedBefore.push_back(id);
+            for (const A_long id : op.order)
+                if (op.lockedAtOrder.count(id))
+                    lockedAfter.push_back(id);
+            if (lockedBefore != lockedAfter)
+                throw Rejected{"the new layer order moves locked layers past each other; unlock them first"};
+            checkExpect(op, j["expect"], now);
+            ops.push_back(std::move(op));
+            continue;
+        }
+
         op.layerId = static_cast<A_long>(integerField(j, "layerId", op.path, 1, std::numeric_limits<A_long>::max()));
         op.layer = layerById(comp, op.layerId);
         op.layerName = layerName(op.layer);
 
         AEGP_LayerFlags flags = 0;
         AE_CHECK(S().layers->AEGP_GetLayerFlags(op.layer, &flags));
-        if (flags & AEGP_LayerFlag_LOCKED)
+        if (op.kind == Kind::SetSwitch) {
+            const std::string &which = j["switch"].asString();
+            if (which == "video")
+                op.flag = AEGP_LayerFlag_VIDEO_ACTIVE;
+            else if (which == "locked")
+                op.flag = AEGP_LayerFlag_LOCKED;
+            else
+                bad(op.path + ".switch", "must be \"video\" or \"locked\"");
+            if (!j["value"].isBool())
+                bad(op.path + ".value", "must be true or false");
+            op.on = j["value"].asBool();
+        }
+        const bool lockOp = op.kind == Kind::SetSwitch && op.flag == AEGP_LayerFlag_LOCKED;
+        if (!lockOp && lockedNow(op.layer, op.layerId))
             throw Rejected{"layer \"" + op.layerName + "\" is locked in After Effects; unlock it to edit it"};
+        if (lockOp)
+            locks[op.layerId] = op.on;
 
-        if (op.kind == Kind::SetParent) {
+        if (op.kind == Kind::SetName) {
+            if (!j["name"].isString())
+                bad(op.path + ".name", "must be a string");
+            const std::optional<std::wstring> name = wideName(j["name"].asString());
+            if (!name)
+                bad(op.path + ".name", "must be valid UTF-8");
+            if (name->empty() || name->size() > kMaxName)
+                bad(op.path + ".name", format("must have 1-%zu characters", kMaxName));
+            for (const wchar_t c : *name)
+                if (c < 0x20 || c == 0x7f)
+                    bad(op.path + ".name", "must not contain control characters");
+            if (name->find_first_not_of(L" \t") == std::wstring::npos)
+                bad(op.path + ".name", "must not be blank");
+            op.name = *name;
+        } else if (op.kind == Kind::SetSwitch) {
+            // parsed above
+        } else if (op.kind == Kind::SetParent) {
             op.parentId = static_cast<A_long>(
                 integerField(j, "parentId", op.path, 0, std::numeric_limits<A_long>::max()));
             if (op.parentId == op.layerId)
@@ -609,12 +866,14 @@ Json applyEdits(const Json &params)
 
         switch (op.kind) {
         case Kind::SetValue:
-            op.value = numbers(j["value"], op.count, op.property->limit, op.path + ".value");
+            op.value = numbers(j["value"], op.count, op.property->min, op.property->max, op.property->integer,
+                               op.path + ".value");
             if (keyCount(op.stream.get()) > 0)
                 throw Rejected{op.target() + ": it has keyframes; RAF 3D changes it with keyframe edits"};
             break;
         case Kind::SetKey: {
-            op.value = numbers(j["value"], op.count, op.property->limit, op.path + ".value");
+            op.value = numbers(j["value"], op.count, op.property->min, op.property->max, op.property->integer,
+                               op.path + ".value");
             if (seconds(*op.time) < 0.0 || seconds(*op.time) > seconds(duration))
                 throw Rejected{op.target() + ": " + timeText(*op.time) + " is outside the composition"};
             A_Boolean canVary = FALSE;
@@ -660,7 +919,10 @@ Json applyEdits(const Json &params)
             }
             break;
         }
-        case Kind::SetParent: break;
+        case Kind::SetParent:
+        case Kind::SetName:
+        case Kind::SetSwitch:
+        case Kind::SetOrder: break;
         }
 
         // Every expectation describes the project as the client read it, and

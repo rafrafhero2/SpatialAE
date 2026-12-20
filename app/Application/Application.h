@@ -11,7 +11,9 @@ namespace raf3d::diagnostics {
 class ErrorReporter;
 }
 namespace raf3d::ui {
+class AppSettings;
 class AppViewModel;
+class ShortcutRegistry;
 class SceneViewModel;
 }
 namespace raf3d::ae {
@@ -54,6 +56,8 @@ private:
     std::unique_ptr<ae::AeRouter> m_aeRouter;
     std::unique_ptr<ui::AppViewModel> m_appViewModel;
     std::unique_ptr<ui::SceneViewModel> m_sceneViewModel;
+    std::unique_ptr<ui::AppSettings> m_settings;
+    std::unique_ptr<ui::ShortcutRegistry> m_shortcuts;
     std::unique_ptr<QQmlApplicationEngine> m_engine;
     int m_qmlWarningCount = 0;
 };

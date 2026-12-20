@@ -72,4 +72,8 @@ AeImportResult importAeComp(const AeCompSnapshot &snapshot);
 // rotation).
 math::AeTransformValues aeLayerTransformValues(const AeLayer &layer);
 
+// Whether After Effects turns the layer towards its point of interest
+// (two-node cameras, aimed spot and parallel lights).
+bool aeAimsAtPointOfInterest(const AeLayer &layer);
+
 } // namespace raf3d::sync
