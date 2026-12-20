@@ -397,7 +397,7 @@ Dialog {
                 root.capturingId = ""
                 return
             }
-            const seq = root.shortcuts.sequenceFromKey(event.key, event.modifiers)
+            const seq = root.shortcuts.sequenceFromKey(event.key, event.modifiers, event.nativeScanCode)
             if (seq.length > 0)
                 root.captured(seq)
         }

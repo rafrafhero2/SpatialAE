@@ -6,6 +6,8 @@
 # uploads what this produces.
 
 add_library(raf3d_viewport STATIC
+    CameraControls/RigDrawing.cpp
+    CameraControls/RigDrawing.h
     Gizmos/TransformGizmo.cpp
     Gizmos/TransformGizmo.h
     Navigation/OrbitView.cpp

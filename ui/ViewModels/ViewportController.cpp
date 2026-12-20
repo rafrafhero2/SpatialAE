@@ -1,5 +1,6 @@
 #include "ViewportController.h"
 
+#include "Camera/CameraRig.h"
 #include "Math/AeCoordinates.h"
 #include "SceneViewModel.h"
 #include "Selection/ScenePicking.h"
@@ -9,9 +10,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace raf3d::ui {
 
+using camera::CameraRig;
 using math::Vec3;
 using viewport::GizmoPart;
 using viewport::GizmoTool;
@@ -50,6 +53,23 @@ ViewportController::ViewportController(SceneViewModel &scene, QObject *parent) :
     connect(this, &ViewportController::toolChanged, this, &ViewportController::gizmoChanged);
     connect(&scene, &SceneViewModel::sceneChanged, this, &ViewportController::gizmoChanged);
     connect(&scene, &SceneViewModel::selectionChanged, this, &ViewportController::gizmoChanged);
+    connect(&scene, &SceneViewModel::sceneChanged, this, &ViewportController::onSceneChanged);
+
+    m_rigs = new CameraRigs(scene, this);
+    connect(m_rigs, &CameraRigs::rigChanged, this, [this](const QString &id) {
+        if (id == m_activeRig)
+            applyRig();
+        else
+            emit gizmoChanged(); // its label
+    });
+    connect(m_rigs, &CameraRigs::rigsChanged, this, [this] {
+        if (!m_activeRig.isEmpty() && !m_rigs->find(m_activeRig)) {
+            setActiveRig({}); // deleted: the view stays where it was
+            emit viewChanged();
+        }
+        emit cameraChoicesChanged();
+        emit gizmoChanged();
+    });
 }
 
 QVector3D ViewportController::position() const
@@ -118,8 +138,16 @@ void ViewportController::setViewportSize(double width, double height)
 
 void ViewportController::leaveLookThrough()
 {
-    if (!m_lookingThrough.isEmpty())
-        m_lookingThrough.clear();
+    m_lookingThrough.clear();
+    m_lookingThroughLayer = 0;
+    m_lookingThroughObject = {};
+    setActiveRig({});
+}
+
+void ViewportController::setActiveRig(const QString &id)
+{
+    m_activeRig = id;
+    m_rigs->setHiddenRig(id);
 }
 
 void ViewportController::leavePresetProjection()
@@ -173,6 +201,18 @@ QVariantList ViewportController::labels() const
                                 {QStringLiteral("kind"), scene::objectTypeName(o->type)},
                                 {QStringLiteral("selected"), sel.contains(id)}});
     }
+    for (const CameraRig &r : m_rigs->setup().rigs) {
+        if (r.id == m_activeRig)
+            continue;
+        const auto p = view.project(m_rigs->pose(r).position);
+        if (!p || p->x < -50 || p->y < -50 || p->x > m_width + 50 || p->y > m_height + 50)
+            continue;
+        list.append(QVariantMap{{QStringLiteral("text"), r.name},
+                                {QStringLiteral("x"), p->x},
+                                {QStringLiteral("y"), p->y},
+                                {QStringLiteral("kind"), QStringLiteral("rig")},
+                                {QStringLiteral("selected"), false}});
+    }
     return list;
 }
 
@@ -199,14 +239,58 @@ bool ViewportController::showPreset(const QString &name)
 
 void ViewportController::orbit(double dx, double dy)
 {
+    constexpr double k = viewport::OrbitView::kOrbitDegreesPerPixel;
+    if (const CameraRig *rig = m_rigs->find(m_activeRig)) {
+        CameraRig r = *rig;
+        camera::orbitRig(r, -dx * k, -dy * k, m_rigs->targetPoint(r));
+        m_rigs->updateRig(r);
+        return;
+    }
     leaveLookThrough();
     leavePresetProjection();
     m_view.orbit(dx, dy);
     emit viewChanged();
 }
 
+void ViewportController::look(double dx, double dy)
+{
+    constexpr double k = viewport::OrbitView::kOrbitDegreesPerPixel;
+    if (const CameraRig *rig = m_rigs->find(m_activeRig)) {
+        CameraRig r = *rig;
+        camera::turnHead(r, -dx * k, -dy * k, m_rigs->targetPoint(r));
+        m_rigs->updateRig(r);
+        return;
+    }
+    // The free view turns where it stands.
+    leaveLookThrough();
+    leavePresetProjection();
+    const Vec3 eye = perspectiveEye();
+    const math::Quat yaw = math::Quat::fromAxisAngleDegrees({0, 1, 0}, -dx * k);
+    const math::Quat pitch = math::Quat::fromAxisAngleDegrees({1, 0, 0}, -dy * k);
+    viewport::ViewPose pose = m_view.pose();
+    pose.position = eye;
+    pose.rotation = (yaw * m_view.rotation() * pitch).normalized();
+    const bool ortho = m_view.orthographic();
+    m_view.setPose(pose, m_view.distance());
+    m_view.setOrthographic(ortho);
+    emit viewChanged();
+}
+
 void ViewportController::pan(double dx, double dy)
 {
+    if (const CameraRig *rig = m_rigs->find(m_activeRig)) {
+        CameraRig r = *rig;
+        const camera::RigPose p = m_rigs->pose(r);
+        // Move the point at the target's depth with the cursor.
+        double depth = (p.target - p.position).length();
+        if (!(depth >= camera::kRigMinDistance))
+            depth = r.distance;
+        const double fov = m_view.pose().verticalFovDegrees * std::numbers::pi / 180.0;
+        const double unitsPerPixel = 2.0 * depth * std::tan(fov * 0.5) / m_height;
+        camera::panRig(r, -dx * unitsPerPixel, dy * unitsPerPixel, p.target);
+        m_rigs->updateRig(r);
+        return;
+    }
     leaveLookThrough();
     m_view.pan(dx, dy, m_height);
     emit viewChanged();
@@ -214,9 +298,252 @@ void ViewportController::pan(double dx, double dy)
 
 void ViewportController::dolly(double steps)
 {
+    if (const CameraRig *rig = m_rigs->find(m_activeRig)) {
+        CameraRig r = *rig;
+        camera::dollyRig(r, steps, m_rigs->targetPoint(r));
+        m_rigs->updateRig(r);
+        return;
+    }
     leaveLookThrough();
     m_view.dolly(steps);
     emit viewChanged();
+}
+
+bool ViewportController::fly(double forward, double right, double up)
+{
+    const CameraRig *rig = m_rigs->find(m_activeRig);
+    if (!rig)
+        return false;
+    CameraRig r = *rig;
+    camera::flyRig(r, forward, right, up, m_rigs->targetPoint(r));
+    m_rigs->updateRig(r);
+    return true;
+}
+
+Vec3 ViewportController::perspectiveEye() const
+{
+    return m_view.pivot() + m_view.rotation().rotate({0.0, 0.0, m_view.distance()});
+}
+
+// --- Cameras ---------------------------------------------------------------------------
+
+QString ViewportController::camera() const
+{
+    if (!m_activeRig.isEmpty())
+        return QStringLiteral("rig:") + m_activeRig;
+    if (m_lookingThroughLayer != 0)
+        return QStringLiteral("ae:%1").arg(m_lookingThroughLayer);
+    if (m_lookingThroughObject.isValid())
+        return QStringLiteral("obj:%1").arg(m_lookingThroughObject.value);
+    return QStringLiteral("free");
+}
+
+QString ViewportController::cameraName() const
+{
+    if (const CameraRig *r = m_rigs->find(m_activeRig))
+        return r->name;
+    return m_lookingThrough;
+}
+
+QVariantList ViewportController::cameraChoices() const
+{
+    QVariantList list{QVariantMap{{QStringLiteral("key"), QStringLiteral("free")},
+                                  {QStringLiteral("name"), tr("Free View")},
+                                  {QStringLiteral("kind"), QStringLiteral("free")}}};
+    if (m_scene.hasScene()) {
+        const scene::SceneData &s = m_scene.scene();
+        for (const scene::ObjectId id : s.depthFirstOrder()) {
+            const scene::SceneObject *o = s.object(id);
+            if (!o || o->type != scene::ObjectType::Camera)
+                continue;
+            const QString key = o->sync.hostLayerId != 0 ? QStringLiteral("ae:%1").arg(o->sync.hostLayerId)
+                                                         : QStringLiteral("obj:%1").arg(id.value);
+            list.append(QVariantMap{{QStringLiteral("key"), key},
+                                    {QStringLiteral("name"), o->name},
+                                    {QStringLiteral("kind"), QStringLiteral("ae")}});
+        }
+    }
+    for (const CameraRig &r : m_rigs->setup().rigs)
+        list.append(QVariantMap{{QStringLiteral("key"), QStringLiteral("rig:") + r.id},
+                                {QStringLiteral("name"), r.name},
+                                {QStringLiteral("kind"), QStringLiteral("rig")}});
+    return list;
+}
+
+scene::ObjectId ViewportController::aeCameraForLayer(qint64 layerId) const
+{
+    if (layerId == 0 || !m_scene.hasScene())
+        return {};
+    const scene::SceneData &s = m_scene.scene();
+    for (const scene::ObjectId id : s.depthFirstOrder()) {
+        const scene::SceneObject *o = s.object(id);
+        if (o && o->type == scene::ObjectType::Camera && o->sync.hostLayerId == layerId)
+            return id;
+    }
+    return {};
+}
+
+bool ViewportController::switchTo(const QString &key)
+{
+    if (key == QLatin1String("free")) {
+        freeView();
+        return true;
+    }
+    if (key.startsWith(QLatin1String("rig:"))) {
+        const QString id = key.mid(4);
+        if (!m_rigs->find(id))
+            return false;
+        leaveLookThrough();
+        setActiveRig(id);
+        applyRig();
+        return true;
+    }
+    bool ok = false;
+    if (key.startsWith(QLatin1String("ae:"))) {
+        const qint64 layer = key.mid(3).toLongLong(&ok);
+        return ok && lookThroughObject(aeCameraForLayer(layer));
+    }
+    if (key.startsWith(QLatin1String("obj:"))) {
+        const quint64 id = key.mid(4).toULongLong(&ok);
+        return ok && lookThroughObject(scene::ObjectId(id));
+    }
+    return false;
+}
+
+void ViewportController::nextCamera(int step)
+{
+    const QVariantList choices = cameraChoices();
+    if (choices.size() < 2 || step == 0)
+        return;
+    const QString current = camera();
+    qsizetype index = 0;
+    for (qsizetype i = 0; i < choices.size(); ++i)
+        if (choices[i].toMap().value(QStringLiteral("key")).toString() == current)
+            index = i;
+    const qsizetype n = choices.size();
+    const qsizetype next = ((index + step) % n + n) % n;
+    switchTo(choices[next].toMap().value(QStringLiteral("key")).toString());
+}
+
+void ViewportController::freeView()
+{
+    if (camera() == QLatin1String("free"))
+        return;
+    leaveLookThrough();
+    emit viewChanged();
+}
+
+void ViewportController::applyRig()
+{
+    const CameraRig *r = m_rigs->find(m_activeRig);
+    if (!r) {
+        setActiveRig({});
+        emit viewChanged();
+        return;
+    }
+    const camera::RigPose p = m_rigs->pose(*r);
+    double pivot = (p.target - p.position).length();
+    if (!(pivot >= camera::kRigMinDistance) || !std::isfinite(pivot))
+        pivot = r->distance;
+    m_orthoFromPreset = false;
+    m_view.setOrthographic(false); // a rig is a perspective camera
+    m_fitZoom = r->zoom;
+    m_view.setPose({p.position, p.rotation,
+                    viewport::fitVerticalFovDegrees(m_scene.scene().settings(), r->zoom, aspect())},
+                   std::clamp(pivot, viewport::OrbitView::kMinDistance, viewport::OrbitView::kMaxDistance));
+    emit viewChanged();
+}
+
+QString ViewportController::newRig(const QString &mode)
+{
+    camera::RigMode m;
+    if (!camera::rigModeFromName(mode, &m))
+        return {};
+    const double zoom = m_fitZoom > 0.0 ? m_fitZoom : m_scene.defaultCameraDistance();
+    const QString id = m_rigs->addRig(m, perspectiveEye(), m_view.rotation(), m_view.distance(), zoom);
+    switchTo(QStringLiteral("rig:") + id);
+    return id;
+}
+
+QString ViewportController::aimRigAtSelection()
+{
+    if (m_activeRig.isEmpty())
+        return tr("Look through a camera rig first.");
+    const scene::SceneObject *o = m_scene.scene().object(m_scene.scene().primarySelection());
+    if (!o)
+        return tr("Select the layer to aim at.");
+    if (o->sync.hostLayerId == 0)
+        return tr("Only After Effects layers can be aimed at.");
+    return m_rigs->setRigTarget(m_activeRig, o->sync.hostLayerId);
+}
+
+QString ViewportController::addBookmark()
+{
+    camera::CameraBookmark b;
+    b.position = perspectiveEye();
+    b.rotation = m_view.rotation();
+    b.pivotDistance = m_view.distance();
+    b.zoom = m_fitZoom;
+    b.orthographic = m_view.orthographic();
+    return m_rigs->addBookmark(b);
+}
+
+bool ViewportController::goToBookmark(const QString &id)
+{
+    const camera::CameraBookmark *b = m_rigs->bookmark(id);
+    if (!b)
+        return false;
+    leaveLookThrough();
+    m_orthoFromPreset = false;
+    m_fitZoom = b->zoom > 0.0 ? b->zoom : m_scene.defaultCameraDistance();
+    m_view.setOrthographic(false);
+    m_view.setPose({b->position, b->rotation,
+                    viewport::fitVerticalFovDegrees(m_scene.scene().settings(), m_fitZoom, aspect())},
+                   b->pivotDistance);
+    m_view.setOrthographic(b->orthographic);
+    emit viewChanged();
+    return true;
+}
+
+bool ViewportController::goToBookmarkNumber(int number)
+{
+    const QList<camera::CameraBookmark> &list = m_rigs->setup().bookmarks;
+    return number >= 1 && number <= list.size() && goToBookmark(list[number - 1].id);
+}
+
+bool ViewportController::updateBookmark(const QString &id)
+{
+    const camera::CameraBookmark *old = m_rigs->bookmark(id);
+    if (!old)
+        return false;
+    camera::CameraBookmark b = *old;
+    b.position = perspectiveEye();
+    b.rotation = m_view.rotation();
+    b.pivotDistance = m_view.distance();
+    b.zoom = m_fitZoom;
+    b.orthographic = m_view.orthographic();
+    return m_rigs->replaceBookmark(b);
+}
+
+void ViewportController::onSceneChanged()
+{
+    m_rigs->sceneChanged();
+    if (!m_activeRig.isEmpty())
+        applyRig(); // a target on a layer may have moved
+    else
+        followAeCamera();
+    emit cameraChoicesChanged();
+}
+
+void ViewportController::followAeCamera()
+{
+    if (m_lookingThroughLayer == 0)
+        return; // ObjectIds do not survive a rebuild: only AE cameras are followed
+    const scene::ObjectId camera = aeCameraForLayer(m_lookingThroughLayer);
+    if (!camera.isValid() || !lookThroughObject(camera)) {
+        leaveLookThrough(); // the camera is gone: stay where it was
+        emit viewChanged();
+    }
 }
 
 void ViewportController::resetToComp()
@@ -234,6 +561,20 @@ void ViewportController::frameSelection()
     Vec3 min, max;
     if (!m_scene.selectionBounds(&min, &max))
         return;
+    frameBox(min, max);
+}
+
+void ViewportController::frameBox(const Vec3 &min, const Vec3 &max)
+{
+    if (const CameraRig *rig = m_rigs->find(m_activeRig)) {
+        // The rig moves to frame it (a rig aiming at a layer keeps aiming at it).
+        m_view.frame(min, max, aspect());
+        CameraRig r = *rig;
+        camera::placeRig(r, perspectiveEye(), m_view.rotation(), m_view.distance(), 0.0, m_rigs->targetPoint(r));
+        m_rigs->updateRig(r);
+        applyRig();
+        return;
+    }
     leaveLookThrough();
     m_view.frame(min, max, aspect());
     emit viewChanged();
@@ -260,14 +601,18 @@ void ViewportController::frameAll()
     }
     if (!any)
         return;
-    leaveLookThrough();
-    m_view.frame(min, max, aspect());
-    emit viewChanged();
+    frameBox(min, max);
 }
 
 bool ViewportController::lookThroughCamera()
 {
-    const scene::ObjectId camera = m_scene.cameraToLookThrough();
+    return lookThroughObject(m_scene.cameraToLookThrough());
+}
+
+bool ViewportController::lookThroughObject(scene::ObjectId camera)
+{
+    if (!camera.isValid())
+        return false;
     const auto pose = viewport::cameraViewPose(m_scene.scene(), camera, aspect());
     if (!pose)
         return false;
@@ -276,13 +621,32 @@ bool ViewportController::lookThroughCamera()
     m_view.setOrthographic(false);
     m_fitZoom = data->zoom;
     m_view.setPose(*pose, data->zoom);
+    setActiveRig({});
     m_lookingThrough = m_scene.scene().object(camera)->name;
+    m_lookingThroughLayer = m_scene.scene().object(camera)->sync.hostLayerId;
+    m_lookingThroughObject = camera;
     emit viewChanged();
     return true;
 }
 
+void ViewportController::setCameraStorage(const QString &path)
+{
+    m_rigs->setStoragePath(path);
+}
+
 void ViewportController::sceneReplaced(bool keepView)
 {
+    // Rigs and bookmarks belong to a comp: the project's file and the comp's id.
+    const QString project = m_scene.projectPath();
+    const qint64 comp = m_scene.scene().settings().hostCompId;
+    const QString key = comp != 0 ? (project.isEmpty() ? QStringLiteral("(unsaved project)") : project) +
+                                        QStringLiteral("#%1").arg(comp)
+                                  : QString();
+    if (key != m_rigs->comp()) {
+        setActiveRig({});
+        m_rigs->setComp(key);
+        keepView = false;
+    }
     if (keepView && m_initialized)
         return;
     m_initialized = true;

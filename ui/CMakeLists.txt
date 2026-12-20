@@ -19,6 +19,7 @@ set(RAF3D_QML_FILES
     qml/Components/ShortcutMenuItem.qml
     qml/Panels/MainToolbar.qml
     qml/Panels/SceneHierarchyPanel.qml
+    qml/Panels/CameraRigPanel.qml
     qml/Panels/ViewportPanel.qml
     qml/Panels/InspectorPanel.qml
     qml/Panels/TimelinePanel.qml
@@ -58,6 +59,8 @@ qt_add_qml_module(raf3d_ui
         ViewModels/SceneTreeModel.h
         ViewModels/SceneViewModel.cpp
         ViewModels/SceneViewModel.h
+        ViewModels/CameraRigs.cpp
+        ViewModels/CameraRigs.h
         ViewModels/ViewportController.cpp
         ViewModels/ViewportController.h
         Viewport/DrawingGeometry.cpp

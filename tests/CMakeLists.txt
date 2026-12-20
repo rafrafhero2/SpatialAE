@@ -53,6 +53,7 @@ target_link_libraries(tst_preferences PRIVATE raf3d_ui)
 target_include_directories(tst_preferences PRIVATE "${PROJECT_SOURCE_DIR}/ui/ViewModels")
 
 # Viewport logic (drawing data, picking, navigation camera) without a GPU.
+raf3d_add_unit_test(tst_camerarig unit/tst_camerarig.cpp)
 raf3d_add_unit_test(tst_viewport unit/tst_viewport.cpp)
 target_link_libraries(tst_viewport PRIVATE raf3d::viewport)
 

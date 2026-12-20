@@ -70,8 +70,18 @@ public:
     // The action that uses these keys, other than `exceptId` (empty: none).
     Q_INVOKABLE QString actionUsing(const QString &sequence, const QString &exceptId = {}) const;
     // A key press as a sequence (portable text) for the key-capture field;
-    // empty while only modifiers are down.
-    Q_INVOKABLE QString sequenceFromKey(int key, int modifiers) const;
+    // empty while only modifiers are down. With a keyboard layout whose
+    // letters are not Latin (Hebrew, Russian...), `nativeScanCode` gives the
+    // key's place, so the shortcut is recorded as the Latin key there (as
+    // it is matched; see latinKeyForVirtualKey).
+    Q_INVOKABLE QString sequenceFromKey(int key, int modifiers, int nativeScanCode = 0) const;
+
+    // Shortcuts follow the key's place, not the layout's letter: the Qt key
+    // of the US layout for a Windows virtual-key code (letters, digits and
+    // the punctuation keys), or 0 when it has none.
+    static int latinKeyForVirtualKey(quint32 virtualKey);
+    // The same from a keyboard scan code (0 when unknown).
+    static int latinKeyForScanCode(quint32 scanCode);
     // How Windows shows a sequence ("Ctrl+Shift+]").
     Q_INVOKABLE QString displayText(const QString &sequence) const;
     // The label of an action ("" when unknown).

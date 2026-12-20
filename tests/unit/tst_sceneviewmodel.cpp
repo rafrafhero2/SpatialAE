@@ -1,14 +1,17 @@
 // The scene view model's data for the editor UI: the timeline (layer spans
 // and keyframes as read, pending edits marked), project information,
 // timecodes, and the Scene panel / Inspector edits (rename, switches,
-// reorder, parenting, camera and light options, several layers at once).
+// reorder, parenting, camera and light options, several layers at once),
+// and camera rigs, switching and bookmarks, which never touch the scene.
 // No QML and no After Effects connection.
 #include "SceneViewModel.h"
+#include "ViewportController.h"
 
 #include <QtCore/QFile>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtCore/QTemporaryDir>
 #include <QtTest/QTest>
 
 #include <algorithm>
@@ -135,6 +138,22 @@ QVariantMap inspectorRow(const SceneViewModel &model, const QString &title, cons
                 return r.toMap();
     }
     return {};
+}
+
+// Every object's world matrix, by AE layer id.
+QHash<qint64, raf3d::math::Mat4> worldMatrices(const SceneViewModel &model)
+{
+    QHash<qint64, raf3d::math::Mat4> out;
+    const raf3d::scene::SceneData &s = model.scene();
+    for (const raf3d::scene::ObjectId id : s.depthFirstOrder())
+        if (const auto m = s.worldMatrix(id))
+            out.insert(s.object(id)->sync.hostLayerId, *m);
+    return out;
+}
+
+bool near(const QVector3D &a, const QVector3D &b, float eps = 0.05f)
+{
+    return (a - b).length() <= eps * std::max(1.0f, b.length() * 1e-3f);
 }
 
 } // namespace
@@ -446,6 +465,160 @@ private slots:
         QCOMPARE(model.setComponents({light}, QStringLiteral("intensity"), -1, 0, 150.0), QString());
         // A camera option on a light is refused.
         QVERIFY(!model.setComponents({light}, QStringLiteral("zoom"), -1, 0, 900.0).isEmpty());
+    }
+
+    // Camera rigs, switching cameras and bookmarks move only the view: no
+    // pending AE edit, no scene object changed. A rig aimed at a layer
+    // follows it; rigs and bookmarks are kept per comp.
+    void cameraRigsNeverTouchTheScene()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("cameras.json"));
+        SceneViewModel model(nullptr);
+        raf3d::ui::ViewportController &view = *model.view();
+        view.setCameraStorage(file);
+        QVERIFY(model.loadAeComp(withKeyframes()));
+        const auto before = worldMatrices(model);
+        QCOMPARE(model.editCount(), 0);
+        QCOMPARE(view.camera(), QStringLiteral("free"));
+
+        // An AE camera: looked through, and left (not moved) by navigating.
+        const QString aeKey = QStringLiteral("ae:%1").arg(kCameraOne);
+        bool listed = false;
+        for (const QVariant &c : view.cameraChoices())
+            listed |= c.toMap().value(QStringLiteral("key")).toString() == aeKey;
+        QVERIFY(listed);
+        QVERIFY(view.switchTo(aeKey));
+        QCOMPARE(view.camera(), aeKey);
+        QVERIFY(!view.cameraName().isEmpty());
+        view.orbit(40, 15);
+        view.pan(10, 5);
+        QCOMPARE(view.camera(), QStringLiteral("free"));
+        QCOMPARE(worldMatrices(model), before);
+
+        // Each rig mode: created from the view, steered, switched.
+        QStringList ids;
+        for (const QString mode : {QStringLiteral("free"), QStringLiteral("orbit"), QStringLiteral("advanced")}) {
+            const QVector3D eye = view.position();
+            const QString id = view.newRig(mode);
+            QVERIFY(!id.isEmpty());
+            ids << id;
+            QCOMPARE(view.camera(), QStringLiteral("rig:") + id);
+            QCOMPARE(view.activeRig(), id);
+            QVERIFY2(near(view.position(), eye), qPrintable(mode)); // made where the view was
+            const QVector3D start = view.position();
+            const QQuaternion turn = view.rotation();
+            view.orbit(60, -20);
+            view.look(10, 5);
+            view.pan(30, 12);
+            view.dolly(1.5);
+            QVERIFY(view.fly(1, 0.5, 0.25));
+            QCOMPARE(view.camera(), QStringLiteral("rig:") + id); // still on the rig
+            QVERIFY(!near(view.position(), start) || !qFuzzyCompare(view.rotation(), turn));
+            // The view is the rig's pose.
+            const QVariantMap rig = view.rigs()->rig(id);
+            QCOMPARE(rig.value(QStringLiteral("mode")).toString(), mode);
+            // Changing mode keeps the view.
+            const QVector3D at = view.position();
+            const QString other = mode == QLatin1String("free") ? QStringLiteral("orbit") : QStringLiteral("free");
+            QCOMPARE(view.rigs()->setRigMode(id, other), QString());
+            QVERIFY2(near(view.position(), at), qPrintable(mode));
+            QCOMPARE(view.rigs()->setRigMode(id, mode), QString());
+            QVERIFY2(near(view.position(), at), qPrintable(mode));
+            QCOMPARE(model.editCount(), 0);
+            QCOMPARE(worldMatrices(model), before);
+        }
+        QCOMPARE(view.rigs()->setup().rigs.size(), 3);
+
+        // Parameters: kept within range; the lens in AE's terms.
+        const QString orbitRig = ids[1];
+        QVERIFY(view.switchTo(QStringLiteral("rig:") + orbitRig));
+        QCOMPARE(view.rigs()->setRigValue(orbitRig, QStringLiteral("elevation"), 400), QString());
+        QCOMPARE(view.rigs()->rig(orbitRig).value(QStringLiteral("elevation")).toDouble(), 89.9);
+        QCOMPARE(view.rigs()->setRigValue(orbitRig, QStringLiteral("focalLength"), 50), QString());
+        QVERIFY(std::abs(view.rigs()->rig(orbitRig).value(QStringLiteral("focalLength")).toDouble() - 50) < 1e-6);
+        QVERIFY(!view.rigs()->setRigValue(orbitRig, QStringLiteral("nonsense"), 1).isEmpty());
+        QVERIFY(!view.rigs()->setRigValue(orbitRig, QStringLiteral("zoom"), QStringLiteral("abc")).isEmpty());
+
+        // Aimed at a layer, the rig follows it when the layer moves (here
+        // by a pending edit, which is the only thing that adds an edit).
+        model.select(objectOf(model, kCardA));
+        QCOMPARE(view.aimRigAtSelection(), QString());
+        QCOMPARE(view.rigs()->rig(orbitRig).value(QStringLiteral("targetLayerId")).toLongLong(), kCardA);
+        const QVector3D aimed = view.position();
+        QCOMPARE(model.setComponents({objectOf(model, kCardA)}, QStringLiteral("position"), -1, 0, 1500.0), QString());
+        QCOMPARE(model.editCount(), 1);
+        QCOMPARE(view.camera(), QStringLiteral("rig:") + orbitRig);
+        QVERIFY(!near(view.position(), aimed));
+        model.undoEdit();
+        QCOMPARE(model.editCount(), 0);
+        QVERIFY(near(view.position(), aimed));
+        QCOMPARE(worldMatrices(model), before);
+
+        // Switching: free view, AE cameras in layer order, the rigs, then
+        // around again.
+        view.freeView();
+        QCOMPARE(view.camera(), QStringLiteral("free"));
+        QStringList expected;
+        for (const QVariant &c : view.cameraChoices())
+            expected << c.toMap().value(QStringLiteral("key")).toString();
+        QCOMPARE(expected.first(), QStringLiteral("free"));
+        QVERIFY(expected.contains(aeKey));
+        QCOMPARE(expected.mid(expected.size() - 3),
+                 QStringList({QStringLiteral("rig:") + ids[0], QStringLiteral("rig:") + ids[1], QStringLiteral("rig:") + ids[2]}));
+        QStringList seen{view.camera()};
+        for (qsizetype i = 1; i < expected.size(); ++i) {
+            view.nextCamera(1);
+            seen << view.camera();
+        }
+        QCOMPARE(seen, expected);
+        view.nextCamera(1);
+        QCOMPARE(view.camera(), QStringLiteral("free"));
+        view.nextCamera(-1);
+        QCOMPARE(view.camera(), QStringLiteral("rig:") + ids[2]);
+
+        // Bookmarks: save, wander off, come back.
+        view.freeView();
+        view.orbit(-80, 20);
+        const QVector3D marked = view.position();
+        const QQuaternion markedTurn = view.rotation();
+        const QString bookmark = view.addBookmark();
+        QVERIFY(!bookmark.isEmpty());
+        view.orbit(120, -40);
+        view.dolly(3);
+        QVERIFY(!near(view.position(), marked));
+        QVERIFY(view.goToBookmarkNumber(1));
+        QVERIFY(near(view.position(), marked));
+        QVERIFY(qFuzzyCompare(view.rotation(), markedTurn) || qFuzzyCompare(view.rotation(), -markedTurn));
+        QVERIFY(!view.goToBookmarkNumber(2));
+        QCOMPARE(view.rigs()->renameBookmark(bookmark, QStringLiteral("Wide")), QString());
+
+        // Deleting the rig looked through leaves the view where it was.
+        QVERIFY(view.switchTo(QStringLiteral("rig:") + ids[0]));
+        const QVector3D last = view.position();
+        QVERIFY(view.rigs()->deleteRig(ids[0]));
+        QCOMPARE(view.camera(), QStringLiteral("free"));
+        QVERIFY(near(view.position(), last));
+        QCOMPARE(model.editCount(), 0);
+        QCOMPARE(worldMatrices(model), before);
+
+        // Kept for this comp: another session finds them.
+        view.rigs()->flush();
+        SceneViewModel again(nullptr);
+        again.view()->setCameraStorage(file);
+        QVERIFY(again.loadAeComp(withKeyframes()));
+        QCOMPARE(again.view()->rigs()->setup().rigs.size(), 2);
+        QCOMPARE(again.view()->rigs()->setup().bookmarks.size(), 1);
+        QCOMPARE(again.view()->rigs()->setup().bookmarks[0].name, QStringLiteral("Wide"));
+        QCOMPARE(again.view()->rigs()->rig(orbitRig).value(QStringLiteral("targetLayerId")).toLongLong(), kCardA);
+        // Another comp has its own (none).
+        QJsonObject other = withKeyframes();
+        QJsonObject comp = other.value(QStringLiteral("comp")).toObject();
+        comp.insert(QStringLiteral("id"), 999999);
+        other.insert(QStringLiteral("comp"), comp);
+        QVERIFY(again.loadAeComp(other));
+        QCOMPARE(again.view()->rigs()->setup().rigs.size(), 0);
     }
 
     void projectAndTimecode()

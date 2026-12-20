@@ -1,3 +1,4 @@
+import QtQml
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Shapes
@@ -19,6 +20,9 @@ PanelFrame {
     readonly property bool showLabels: root.settings.showLabels
     // The gizmo handle under the pointer ("" for none).
     property string hoverPart
+    // The rig panel shows while a rig is looked through, unless closed.
+    property bool rigPanelOpen: true
+    readonly property bool onRig: root.view.activeRig.length > 0
 
     title: qsTr("Viewport")
     iconName: "views"
@@ -30,10 +34,11 @@ PanelFrame {
             visible: root.sceneModel.hasScene
             rightPadding: Theme.spacingSm
             readonly property string projection: root.view.orthographic ? qsTr("orthographic") : qsTr("perspective")
-            text: root.view.lookingThrough.length > 0 ? qsTr("Looking through %1").arg(root.view.lookingThrough)
+            text: root.onRig ? qsTr("Camera rig: %1 (RAF 3D only)").arg(root.view.cameraName)
+                : root.view.lookingThrough.length > 0 ? qsTr("Looking through %1 (navigating leaves it)").arg(root.view.lookingThrough)
                 : root.presetName.length > 0 ? qsTr("%1 view, %2").arg(root.presetName).arg(projection)
                 : qsTr("Free view, %1").arg(projection)
-            color: root.view.lookingThrough.length > 0 ? Theme.success : Theme.textSecondary
+            color: root.onRig ? Theme.cameraRig : root.view.lookingThrough.length > 0 ? Theme.success : Theme.textSecondary
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSizeSm
         }
@@ -48,6 +53,38 @@ PanelFrame {
     function showPreset(name, label) {
         if (root.view.showPreset(name))
             root.presetName = label
+    }
+    function switchCamera(key) {
+        if (root.view.switchTo(key))
+            root.presetName = ""
+    }
+    function nextCamera(step) {
+        root.view.nextCamera(step)
+        root.presetName = ""
+    }
+    function freeView() {
+        root.view.freeView()
+    }
+    function newRig(mode) {
+        if (root.view.newRig(mode).length > 0) {
+            root.presetName = ""
+            root.rigPanelOpen = true
+        }
+    }
+    function aimRigAtSelection() {
+        const why = root.view.aimRigAtSelection()
+        if (why.length > 0)
+            hint.flash(why)
+    }
+    function addBookmark() {
+        root.view.addBookmark()
+        hint.flash(qsTr("View saved as bookmark %1").arg(root.view.rigs.bookmarks.length))
+    }
+    function goToBookmark(number) {
+        if (root.view.goToBookmarkNumber(number))
+            root.presetName = ""
+        else
+            hint.flash(qsTr("No bookmark %1: Ctrl+B saves the current view").arg(number))
     }
     function compView() {
         root.view.resetToComp()
@@ -134,6 +171,7 @@ PanelFrame {
         }
 
         LineModel { part: DrawingGeometry.Links; opacityValue: 0.85 }
+        LineModel { part: DrawingGeometry.CameraRigs }
         LineModel { part: DrawingGeometry.ObjectLines }
     }
 
@@ -153,8 +191,9 @@ PanelFrame {
 
     // Mouse: left click selects (Shift or Ctrl toggles), left drag on empty
     // space draws a selection box, left drag on the gizmo transforms;
-    // Alt + left drag orbits, middle drag pans, right drag (or Alt + right)
-    // zooms, the wheel zooms.
+    // Alt + left drag orbits, Ctrl + Alt + left drag looks around (turns an
+    // Advanced rig's head), middle drag pans, right drag (or Alt + right)
+    // zooms, the wheel zooms. On a camera rig these steer the rig.
     MouseArea {
         id: input
         anchors.fill: view3d
@@ -162,14 +201,14 @@ PanelFrame {
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
         hoverEnabled: true
         focus: true
-        cursorShape: mode === 1 ? Qt.ClosedHandCursor : mode === 2 ? Qt.SizeAllCursor
+        cursorShape: mode === 1 || mode === 6 ? Qt.ClosedHandCursor : mode === 2 ? Qt.SizeAllCursor
                    : mode === 3 ? Qt.SizeVerCursor : mode === 4 ? Qt.ClosedHandCursor
                    : root.hoverPart.length > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
 
         property point last
         property point pressPos
         property bool dragged: false
-        property int mode: 0 // 1 orbit, 2 pan, 3 zoom, 4 gizmo, 5 click or box
+        property int mode: 0 // 1 orbit, 2 pan, 3 zoom, 4 gizmo, 5 click or box, 6 look
 
         onPressed: mouse => {
             forceActiveFocus()
@@ -187,7 +226,7 @@ PanelFrame {
                     mode = 3
                 }
             } else if (alt) {
-                mode = 1
+                mode = (mouse.modifiers & Qt.ControlModifier) ? 6 : 1
             } else if (root.view.beginGizmoDrag(mouse.x, mouse.y)) {
                 mode = 4
             } else {
@@ -209,6 +248,9 @@ PanelFrame {
             last = Qt.point(mouse.x, mouse.y)
             if (mode === 1) {
                 root.view.orbit(dx, dy)
+                root.presetName = ""
+            } else if (mode === 6) {
+                root.view.look(dx, dy)
                 root.presetName = ""
             } else if (mode === 2) {
                 root.view.pan(dx, dy)
@@ -249,6 +291,24 @@ PanelFrame {
         // Escape is fixed: it cancels a gizmo drag, else clears the
         // selection. Every other key is a window shortcut (Main.qml, from
         // the ShortcutRegistry), so it can be changed in Preferences.
+        // On a camera rig the arrow keys and Page Up/Down fly it (Shift: 10x).
+        Keys.onPressed: event => {
+            if (!root.onRig)
+                return
+            const n = (event.modifiers & Qt.ShiftModifier) ? 10 : 1
+            const moves = {}
+            moves[Qt.Key_Up] = [n, 0, 0]
+            moves[Qt.Key_Down] = [-n, 0, 0]
+            moves[Qt.Key_Right] = [0, n, 0]
+            moves[Qt.Key_Left] = [0, -n, 0]
+            moves[Qt.Key_PageUp] = [0, 0, n]
+            moves[Qt.Key_PageDown] = [0, 0, -n]
+            const m = moves[event.key]
+            if (m) {
+                root.view.fly(m[0], m[1], m[2])
+                event.accepted = true
+            }
+        }
         Keys.onEscapePressed: {
             if (root.view.gizmoDragging) {
                 root.view.cancelGizmoDrag()
@@ -279,7 +339,8 @@ PanelFrame {
                 id: labelText
                 anchors.centerIn: parent
                 text: parent.modelData.text
-                color: parent.modelData.selected ? Theme.textPrimary : Theme.textSecondary
+                color: parent.modelData.kind === "rig" ? Theme.cameraRig
+                     : parent.modelData.selected ? Theme.textPrimary : Theme.textSecondary
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeXs
             }
@@ -460,6 +521,160 @@ PanelFrame {
                 toolTipText: qsTr("Look through the selected camera, or the comp's active camera (C)")
                 onClicked: root.lookThrough()
             }
+            ToolbarButton {
+                id: cameraButton
+                iconName: root.onRig ? "rig" : "chevronDown"
+                text: root.view.cameraName.length > 0 ? root.view.cameraName : qsTr("Free View")
+                checked: cameraMenu.visible
+                toolTipText: qsTr("Switch cameras: the free view, After Effects cameras (looked through, never moved) and RAF 3D camera rigs (N, Shift+N)")
+                onClicked: cameraMenu.visible ? cameraMenu.close() : cameraMenu.popup(cameraButton, 0, cameraButton.height + 4)
+
+                Menu {
+                    id: cameraMenu
+                    width: 320
+                    // The cameras go first, in order (a Repeater inside a Menu
+                    // does not keep its place among the other items).
+                    Instantiator {
+                        model: root.view.cameraChoices
+                        delegate: MenuItem {
+                            required property var modelData
+                            text: modelData.kind === "ae" ? qsTr("%1  \u2014 AE camera").arg(modelData.name)
+                                : modelData.kind === "rig" ? qsTr("%1  \u2014 rig").arg(modelData.name)
+                                : modelData.name
+                            checkable: true
+                            checked: root.view.camera === modelData.key
+                            onTriggered: root.switchCamera(modelData.key)
+                        }
+                        onObjectAdded: (index, object) => cameraMenu.insertItem(index, object)
+                        onObjectRemoved: (index, object) => cameraMenu.removeItem(object)
+                    }
+                    MenuSeparator {}
+                    MenuItem { text: qsTr("New Free Rig from This View"); onTriggered: root.newRig("free") }
+                    MenuItem { text: qsTr("New Orbit Rig from This View"); onTriggered: root.newRig("orbit") }
+                    MenuItem { text: qsTr("New Advanced Rig from This View"); onTriggered: root.newRig("advanced") }
+                    MenuSeparator {}
+                    MenuItem {
+                        text: qsTr("Rig Panel")
+                        checkable: true
+                        checked: root.rigPanelOpen
+                        onTriggered: root.rigPanelOpen = !root.rigPanelOpen
+                    }
+                }
+            }
+            ToolbarButton {
+                id: bookmarkButton
+                iconName: "bookmark"
+                checked: bookmarkPopup.visible
+                toolTipText: qsTr("View bookmarks: save views and go back to them (Ctrl+B saves, 1-9 go)")
+                onClicked: bookmarkPopup.visible ? bookmarkPopup.close() : bookmarkPopup.open()
+
+                Popup {
+                    id: bookmarkPopup
+                    y: bookmarkButton.height + 4
+                    x: bookmarkButton.width - width
+                    width: 300
+                    padding: Theme.spacingSm
+                    background: Rectangle {
+                        radius: Theme.radiusMd
+                        color: Theme.panelBackground
+                        border.width: 1
+                        border.color: Theme.border
+                    }
+                    contentItem: Column {
+                        spacing: Theme.spacingXs
+                        Row {
+                            width: parent.width
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - addBookmarkButton.width
+                                text: qsTr("Bookmarks")
+                                color: Theme.textPrimary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fontSizeMd
+                            }
+                            ToolbarButton {
+                                id: addBookmarkButton
+                                iconName: "plus"
+                                text: qsTr("Add")
+                                toolTipText: qsTr("Save the current view (Ctrl+B)")
+                                onClicked: root.addBookmark()
+                            }
+                        }
+                        Text {
+                            visible: root.view.rigs.bookmarks.length === 0
+                            width: parent.width
+                            wrapMode: Text.Wrap
+                            text: qsTr("No bookmarks yet. Ctrl+B saves the current view; 1 to 9 go back to the first nine.")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fontSizeSm
+                        }
+                        Repeater {
+                            model: root.view.rigs.bookmarks
+                            delegate: Row {
+                                id: bookmarkRow
+                                required property var modelData
+                                width: parent.width
+                                spacing: Theme.spacingXs
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 14
+                                    text: bookmarkRow.modelData.number <= 9 ? bookmarkRow.modelData.number : ""
+                                    color: Theme.textDisabled
+                                    font.family: Theme.monoFamily
+                                    font.pixelSize: Theme.fontSizeSm
+                                }
+                                TextField {
+                                    id: bookmarkName
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width - 14 - 3 * 26 - Theme.spacingXs * 4
+                                    height: 24
+                                    text: bookmarkRow.modelData.name
+                                    selectByMouse: true
+                                    color: Theme.textPrimary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSizeSm
+                                    background: Rectangle {
+                                        radius: Theme.radiusSm
+                                        color: bookmarkName.activeFocus ? Theme.surfaceSunken
+                                             : bookmarkName.hovered ? Theme.surfaceRaised : "transparent"
+                                        border.width: bookmarkName.activeFocus ? 1 : 0
+                                        border.color: Theme.accent
+                                    }
+                                    onEditingFinished: {
+                                        if (text !== bookmarkRow.modelData.name) {
+                                            const why = root.view.rigs.renameBookmark(bookmarkRow.modelData.id, text)
+                                            if (why.length > 0) {
+                                                text = bookmarkRow.modelData.name
+                                                hint.flash(why)
+                                            }
+                                        }
+                                    }
+                                    onAccepted: focus = false
+                                }
+                                ToolbarButton {
+                                    iconName: "eye"
+                                    toolTipText: qsTr("Go to this view")
+                                    onClicked: {
+                                        if (root.view.goToBookmark(bookmarkRow.modelData.id))
+                                            root.presetName = ""
+                                    }
+                                }
+                                ToolbarButton {
+                                    iconName: "refresh"
+                                    toolTipText: qsTr("Replace with the current view")
+                                    onClicked: root.view.updateBookmark(bookmarkRow.modelData.id)
+                                }
+                                ToolbarButton {
+                                    iconName: "discard"
+                                    toolTipText: qsTr("Delete this bookmark")
+                                    onClicked: root.view.rigs.deleteBookmark(bookmarkRow.modelData.id)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             BarSeparator {}
             ToolbarButton {
                 iconName: root.view.orthographic ? "orthographic" : "perspective"
@@ -558,6 +773,20 @@ PanelFrame {
         }
     }
 
+    // The rig being looked through: mode, target and parameters.
+    CameraRigPanel {
+        id: rigPanel
+        visible: root.sceneModel.hasScene && root.onRig && root.rigPanelOpen
+        view: root.view
+        anchors.top: toolBar.bottom
+        anchors.left: parent.left
+        anchors.topMargin: root.sceneModel.editCount > 0 ? 26 + Theme.spacingSm * 2 : Theme.spacingSm
+        anchors.leftMargin: Theme.spacingSm
+        // Above the hint line at the bottom.
+        maximumHeight: parent.height - y - hint.height - Theme.spacingMd * 3
+        onMessage: text => hint.flash(text)
+    }
+
     // After Effects' axes as the view shows them (X red, Y green, Z blue;
     // AE's Y points down). Drawn from ViewportController.axes.
     Item {
@@ -650,7 +879,8 @@ PanelFrame {
         property string flashText
         text: flashText.length > 0 ? flashText
             : root.view.gizmoUnavailable.length > 0 ? qsTr("No gizmo: %1").arg(root.view.gizmoUnavailable)
-            : qsTr("Click select \u00b7 Drag box \u00b7 Alt+drag orbit \u00b7 Middle-drag pan \u00b7 Wheel or right-drag zoom \u00b7 F frame \u00b7 A all \u00b7 O ortho \u00b7 V/W/S tools")
+            : root.onRig ? qsTr("Steering the rig %1: Alt+drag \u00b7 Ctrl+Alt+drag look \u00b7 Middle-drag \u00b7 Wheel \u00b7 Arrows fly \u00b7 Shift+C free view \u00b7 N next camera").arg(root.view.cameraName)
+            : qsTr("Click select \u00b7 Drag box \u00b7 Alt+drag orbit \u00b7 Ctrl+Alt+drag look \u00b7 Middle-drag pan \u00b7 Wheel or right-drag zoom \u00b7 F frame \u00b7 A all \u00b7 N cameras \u00b7 Ctrl+B bookmark")
         color: flashText.length > 0 ? Theme.warning : Theme.textSecondary
         font.family: Theme.fontFamily
         font.pixelSize: Theme.fontSizeSm

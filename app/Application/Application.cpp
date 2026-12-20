@@ -28,6 +28,9 @@
 #include <QtCore/QSysInfo>
 #include <QtCore/QTimer>
 #include <QtGui/QGuiApplication>
+#include <QtGui/QKeyEvent>
+#include <QtGui/QWindow>
+#include <QtGui/qpa/qwindowsysteminterface.h>
 #include <QtGui/QImage>
 #include <QtQml/QQmlApplicationEngine>
 #include <QtQuick/QQuickWindow>
@@ -45,6 +48,44 @@ using diagnostics::Logging;
 using diagnostics::Severity;
 
 namespace {
+
+// Shortcuts by the key's place, whatever the keyboard layout.
+//
+// With a layout whose letters are not Latin (Hebrew, for one), Qt 6.10 on
+// Windows matches shortcuts only against the layout's letter: Ctrl+Z
+// arrives as key Z, but the shortcut map is offered only Ctrl + the Hebrew
+// letter on that key, so Ctrl+Z, V, F... never fire. A key press that reaches the app unmatched is
+// offered to the shortcut map once more as the US layout's key at the same
+// place. The focused item still gets the ShortcutOverride first, so a text
+// field keeps its own keys (typing, its Ctrl+Z).
+class LayoutIndependentShortcuts : public QObject
+{
+public:
+    using QObject::QObject;
+
+    bool eventFilter(QObject *, QEvent *e) override
+    {
+        if (e->type() != QEvent::KeyPress)
+            return false;
+        auto *k = static_cast<QKeyEvent *>(e);
+        // A key press goes up the items one by one: decide once.
+        if (k == m_last && k->timestamp() == m_lastTime)
+            return false;
+        m_last = k;
+        m_lastTime = k->timestamp();
+        const int latin = ui::ShortcutRegistry::latinKeyForVirtualKey(k->nativeVirtualKey());
+        QWindow *window = QGuiApplication::focusWindow();
+        if (latin == 0 || !window)
+            return false;
+        // Native codes left out: the shortcut map then matches the key given.
+        return QWindowSystemInterface::handleShortcutEvent(window, k->timestamp(), latin, k->modifiers(), 0, 0, 0,
+                                                           k->text(), k->isAutoRepeat(), k->count());
+    }
+
+private:
+    const QKeyEvent *m_last = nullptr;
+    quint64 m_lastTime = 0;
+};
 
 constexpr int kSmokeTestFrameTimeoutMs = 15000;
 
@@ -177,6 +218,7 @@ int Application::exec(int &argc, char **argv)
     QQuickStyle::setStyle(QStringLiteral("Fusion"));
 
     m_qtApp = std::make_unique<QGuiApplication>(argc, argv);
+    m_qtApp->installEventFilter(new LayoutIndependentShortcuts(m_qtApp.get()));
 
     if (!m_commandLine.errorText.isEmpty()) {
         printToConsole(m_commandLine.errorText + QStringLiteral("\n\n") + commandLineHelpText());
@@ -246,6 +288,10 @@ int Application::exec(int &argc, char **argv)
         QDir().mkpath(dataRoot());
     m_settings = std::make_unique<ui::AppSettings>(settingsFile);
     m_shortcuts = std::make_unique<ui::ShortcutRegistry>(settingsFile);
+    // Camera rigs and bookmarks are RAF 3D's own, kept per comp beside the
+    // settings (never in the AE project). Test runs keep none.
+    m_sceneViewModel->view()->setCameraStorage(
+        testRun ? QString() : QDir(dataRoot()).filePath(QStringLiteral("cameras.json")));
     {
         ui::AppSettings *settings = m_settings.get();
         ui::SceneViewModel *scene = m_sceneViewModel.get();

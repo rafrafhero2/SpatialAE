@@ -3,6 +3,10 @@
 #include <QtCore/QSettings>
 #include <QtGui/QKeySequence>
 
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
+
 namespace raf3d::ui {
 
 const QList<ShortcutRegistry::Definition> &ShortcutRegistry::definitions()
@@ -10,7 +14,7 @@ const QList<ShortcutRegistry::Definition> &ShortcutRegistry::definitions()
     // Defaults follow After Effects where AE has the same command.
     static const QList<Definition> defs = [] {
         const QString file = tr("File"), edit = tr("Edit"), layer = tr("Layer"), view = tr("View"),
-                      transform = tr("Transform"), sync = tr("Sync"), help = tr("Help");
+                      transform = tr("Transform"), cameraCat = tr("Camera"), sync = tr("Sync"), help = tr("Help");
         return QList<Definition>{
             {QStringLiteral("file.read"), file, tr("Read Active Comp"), QStringLiteral("Ctrl+R")},
             {QStringLiteral("file.exit"), file, tr("Exit"), QStringLiteral("Ctrl+Q")},
@@ -46,6 +50,24 @@ const QList<ShortcutRegistry::Definition> &ShortcutRegistry::definitions()
             {QStringLiteral("transform.rotate"), transform, tr("Rotate"), QStringLiteral("W")},
             {QStringLiteral("transform.scale"), transform, tr("Scale"), QStringLiteral("S")},
             {QStringLiteral("transform.localAxes"), transform, tr("Local Axes"), QStringLiteral("L")},
+            {QStringLiteral("camera.next"), cameraCat, tr("Next Camera"), QStringLiteral("N")},
+            {QStringLiteral("camera.previous"), cameraCat, tr("Previous Camera"), QStringLiteral("Shift+N")},
+            {QStringLiteral("camera.freeView"), cameraCat, tr("Free View"), QStringLiteral("Shift+C")},
+            {QStringLiteral("camera.newFree"), cameraCat, tr("New Free Rig"), QString()},
+            {QStringLiteral("camera.newOrbit"), cameraCat, tr("New Orbit Rig"), QString()},
+            {QStringLiteral("camera.newAdvanced"), cameraCat, tr("New Advanced Rig"), QString()},
+            {QStringLiteral("camera.aimAtSelection"), cameraCat, tr("Aim Rig at Selection"), QString()},
+            {QStringLiteral("camera.rigPanel"), cameraCat, tr("Rig Panel"), QString()},
+            {QStringLiteral("camera.addBookmark"), cameraCat, tr("Add Bookmark"), QStringLiteral("Ctrl+B")},
+            {QStringLiteral("camera.bookmark1"), cameraCat, tr("Go to Bookmark 1"), QStringLiteral("1")},
+            {QStringLiteral("camera.bookmark2"), cameraCat, tr("Go to Bookmark 2"), QStringLiteral("2")},
+            {QStringLiteral("camera.bookmark3"), cameraCat, tr("Go to Bookmark 3"), QStringLiteral("3")},
+            {QStringLiteral("camera.bookmark4"), cameraCat, tr("Go to Bookmark 4"), QStringLiteral("4")},
+            {QStringLiteral("camera.bookmark5"), cameraCat, tr("Go to Bookmark 5"), QStringLiteral("5")},
+            {QStringLiteral("camera.bookmark6"), cameraCat, tr("Go to Bookmark 6"), QStringLiteral("6")},
+            {QStringLiteral("camera.bookmark7"), cameraCat, tr("Go to Bookmark 7"), QStringLiteral("7")},
+            {QStringLiteral("camera.bookmark8"), cameraCat, tr("Go to Bookmark 8"), QStringLiteral("8")},
+            {QStringLiteral("camera.bookmark9"), cameraCat, tr("Go to Bookmark 9"), QStringLiteral("9")},
             {QStringLiteral("sync.live"), sync, tr("Live Sync with After Effects"), QString()},
             {QStringLiteral("help.logFolder"), help, tr("Open Log Folder"), QString()},
             {QStringLiteral("help.about"), help, tr("About RAF 3D"), QString()},
@@ -241,7 +263,44 @@ void ShortcutRegistry::resetAll()
     emit changed();
 }
 
-QString ShortcutRegistry::sequenceFromKey(int key, int modifiers) const
+int ShortcutRegistry::latinKeyForVirtualKey(quint32 vk)
+{
+    if (vk >= 'A' && vk <= 'Z')
+        return Qt::Key_A + static_cast<int>(vk - 'A');
+    if (vk >= '0' && vk <= '9')
+        return Qt::Key_0 + static_cast<int>(vk - '0');
+    switch (vk) { // the US layout's VK_OEM_* keys
+    case 0xBA: return Qt::Key_Semicolon;
+    case 0xBB: return Qt::Key_Equal;
+    case 0xBC: return Qt::Key_Comma;
+    case 0xBD: return Qt::Key_Minus;
+    case 0xBE: return Qt::Key_Period;
+    case 0xBF: return Qt::Key_Slash;
+    case 0xC0: return Qt::Key_QuoteLeft;
+    case 0xDB: return Qt::Key_BracketLeft;
+    case 0xDC: return Qt::Key_Backslash;
+    case 0xDD: return Qt::Key_BracketRight;
+    case 0xDE: return Qt::Key_Apostrophe;
+    default: return 0;
+    }
+}
+
+int ShortcutRegistry::latinKeyForScanCode(quint32 scanCode)
+{
+#ifdef Q_OS_WIN
+    if (scanCode == 0)
+        return 0;
+    // The US layout's key at that place, whatever layout is active.
+    static const HKL us = LoadKeyboardLayoutW(L"00000409", KLF_NOTELLSHELL);
+    const UINT vk = MapVirtualKeyExW(scanCode, MAPVK_VSC_TO_VK, us ? us : GetKeyboardLayout(0));
+    return latinKeyForVirtualKey(vk);
+#else
+    Q_UNUSED(scanCode);
+    return 0;
+#endif
+}
+
+QString ShortcutRegistry::sequenceFromKey(int key, int modifiers, int nativeScanCode) const
 {
     switch (key) {
     case 0:
@@ -257,6 +316,10 @@ QString ShortcutRegistry::sequenceFromKey(int key, int modifiers) const
     const Qt::KeyboardModifiers mods = Qt::KeyboardModifiers(modifiers) &
                                        (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
     Qt::Key k = static_cast<Qt::Key>(key);
+    // A letter of a non-Latin layout: record the Latin key at that place.
+    if (key > 0x7f && key < Qt::Key_Escape)
+        if (const int latin = latinKeyForScanCode(static_cast<quint32>(nativeScanCode)))
+            k = static_cast<Qt::Key>(latin);
     // Shift+Tab arrives as Backtab.
     if (k == Qt::Key_Backtab)
         k = Qt::Key_Tab;

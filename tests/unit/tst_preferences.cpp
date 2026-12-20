@@ -17,6 +17,19 @@ class TestPreferences : public QObject
     Q_OBJECT
 
 private slots:
+    // Shortcuts follow the key's place: the US key for a virtual-key code.
+    void latinKeysByPlace()
+    {
+        QCOMPARE(ShortcutRegistry::latinKeyForVirtualKey('Z'), int(Qt::Key_Z));
+        QCOMPARE(ShortcutRegistry::latinKeyForVirtualKey('A'), int(Qt::Key_A));
+        QCOMPARE(ShortcutRegistry::latinKeyForVirtualKey('7'), int(Qt::Key_7));
+        QCOMPARE(ShortcutRegistry::latinKeyForVirtualKey(0xBC), int(Qt::Key_Comma));
+        QCOMPARE(ShortcutRegistry::latinKeyForVirtualKey(0xDD), int(Qt::Key_BracketRight));
+        QCOMPARE(ShortcutRegistry::latinKeyForVirtualKey(0x70), 0); // F1: not a layout key
+        QCOMPARE(ShortcutRegistry::latinKeyForScanCode(0x2C), int(Qt::Key_Z));
+        QCOMPARE(ShortcutRegistry::latinKeyForScanCode(0), 0);
+    }
+
     void defaultsAreUniqueAndValid()
     {
         ShortcutRegistry r({});
@@ -87,6 +100,11 @@ private slots:
         QCOMPARE(r.sequenceFromKey(Qt::Key_Control, Qt::ControlModifier), QString());
         QCOMPARE(r.sequenceFromKey(Qt::Key_K, Qt::ControlModifier | Qt::ShiftModifier), QStringLiteral("Ctrl+Shift+K"));
         QCOMPARE(r.sequenceFromKey(Qt::Key_F5, Qt::NoModifier), QStringLiteral("F5"));
+        // A Hebrew letter (zayin, on the Z key: scan code 0x2C) is recorded
+        // as the Latin key at its place, as shortcuts are matched.
+        QCOMPARE(r.sequenceFromKey(0x05D6, Qt::NoModifier, 0x2C), QStringLiteral("Z"));
+        QCOMPARE(r.sequenceFromKey(0x05EA, Qt::ControlModifier, 0x33), QStringLiteral("Ctrl+,")); // tav on ','
+        QCOMPARE(r.sequenceFromKey(Qt::Key_K, Qt::ControlModifier, 0x25), QStringLiteral("Ctrl+K"));
         QCOMPARE(r.sequenceFromKey(Qt::Key_Backtab, Qt::ShiftModifier), QStringLiteral("Shift+Tab"));
         // The keypad flag is not part of a shortcut.
         QCOMPARE(r.sequenceFromKey(Qt::Key_5, Qt::KeypadModifier), QStringLiteral("5"));

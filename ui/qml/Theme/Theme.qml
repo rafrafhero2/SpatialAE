@@ -49,6 +49,8 @@ QtObject {
     readonly property color axisX: "#e5534b"
     readonly property color axisY: "#57c26b"
     readonly property color axisZ: "#4096f3"
+    // RAF 3D camera rigs (never AE cameras): viewport::kRigColor.
+    readonly property color cameraRig: "#45d1bd"
 
     // Layer kinds (scene hierarchy, timeline). Keys of objectTypeName().
     function kindColor(kind) {

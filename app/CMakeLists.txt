@@ -34,6 +34,8 @@ set_target_properties(raf3d PROPERTIES
 
 target_include_directories(raf3d PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 
+find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
+
 target_link_libraries(raf3d
     PRIVATE
         raf3d::compile_options
@@ -42,6 +44,7 @@ target_link_libraries(raf3d
         raf3d_ui
         raf3d_uiplugin
         Qt6::Gui
+        Qt6::GuiPrivate
         Qt6::Qml
         Qt6::Quick
         Qt6::QuickControls2

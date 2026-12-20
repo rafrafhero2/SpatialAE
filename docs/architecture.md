@@ -27,6 +27,7 @@ This document describes what exists today. Planned subsystems are listed in
 │   Math/          Vec3, Quat, Mat4, Transform│
 │                  Euler, AeCoordinates       │
 │   Camera/        CameraMath (zoom, project) │
+│                  CameraRig, CameraSetup     │
 │   Scene/         SceneData (authoritative)  │
 │   Animation/     keyframes, sampling, time  │
 │   Serialization/ SceneSerializer (JSON)     │
@@ -116,6 +117,31 @@ The only place that converts between After Effects and RAF 3D space:
 Every AE rule was measured in After Effects 26.3, and the measurements are test
 fixtures. See [coordinate-systems.md](coordinate-systems.md).
 
+## Cameras: navigation, rigs and After Effects cameras
+
+Three cameras are kept apart (CLAUDE.md §11):
+
+| Camera | Where | Changed by | Reaches After Effects |
+| --- | --- | --- | --- |
+| Navigation camera | `viewport::OrbitView` in `ViewportController` | orbit, pan, zoom, frame, presets, bookmarks | never |
+| Camera rig | `camera::CameraRig` in `ui::CameraRigs` | navigating while looking through it, the rig panel | never |
+| AE camera | a `SceneData` camera object (the AE layer) | pending edits (Inspector, gizmo) and Commit | on Commit only |
+
+`ViewportController.camera` says what the view looks through: `free`,
+`ae:<layer id>` or `rig:<id>`. Looking through an AE camera copies its
+pose into the navigation camera and follows it when the scene changes;
+navigating then leaves it for the free view, so the AE camera never moves.
+Looking through a rig makes navigation steer the rig in its own way
+(`camera::orbitRig`, `panRig`, `dollyRig`, `turnHead`, `flyRig`).
+
+Rigs (Free, Orbit, Advanced; see `core/Camera/CameraRig.h` for the
+conventions) and view bookmarks are not part of `SceneData`: they are RAF
+3D's own, saved per comp (project path and comp id) in
+`%LOCALAPPDATA%\RAF3D\cameras.json` (`camera::CameraSetup`, versioned
+JSON, read leniently). Test runs (`--smoke-test`, `--no-ae-link`) save
+none. A rig can aim at a layer by its AE layer id, so it follows the layer
+through renames, reorders and time changes.
+
 ## QML module layout
 
 QML files are organised in folders on disk (`Panels/`, `Components/`,
@@ -134,7 +160,8 @@ view models as required properties; none holds scene state.
 | `MainToolbar` | project › comp, format, Read, Undo, Discard, Commit | `SceneViewModel` (`projectName`, `compName`, `compSummary`, edit state) |
 | `ConnectionIndicator` | link state pill; popup with plug-in, CEP panel, live sync, project, test | `AppViewModel`, `SceneViewModel.syncStatus` |
 | `SceneHierarchyPanel` | layers as a tree, kind icons, eye and lock toggles, inline rename, drag to reorder or parent, context menu, edits, warnings | `SceneTreeModel`; edits through `SceneViewModel` (`renameObject`, `setLayerSwitch`, `dropObjects`, `arrangeSelection`, `setParents`) |
-| `ViewportPanel` | Qt Quick 3D view (perspective and orthographic cameras); transform and view toolbars, gizmo, box select, labels, axis indicator, preview chip | `ViewportController` (navigation, `pickAt`, `selectInRect`, `gizmo*`, `labels`, `axes`), `DrawingGeometry` |
+| `ViewportPanel` | Qt Quick 3D view (perspective and orthographic cameras); transform and view toolbars, camera switcher, bookmarks, gizmo, box select, labels, axis indicator, preview chip | `ViewportController` (navigation, `pickAt`, `selectInRect`, `gizmo*`, `labels`, `axes`, `camera`, `cameraChoices`, `switchTo`, `newRig`, bookmarks), `DrawingGeometry` |
+| `CameraRigPanel` | the rig looked through: mode, target, look-at, boom / camera parameters, lens (zoom, angle of view, focal length) | `CameraRigs` (`rig`, `setRigValue`, `setRigMode`, `setRigTarget`, `renameRig`, `duplicateRig`, `deleteRig`) |
 | `TimelinePanel` | ruler, layer spans, keyframes, read-time playhead | `SceneViewModel.timeline`, `timecodeAt` |
 | `InspectorPanel` | properties of the selection (one layer, or what several share) or the comp, editing | `SceneViewModel.inspectorSections`; rows carry `objectIds`, edits through `setComponents`, `setColor`, `setParents`, `setLayerSwitch`, `renameObject`; dragged numbers through `beginScrub` / `scrubBy` / `endScrub` / `cancelScrub` (one undo group, preview at most every 33 ms). Sections and rows are repeated by count and read their data by index, so a new selection or edit updates the existing rows instead of re-creating them; each row loads only the editor its kind needs |
 | `PreferencesDialog` | General, Viewport and Shortcuts tabs (key capture, conflicts, reset) | `AppSettings`, `ShortcutRegistry` |
@@ -156,6 +183,8 @@ draws and forwards pointer positions:
   polylines (constant size, always on top), hit testing, and drags that
   give a world translation, a rotation about a world axis or scale factors
   along the object's AE axes.
+- `CameraControls/RigDrawing`: how a camera rig is drawn (its own colour,
+  frustum, up marker, target cross and the line to it).
 - `core/Sync/AeTransformEdits`: turns that change into After Effects values
   for each layer (Position, Point of Interest, X/Y/Z Rotation, Scale) with
   the central conversions; `SceneViewModel` applies them as pending edits in
@@ -233,6 +262,15 @@ and animation timings come from `Theme`.
   switches and locking, several layers as one all-or-nothing step, the
   multi-selection inspector, reorder and arrange, drops that parent or
   unparent, camera and light options.
+- `tst_camerarig`: camera rig conventions (pan, tilt, roll), the pose of
+  each mode, placing a rig at a view and changing its mode without moving
+  the view, targets that follow a layer, navigation per mode, ranges, and
+  saving (round trip, lenient reading).
+- `tst_sceneviewmodel` (`cameraRigsNeverTouchTheScene`): through the
+  viewport controller, AE cameras and every rig mode are looked through,
+  steered, switched and bookmarked with no pending edit and every layer's
+  world matrix unchanged; a rig aimed at a layer follows it; rigs and
+  bookmarks are kept per comp.
 - `tst_preferences`: the shortcut registry (unique valid defaults, changes,
   conflicts and replacing, reserved keys, key presses to sequences, saving
   and ignoring a hand-edited file) and the settings (ranges, saving).

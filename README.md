@@ -120,7 +120,10 @@ Inspector shows the result.
 | Do | How |
 | --- | --- |
 | Select | click (Shift or Ctrl+click toggles); drag on empty space for a box (Shift or Ctrl adds); Ctrl+A all; Esc none. In the Scene panel Ctrl+click toggles, Shift+click selects a range |
-| Navigate | Alt+drag orbit, middle-drag pan, wheel or right-drag zoom; F frame selection, A frame all, Home comp view, C look through the camera, double-click frames |
+| Navigate | Alt+drag orbit, Ctrl+Alt+drag look around, middle-drag pan, wheel or right-drag zoom; F frame selection, A frame all, Home comp view, C look through the camera, double-click frames |
+| Cameras | the camera switcher (or N / Shift+N) looks through the free view, an After Effects camera or a camera rig; Shift+C back to the free view. Navigating while looking through an AE camera leaves it: the AE camera is never moved |
+| Camera rigs | Camera > New Free / Orbit / Advanced Rig makes a RAF 3D camera from the current view. Navigating steers the rig looked through (Free: look around, move, fly; Orbit: circle its target, move the target, change the distance; Advanced: swing the boom, truck and pedestal, Ctrl+Alt+drag turns the head); arrow keys and Page Up/Down fly it (Shift: 10×). The rig panel sets mode, target (a point, or a layer it follows), look-at, every parameter and the lens (zoom, angle of view, focal length). Rigs are drawn in teal, are RAF 3D's own and are never written to After Effects |
+| Bookmarks | Ctrl+B saves the view; 1 to 9 go back to it; the bookmark button lists, renames, updates and deletes them. Rigs and bookmarks are kept per comp |
 | Views | perspective or orthographic (O); AE's fixed views Front, Back, Left, Right, Top, Bottom (orthographic, as in AE; orbiting returns to perspective) |
 | Transform | Move (V), Rotate (W), Scale (S) gizmo on the active object; World or Local axes (L); Ctrl snaps (10 px, 15°, 10 % by default; Preferences); Esc or right-click cancels a drag |
 | Show | grid with AE-coloured axis lines, parent links (child to parent), camera and light names, a selected camera's whole view to its zoom distance; the axis indicator shows AE's X, Y and Z (Y points down, as in AE) |

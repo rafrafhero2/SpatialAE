@@ -292,6 +292,83 @@ ApplicationWindow {
             }
         }
         Menu {
+            title: qsTr("&Camera")
+            delegate: ShortcutMenuItem {}
+            Action {
+                text: qsTr("&Next Camera")
+                shortcut: window.shortcuts.keys["camera.next"] || ""
+                enabled: window.sceneModel.hasScene
+                onTriggered: viewportPanel.nextCamera(1)
+            }
+            Action {
+                text: qsTr("&Previous Camera")
+                shortcut: window.shortcuts.keys["camera.previous"] || ""
+                enabled: window.sceneModel.hasScene
+                onTriggered: viewportPanel.nextCamera(-1)
+            }
+            Action {
+                text: qsTr("&Free View")
+                shortcut: window.shortcuts.keys["camera.freeView"] || ""
+                enabled: window.sceneModel.hasScene
+                checkable: true
+                checked: window.sceneModel.view.camera === "free"
+                onTriggered: viewportPanel.freeView()
+            }
+            MenuSeparator {}
+            Action {
+                text: qsTr("New Free &Rig")
+                shortcut: window.shortcuts.keys["camera.newFree"] || ""
+                enabled: window.sceneModel.hasScene
+                onTriggered: viewportPanel.newRig("free")
+            }
+            Action {
+                text: qsTr("New &Orbit Rig")
+                shortcut: window.shortcuts.keys["camera.newOrbit"] || ""
+                enabled: window.sceneModel.hasScene
+                onTriggered: viewportPanel.newRig("orbit")
+            }
+            Action {
+                text: qsTr("New &Advanced Rig")
+                shortcut: window.shortcuts.keys["camera.newAdvanced"] || ""
+                enabled: window.sceneModel.hasScene
+                onTriggered: viewportPanel.newRig("advanced")
+            }
+            Action {
+                text: qsTr("Aim Rig at &Selection")
+                shortcut: window.shortcuts.keys["camera.aimAtSelection"] || ""
+                enabled: window.sceneModel.hasScene && window.sceneModel.view.activeRig.length > 0
+                         && window.sceneModel.selectionCount > 0
+                onTriggered: viewportPanel.aimRigAtSelection()
+            }
+            Action {
+                text: qsTr("Rig &Panel")
+                shortcut: window.shortcuts.keys["camera.rigPanel"] || ""
+                checkable: true
+                checked: viewportPanel.rigPanelOpen
+                onTriggered: viewportPanel.rigPanelOpen = !viewportPanel.rigPanelOpen
+            }
+            MenuSeparator {}
+            Action {
+                text: qsTr("Add &Bookmark")
+                shortcut: window.shortcuts.keys["camera.addBookmark"] || ""
+                enabled: window.sceneModel.hasScene
+                onTriggered: viewportPanel.addBookmark()
+            }
+            Menu {
+                title: qsTr("&Go to Bookmark")
+                delegate: ShortcutMenuItem {}
+                Action { text: qsTr("Bookmark &1"); shortcut: window.shortcuts.keys["camera.bookmark1"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(1) }
+                Action { text: qsTr("Bookmark &2"); shortcut: window.shortcuts.keys["camera.bookmark2"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(2) }
+                Action { text: qsTr("Bookmark &3"); shortcut: window.shortcuts.keys["camera.bookmark3"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(3) }
+                Action { text: qsTr("Bookmark &4"); shortcut: window.shortcuts.keys["camera.bookmark4"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(4) }
+                Action { text: qsTr("Bookmark &5"); shortcut: window.shortcuts.keys["camera.bookmark5"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(5) }
+                Action { text: qsTr("Bookmark &6"); shortcut: window.shortcuts.keys["camera.bookmark6"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(6) }
+                Action { text: qsTr("Bookmark &7"); shortcut: window.shortcuts.keys["camera.bookmark7"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(7) }
+                Action { text: qsTr("Bookmark &8"); shortcut: window.shortcuts.keys["camera.bookmark8"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(8) }
+                Action { text: qsTr("Bookmark &9"); shortcut: window.shortcuts.keys["camera.bookmark9"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(9) }
+            }
+        }
+        Menu {
             title: qsTr("&Sync")
             delegate: ShortcutMenuItem {}
             Action {

@@ -21,6 +21,10 @@ qt_add_library(raf3d_core STATIC
     Math/AeCoordinates.h
     Camera/CameraMath.cpp
     Camera/CameraMath.h
+    Camera/CameraRig.cpp
+    Camera/CameraRig.h
+    Camera/CameraSetup.cpp
+    Camera/CameraSetup.h
     Animation/Animation.cpp
     Animation/Animation.h
     Animation/Sampling.cpp

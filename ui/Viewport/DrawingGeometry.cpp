@@ -16,9 +16,13 @@ void DrawingGeometry::setSceneModel(SceneViewModel *model)
     if (m_model == model)
         return;
     disconnect(m_connection);
+    disconnect(m_rigConnection);
     m_model = model;
-    if (m_model)
+    if (m_model) {
         m_connection = connect(m_model, &SceneViewModel::drawingChanged, this, &DrawingGeometry::rebuild);
+        m_rigConnection =
+            connect(m_model->view()->rigs(), &CameraRigs::drawingChanged, this, &DrawingGeometry::rebuild);
+    }
     rebuild();
     emit sceneModelChanged();
 }
@@ -43,6 +47,7 @@ void DrawingGeometry::rebuild()
         case Part::CompFrame: list = &m_model->compFrame(); break;
         case Part::Grid: list = &m_model->grid(); break;
         case Part::Links: list = &m_model->drawing().links; break;
+        case Part::CameraRigs: list = &m_model->view()->rigs()->drawing(); break;
         }
     }
 

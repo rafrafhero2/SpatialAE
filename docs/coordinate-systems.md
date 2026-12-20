@@ -164,8 +164,21 @@ change, since AE cameras look down local +Z with −Y as image-up. No extra
 rotation is needed between `SceneData` and a Qt `PerspectiveCamera`.
 
 The viewport navigation camera, a RAF camera rig, and the AE camera are
-different things (CLAUDE.md §11). These functions only describe the optics of
-a given camera matrix.
+different things (CLAUDE.md §11; [architecture.md](architecture.md)). These
+functions only describe the optics of a given camera matrix.
+
+### Camera rigs
+
+RAF 3D camera rigs (`core/Camera/CameraRig`) use the same convention: a rig's
+rotation is `Ry(pan) · Rx(tilt) · Rz(roll)` applied to camera-local vectors,
+in RAF world space, angles in degrees. Pan 0 looks down −Z (AE's default
+camera direction) and positive pan turns left seen from above; positive tilt
+looks up; positive roll leans the camera's up vector left. An Orbit rig's
+elevation is the opposite of its tilt (positive is above the target, looking
+down). A rig's lens is an AE zoom in pixels; its angle of view and focal
+length use the formulas below and AE's 36 mm film width
+(focal length = zoom · 36 / (W · PAR)). Rigs are never converted to AE
+values: they are not written to After Effects.
 
 ### Zoom and field of view
 
