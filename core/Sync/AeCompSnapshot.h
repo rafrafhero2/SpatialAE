@@ -50,6 +50,9 @@ struct AeKeyframe
     QString in, out;     // "linear", "bezier", "hold" (or "other")
     QList<AeEase> inEase, outEase; // one per temporal dimension
     QStringList flags;   // "temporalContinuous", "temporalAutoBezier", "spatialContinuous", ...
+    // Spatial properties: the motion path's tangents, relative to `value`.
+    // Empty when the read did not report them (older Bridges, CEP reads).
+    QList<double> inTangent, outTangent;
 };
 
 // One separated dimension of a property (X, Y or Z Position).
@@ -178,6 +181,8 @@ struct AeLayer
     // The name AE shows: the layer name, or the source name when it has none.
     [[nodiscard]] QString displayName() const;
     [[nodiscard]] bool isCamera() const { return kind == AeLayerKind::Camera; }
+    // A RAF 3D native layer (docs/decisions/0002): exists only in RAF 3D until a rig commit.
+    [[nodiscard]] bool isNative() const { return flags.contains(QLatin1String("native")); }
     [[nodiscard]] bool isLight() const { return kind == AeLayerKind::Light; }
     // Active at comp time `t` (between in and out point).
     [[nodiscard]] bool spans(double t) const;
@@ -218,5 +223,14 @@ struct AeParseResult
 // Parses {"comp": {...}, "layers": [...]}: the comp record of an ae.readComp
 // response with the layers of all its pages in order.
 AeParseResult parseAeComp(const QJsonObject &json);
+
+// RAF 3D native layers (docs/decisions/0002): ids at most kAeNativeIdMax.
+inline constexpr qint64 kAeNativeIdMax = -1'000'000'000;
+// A layer as a record parseAeComp / parseNativeLayer read back (lights are
+// not written: native layers are nulls and cameras).
+QJsonObject aeLayerToJson(const AeLayer &layer);
+// One native layer record, validated like a read layer; its id is a native
+// id and its parent may be native.
+std::optional<AeLayer> parseNativeLayer(const QJsonObject &json, QString *error = nullptr);
 
 } // namespace raf3d::sync

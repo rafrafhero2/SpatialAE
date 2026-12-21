@@ -19,7 +19,14 @@ inline constexpr Rgba kRigTargetColor{0.55f, 0.92f, 0.86f, 1.0f};
 // A target on a layer the comp does not have.
 inline constexpr Rgba kRigMissingTargetColor{0.95f, 0.55f, 0.25f, 1.0f};
 
+// Camera paths (camera::CameraPath): the path, its points and handles.
+inline constexpr Rgba kPathColor{0.98f, 0.72f, 0.28f, 1.0f};
+inline constexpr Rgba kPathDimColor{0.98f, 0.72f, 0.28f, 0.45f};
+inline constexpr Rgba kPathHandleColor{0.98f, 0.88f, 0.62f, 1.0f};
+inline constexpr Rgba kPathTargetColor{0.98f, 0.55f, 0.40f, 0.8f};
+
 void drawCameraRig(VertexList &lines, const camera::RigPose &pose, const math::CompFrame &frame, bool targetFound,
-                   double frustumFraction = 0.12);
+                   double frustumFraction = 0.12, const Rgba &color = kRigColor,
+                   const Rgba &targetColor = kRigTargetColor);
 
 } // namespace raf3d::viewport

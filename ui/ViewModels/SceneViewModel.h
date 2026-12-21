@@ -1,17 +1,24 @@
 #pragma once
 
 #include "SceneTreeModel.h"
+#include "KeyframeEditor.h"
 #include "ViewportController.h"
 #include "Scene/SceneData.h"
 #include "Gizmos/TransformGizmo.h"
 #include "Scene/SceneDrawing.h"
 #include "Sync/AeCompSnapshot.h"
 #include "Sync/AeEdits.h"
+#include "Sync/AePathCommit.h"
 #include "Sync/AeSceneImport.h"
 #include "Sync/AeTransformEdits.h"
+#include "Sync/NativeRigs.h"
+#include "Sync/NativeStore.h"
 
 #include <QtCore/QObject>
 #include <QtCore/QPointer>
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QHash>
+#include <QtCore/QSet>
 #include <QtCore/QTimer>
 #include <QtCore/QVariantList>
 #include <QtGui/QVector3D>
@@ -81,6 +88,18 @@ class SceneViewModel final : public QObject
     // keys AE reported without their times (older reads, truncated lists).
     // A key is `edited` when the base read has no identical key there.
     Q_PROPERTY(QVariantMap timeline READ timeline NOTIFY sceneChanged)
+    // --- RAF 3D's playhead (After Effects' current time is not changed).
+    // The scene, viewport and inspector show the comp at `time`, sampled
+    // from its keyframes (sync::aeSnapshotAtTime); value edits of keyed
+    // properties become keys there. Snapped to frames.
+    Q_PROPERTY(double time READ time NOTIFY timeChanged)
+    // After Effects' current time when it was read.
+    Q_PROPERTY(double readTime READ readTime NOTIFY sceneChanged)
+    Q_PROPERTY(double frameDuration READ frameDuration NOTIFY sceneChanged)
+    Q_PROPERTY(bool playing READ playing WRITE setPlaying NOTIFY playingChanged)
+    // What the scene at `time` cannot show exactly (expressions RAF 3D does
+    // not evaluate, unlisted keys, paths read without tangents), or empty.
+    Q_PROPERTY(QString timeNote READ timeNote NOTIFY timeChanged)
     Q_PROPERTY(bool reading READ reading NOTIFY readingChanged)
     Q_PROPERTY(bool canRead READ canRead NOTIFY canReadChanged)
     // Result of the last read: success summary or the error.
@@ -88,6 +107,8 @@ class SceneViewModel final : public QObject
     Q_PROPERTY(bool readFailed READ readFailed NOTIFY readStatusChanged)
     Q_PROPERTY(SceneTreeModel *tree READ tree CONSTANT)
     Q_PROPERTY(ViewportController *view READ view CONSTANT)
+    // Keyframe selection and timing edits (Timeline, Graph Editor).
+    Q_PROPERTY(KeyframeEditor *keys READ keys CONSTANT)
     Q_PROPERTY(qint64 selectedId READ selectedId NOTIFY selectionChanged)
     Q_PROPERTY(int selectionCount READ selectionCount NOTIFY selectionChanged)
     // Scene object ids of the selection, the active one last.
@@ -108,6 +129,10 @@ class SceneViewModel final : public QObject
     // Edit > Undo: the last pending AE edit or camera rig change, whichever
     // was made last.
     Q_PROPERTY(bool canUndoEdit READ canUndoEdit NOTIFY undoChanged)
+    Q_PROPERTY(bool canRedoEdit READ canRedoEdit NOTIFY undoChanged)
+    // RAF 3D's own layers (camera rigs): where they are kept, and problems.
+    Q_PROPERTY(QString nativeProblem READ nativeProblem NOTIFY nativeChanged)
+    Q_PROPERTY(QVariantList unattachedNative READ unattachedNative NOTIFY nativeChanged)
     Q_PROPERTY(bool canCommit READ canCommit NOTIFY editsChanged)
     Q_PROPERTY(bool committing READ committing NOTIFY editsChanged)
     Q_PROPERTY(QStringList editSummary READ editSummary NOTIFY editsChanged)
@@ -145,6 +170,7 @@ public:
     [[nodiscard]] bool readFailed() const { return m_readFailed; }
     [[nodiscard]] SceneTreeModel *tree() const { return m_tree.get(); }
     [[nodiscard]] ViewportController *view() const { return m_view.get(); }
+    [[nodiscard]] KeyframeEditor *keys() const { return m_keys.get(); }
 
     // Sets AE camera layer `layerId` so it sees what `pose` sees
     // (sync::aeMatchCamera), as pending edits that are one undo step. All or
@@ -153,17 +179,45 @@ public:
     // the rotation is only the closest one (unevenly scaled parent).
     QString matchAeCamera(qint64 layerId, const sync::AeCameraPose &pose, bool *changed = nullptr,
                           bool *approximate = nullptr);
+    // Writes a camera path's keys to AE two-node camera `layerId`, or to a
+    // new two-node camera named `newCameraName` when `layerId` is 0, as
+    // pending edits that are one undo step (sync::planPathOnCamera). AE's
+    // keys in the path's range are replaced only with `replaceInRange`.
+    // Returns why not, or empty; `cameraId` gets the camera's layer id
+    // (negative for a new camera until the commit), `notes` what else the
+    // user should know.
+    // Offset nulls (AppSettings::offsetNulls): see applyLayerChanges().
+    void setOffsetNulls(bool on) { m_offsetNulls = on; }
+    [[nodiscard]] bool offsetNulls() const { return m_offsetNulls; }
+    QString applyCameraPath(qint64 layerId, const QString &newCameraName, const camera::PathKeys &keys,
+                            bool replaceInRange, qint64 *cameraId = nullptr, QStringList *notes = nullptr);
     [[nodiscard]] qint64 selectedId() const;
     [[nodiscard]] QString projectName() const;
     [[nodiscard]] QString projectPath() const;
     [[nodiscard]] QVariantMap timeline() const { return m_timeline; }
     // AE-style timecode (H:MM:SS:FF) of comp seconds at the comp's frame rate.
     Q_INVOKABLE QString timecodeAt(double seconds) const;
+
+    [[nodiscard]] double time() const { return m_sampleTime; }
+    [[nodiscard]] double readTime() const;
+    [[nodiscard]] double frameDuration() const;
+    [[nodiscard]] bool playing() const { return m_playing; }
+    void setPlaying(bool on);
+    [[nodiscard]] QString timeNote() const { return m_timeNote; }
+    // Moves the playhead to the frame nearest `seconds` (within the comp).
+    // Refused (nothing happens) while a value or the gizmo is dragged.
+    Q_INVOKABLE void setTime(double seconds);
+    Q_INVOKABLE void stepFrames(int frames);
+    // Back to the time After Effects was read at.
+    Q_INVOKABLE void goToReadTime();
     [[nodiscard]] QString inspectorTitle() const { return m_inspectorTitle; }
     [[nodiscard]] QString inspectorSubtitle() const { return m_inspectorSubtitle; }
     [[nodiscard]] QVariantList inspectorSections() const { return m_inspectorSections; }
     [[nodiscard]] int editCount() const { return m_edits.editCount(); }
     [[nodiscard]] bool canUndoEdit() const;
+    [[nodiscard]] bool canRedoEdit() const;
+    [[nodiscard]] QString nativeProblem() const { return m_nativeProblem; }
+    [[nodiscard]] QVariantList unattachedNative() const;
     [[nodiscard]] bool canCommit() const;
     [[nodiscard]] bool committing() const { return m_commitPhase != CommitPhase::None; }
     [[nodiscard]] QStringList editSummary() const { return m_edits.describe(); }
@@ -256,6 +310,12 @@ public:
     [[nodiscard]] bool selectionVisible() const;
     [[nodiscard]] bool selectionLocked() const;
     Q_INVOKABLE void undoEdit();
+    Q_INVOKABLE void redoEdit();
+    // Gives stored RAF 3D layers of another comp to this one (the
+    // "Unattached RAF 3D data" list); this comp must have none.
+    Q_INVOKABLE QString attachNative(const QString &uuid);
+    // The camera rig an object's layer belongs to (empty: none).
+    Q_INVOKABLE QString rigOfObject(qint64 objectId) const;
     Q_INVOKABLE void discardEdits();
     // Sends the pending edits to After Effects as one undo step.
     Q_INVOKABLE void commitEdits();
@@ -274,6 +334,31 @@ public:
     // Where pending edits are saved for recovery; empty (the default)
     // disables recovery (tests, the smoke test). Reads an earlier file.
     void setRecoveryFile(const QString &path);
+    // Where RAF 3D's own layers are kept (one file per comp); empty: kept
+    // only while the comp is open (tests, the smoke test).
+    void setNativeStore(const QString &directory);
+    // Changes RAF 3D's own layers (docs/decisions/0002) as one undo step:
+    // `edit` gets the edit session and the next native id to give out.
+    // Changes with the same mergeKey less than a second apart (a steering
+    // gesture) join one step. Refreshes the scene and saves.
+    QString editNative(const std::function<QString(sync::AeEditSession &, sync::NativeRigWrite &)> &edit,
+                       const QString &mergeKey = {});
+    // The preview before and after sampling at the playhead.
+    [[nodiscard]] const sync::AeCompSnapshot &unsampledSnapshot() const { return m_unsampled; }
+    [[nodiscard]] const sync::AeCompSnapshot &sampledSnapshot() const { return m_snapshot; }
+    [[nodiscard]] const sync::AeEditSession &editSession() const { return m_edits; }
+    [[nodiscard]] scene::ObjectId objectForLayer(qint64 layerId) const { return m_objectForLayer.value(layerId); }
+    // Writes RAF 3D's own layers now (before the comp changes, on close).
+    void flushNative();
+    // Makes the native layers as they are now the start of their history
+    // (a one-time move of older rigs is not an undo step).
+    void settleNative();
+    // A line in the status bar.
+    void showStatus(const QString &text) const
+    {
+        if (m_status)
+            m_status(text);
+    }
 
     // Replaces the scene with an AE comp (ae.readComp data). Public for the
     // application's self-tests; QML uses readActiveComp().
@@ -282,6 +367,9 @@ public:
     void setRawCompSink(std::function<void(const QJsonObject &)> sink) { m_rawSink = std::move(sink); }
 
     [[nodiscard]] const scene::SceneData &scene() const { return m_scene; }
+    // The comp as shown: the last read with pending edits, at the playhead.
+    [[nodiscard]] const sync::AeCompSnapshot &shownComp() const { return m_snapshot; }
+    [[nodiscard]] const sync::AeEditSession &edits() const { return m_edits; }
     [[nodiscard]] const viewport::SceneDrawing &drawing() const { return m_drawing; }
     [[nodiscard]] const viewport::VertexList &compFrame() const { return m_compFrame; }
     [[nodiscard]] const viewport::VertexList &grid() const { return m_grid; }
@@ -324,9 +412,13 @@ signals:
     void drawingChanged();
     void editsChanged();
     void undoChanged();
+    void nativeChanged();
+    void timeChanged();
+    void playingChanged();
     void syncChanged();
 
 private:
+    friend class KeyframeEditor; // edits keys through the edit session
     enum class CommitPhase { None, Writing, Verifying };
 
     void onLinkState();
@@ -428,11 +520,50 @@ private:
     QList<sync::AeImportIssue> m_issues;
     scene::ObjectId m_activeCamera;
     double m_sampleTime = 0.0;
+    // Playhead.
+    sync::AeCompSnapshot m_unsampled;  // m_edits.preview() before sampling at the playhead
+    std::optional<qint64> m_frame;     // the playhead's frame; empty: AE's read time
+    QString m_timeNote;
+    bool m_timeOnly = false;           // showPreview() for a new playhead time
+    QHash<qint64, scene::ObjectId> m_objectForLayer; // of the last import
+    QSet<scene::ObjectId> m_treeWarned, m_treeEdited;
+    bool m_playing = false;
+    bool m_offsetNulls = true;
+    // Applies a viewport edit of `layer` (as shown at the playhead). With
+    // offset nulls on, a move of a camera or null at a time between two of
+    // its Position keys (none at that time) goes to a new 3D null parented
+    // above it instead; `offsetNull` says whether one was made.
+    QString applyLayerChanges(const sync::AeLayer &layer, const QList<sync::AeValueChange> &changes,
+                              bool *offsetNull = nullptr);
+    QTimer m_playTimer;
+    QElapsedTimer m_playClock;
+    qint64 m_playStartFrame = 0;
+    [[nodiscard]] qint64 frameCount() const;
+    [[nodiscard]] std::optional<sync::AeTime> frameTime(qint64 frame) const;
+    [[nodiscard]] sync::AeCompSnapshot sampledAtPlayhead(const sync::AeCompSnapshot &snapshot);
+    void showFrame(std::optional<qint64> frame);
     QVariantMap m_timeline;
     void rebuildTimeline();
 
+    // RAF 3D's own layers, kept per comp (docs/decisions/0002, D7).
+    sync::NativeStore m_nativeStore;
+    QString m_nativeUuid;      // the open comp's data; empty: none yet
+    qint64 m_nativeNextId = sync::kAeNativeIdMax;
+    QByteArray m_nativeSaved;  // what was last written
+    QTimer m_nativeSaveTimer;
+    QString m_nativeProblem;
+    bool m_nativeUnreadable = false; // the stored file could not be read: never overwritten
+    bool m_nativeSaveFailed = false;
+    QString m_nativeMergeKey;
+    QByteArray m_nativeMergeStart; // the layers before the step being merged into
+    quint64 m_nativeMergeSerial = 0;
+    QElapsedTimer m_nativeMergeClock;
+    void loadNative();
+    [[nodiscard]] QByteArray nativeBytes(sync::NativeCompData *data) const;
+
     std::unique_ptr<SceneTreeModel> m_tree;
     std::unique_ptr<ViewportController> m_view;
+    std::unique_ptr<KeyframeEditor> m_keys;
     viewport::SceneDrawing m_drawing;
     viewport::VertexList m_compFrame;
     viewport::VertexList m_grid;

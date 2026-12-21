@@ -1,0 +1,696 @@
+#include "Sync/NativeRigs.h"
+
+#include "Animation/KeyEditing.h"
+#include "Camera/RigAnimation.h"
+#include "Sync/AeTimeSampling.h"
+
+#include <QtCore/QHash>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+
+#include <algorithm>
+#include <cmath>
+
+namespace raf3d::sync {
+
+using anim::Keyframe;
+using camera::CameraRig;
+using camera::RigMode;
+using math::Vec3;
+
+namespace {
+
+constexpr auto kRig = "raf:rig=";
+constexpr auto kPart = "raf:part=";
+constexpr auto kMode = "raf:mode=";
+constexpr auto kLookAt = "raf:lookAt";
+constexpr auto kFlyStep = "raf:flyStep=";
+constexpr auto kTarget = "raf:target=";
+constexpr auto kStash = "raf:stash=";
+
+QString tagValue(const AeLayer &l, const char *prefix)
+{
+    for (const QString &f : l.flags)
+        if (f.startsWith(QLatin1String(prefix)))
+            return f.mid(static_cast<qsizetype>(qstrlen(prefix)));
+    return {};
+}
+
+std::optional<RigPart> partFromName(const QString &name)
+{
+    for (const RigPart p : {RigPart::Root, RigPart::Pan, RigPart::Azimuth, RigPart::Elevation, RigPart::Head,
+                            RigPart::Camera})
+        if (rigPartName(p) == name)
+            return p;
+    return std::nullopt;
+}
+
+// The parts of each mode's chain, parent first (rigLayerChain).
+QList<RigPart> chainParts(RigMode mode, bool lookAt)
+{
+    switch (mode) {
+    case RigMode::Free:
+        return lookAt ? QList<RigPart>{RigPart::Camera} : QList<RigPart>{RigPart::Root, RigPart::Pan, RigPart::Camera};
+    case RigMode::Orbit:
+        return {RigPart::Root, RigPart::Azimuth, RigPart::Elevation, RigPart::Camera};
+    case RigMode::Advanced:
+        return {RigPart::Root, RigPart::Azimuth, RigPart::Elevation, RigPart::Head, RigPart::Camera};
+    case RigMode::Path:
+        break;
+    }
+    return {};
+}
+
+// Where the rig's point controls live.
+struct PointMap
+{
+    QString control; // "position", "targetPoint"
+    RigPart part;
+    AeEditProperty property;
+};
+
+QList<PointMap> pointMaps(RigMode mode, bool lookAt)
+{
+    if (mode == RigMode::Free)
+        return lookAt ? QList<PointMap>{{QStringLiteral("position"), RigPart::Camera, AeEditProperty::Position},
+                                        {QStringLiteral("targetPoint"), RigPart::Camera, AeEditProperty::AnchorPoint}}
+                      : QList<PointMap>{{QStringLiteral("position"), RigPart::Root, AeEditProperty::Position}};
+    if (mode == RigMode::Orbit || mode == RigMode::Advanced)
+        return {{QStringLiteral("targetPoint"), RigPart::Root, AeEditProperty::Position}};
+    return {};
+}
+
+const AeLayer *layerById(const AeCompSnapshot &snap, qint64 id)
+{
+    for (const AeLayer &l : snap.layers)
+        if (l.id == id)
+            return &l;
+    return nullptr;
+}
+
+double componentOf(const AeProperty &p, int dimension)
+{
+    if (dimension < 0)
+        return p.scalar();
+    if (p.separated && dimension < p.dimensions.size() && !p.dimensions[dimension].value.isEmpty())
+        return p.dimensions[dimension].value.first();
+    return dimension < p.value.size() ? p.value[dimension] : 0.0;
+}
+
+QList<AeKeyframe> keysOf(const AeProperty &p, int dimension)
+{
+    if (p.separated)
+        return dimension >= 0 && dimension < p.dimensions.size() ? p.dimensions[dimension].keyframes
+                                                                 : QList<AeKeyframe>{};
+    return p.keyframes;
+}
+
+anim::Value vec3Value(const Vec3 &v)
+{
+    return anim::Value::vec3(v);
+}
+
+bool near(double a, double b)
+{
+    return std::abs(a - b) <= 1e-9 * std::max({1.0, std::abs(a), std::abs(b)});
+}
+
+bool nearVec(const Vec3 &a, const Vec3 &b)
+{
+    return near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z);
+}
+
+QString aeInterpolationName(anim::Interpolation i)
+{
+    switch (i) {
+    case anim::Interpolation::Bezier: return QStringLiteral("bezier");
+    case anim::Interpolation::Hold: return QStringLiteral("hold");
+    case anim::Interpolation::Linear: break;
+    }
+    return QStringLiteral("linear");
+}
+
+QList<AeEase> aeEases(const QList<anim::TemporalEase> &eases)
+{
+    QList<AeEase> out;
+    for (const anim::TemporalEase &e : eases)
+        out.append({e.speed, std::clamp(e.influence, 0.1, 100.0)});
+    return out;
+}
+
+std::optional<AeTime> frameTimeOf(double seconds, const std::optional<AeTime> &fd)
+{
+    if (!fd || fd->value <= 0 || fd->scale <= 0 || !std::isfinite(seconds))
+        return std::nullopt;
+    const qint64 frames = std::llround(seconds / fd->seconds());
+    return AeTime{frames * fd->value, fd->scale};
+}
+
+// Replaces the keys of `target` with `keys` (AE units already). No keys:
+// the property is left unkeyed at `staticValue`.
+QString replaceKeys(AeEditSession &s, const AeTarget &target, const QList<Keyframe> &keys, bool spatial,
+                    const QList<double> &staticValue, const NativeRigWrite &w)
+{
+    for (const AeKeyframe &k : s.keyframes(target))
+        if (const QString why = s.deleteKey(target, k.t); !why.isEmpty())
+            return why;
+    if (keys.isEmpty())
+        return s.setValue(target, staticValue);
+    std::optional<AeTime> last;
+    for (const Keyframe &k : keys) {
+        const std::optional<AeTime> t = frameTimeOf(k.time, w.frameDuration);
+        if (!t)
+            return QStringLiteral("keyframes need the comp's exact frame duration (read it with the current Bridge)");
+        if (last && !(*last < *t)) {
+            if (w.notes)
+                *w.notes << QStringLiteral("two keys in one frame were merged");
+            continue;
+        }
+        last = t;
+        QList<double> v;
+        for (int d = 0; d < k.value.dimensions; ++d)
+            v << k.value.v[d];
+        if (const QString why = s.setKey(target, *t, v); !why.isEmpty())
+            return why;
+        AeKeyInterpolation i;
+        i.in = aeInterpolationName(k.inInterpolation);
+        i.out = aeInterpolationName(k.outInterpolation);
+        i.inEase = aeEases(k.inEase);
+        i.outEase = aeEases(k.outEase);
+        i.temporalContinuous = k.temporalContinuous;
+        i.temporalAutoBezier = k.temporalAutoBezier;
+        if (spatial) {
+            i.inTangent = {k.inTangent.x, k.inTangent.y, k.inTangent.z};
+            i.outTangent = {k.outTangent.x, k.outTangent.y, k.outTangent.z};
+            i.spatialContinuous = k.spatialContinuous;
+        }
+        if (const QString why = s.setInterpolation(target, *t, i); !why.isEmpty())
+            return why;
+    }
+    return {};
+}
+
+// Rig point keys (per-axis, RAF space) as AE spatial keys (comp space,
+// straight paths between keys). Exact when the axes share one ease.
+QList<Keyframe> pointKeysToAe(const QList<Keyframe> &keys, const math::CompFrame &comp, bool *approximate)
+{
+    QList<Keyframe> out;
+    for (const Keyframe &k : keys) {
+        Keyframe a = k;
+        a.value = vec3Value(math::rafPointToAeComp(comp, {k.value.v[0], k.value.v[1], k.value.v[2]}));
+        a.inTangent = a.outTangent = {};
+        a.spatialContinuous = false;
+        a.spatialAutoBezier = false;
+        const auto one = [&](const QList<anim::TemporalEase> &eases) -> QList<anim::TemporalEase> {
+            if (eases.isEmpty())
+                return {};
+            anim::TemporalEase e = eases.first();
+            bool same = true;
+            for (const anim::TemporalEase &x : eases)
+                same = same && near(x.influence, e.influence) && near(x.speed, 0.0) == near(e.speed, 0.0);
+            // Speed along the path: AE's units are comp pixels per second.
+            double speed2 = 0.0;
+            const Vec3 a3 = math::rafOffsetToAe(comp, {eases.value(0).speed, eases.value(1).speed,
+                                                        eases.value(2).speed});
+            speed2 = a3.x * a3.x + a3.y * a3.y + a3.z * a3.z;
+            if (!same || !near(eases.first().speed, 0.0))
+                *approximate = true;
+            e.speed = std::sqrt(speed2);
+            return {e};
+        };
+        const bool easedIn = k.inInterpolation == anim::Interpolation::Bezier;
+        const bool easedOut = k.outInterpolation == anim::Interpolation::Bezier;
+        a.inEase = easedIn ? one(k.inEase) : QList<anim::TemporalEase>{};
+        a.outEase = easedOut ? one(k.outEase) : QList<anim::TemporalEase>{};
+        out.append(a);
+    }
+    return out;
+}
+
+// AE spatial keys as rig point keys: values and timing; the path's curve
+// and the single ease are not per-axis (used for key times and diamonds).
+QList<Keyframe> pointKeysFromAe(const QList<AeKeyframe> &keys, const math::CompFrame &comp)
+{
+    QList<Keyframe> out = aeKeysToAnim(keys, anim::ChannelKind::Spatial);
+    for (Keyframe &k : out) {
+        k.value = vec3Value(math::aeCompPointToRaf(comp, {k.value.v[0], k.value.v[1], k.value.v[2]}));
+        const auto three = [](const QList<anim::TemporalEase> &e) {
+            return e.isEmpty() ? e : QList<anim::TemporalEase>{e.first(), e.first(), e.first()};
+        };
+        k.inEase = three(k.inEase);
+        k.outEase = three(k.outEase);
+        k.inTangent = k.outTangent = {};
+    }
+    return out;
+}
+
+QJsonArray keysJson(const QList<Keyframe> &keys)
+{
+    QJsonArray a;
+    for (const Keyframe &k : keys) {
+        QJsonArray v;
+        for (int d = 0; d < k.value.dimensions; ++d)
+            v.push_back(k.value.v[d]);
+        const auto eases = [](const QList<anim::TemporalEase> &e) {
+            QJsonArray out;
+            for (const anim::TemporalEase &x : e)
+                out.push_back(QJsonArray{x.speed, x.influence});
+            return out;
+        };
+        a.push_back(QJsonObject{{QStringLiteral("t"), k.time},
+                                {QStringLiteral("v"), v},
+                                {QStringLiteral("in"), aeInterpolationName(k.inInterpolation)},
+                                {QStringLiteral("out"), aeInterpolationName(k.outInterpolation)},
+                                {QStringLiteral("ie"), eases(k.inEase)},
+                                {QStringLiteral("oe"), eases(k.outEase)}});
+    }
+    return a;
+}
+
+QList<Keyframe> keysFromJson(const QJsonArray &a)
+{
+    QList<Keyframe> out;
+    for (const QJsonValue &x : a) {
+        const QJsonObject o = x.toObject();
+        Keyframe k;
+        k.time = o.value(QStringLiteral("t")).toDouble();
+        const QJsonArray v = o.value(QStringLiteral("v")).toArray();
+        k.value.dimensions = static_cast<int>(std::clamp<qsizetype>(v.size(), 1, 3));
+        for (int d = 0; d < k.value.dimensions; ++d)
+            k.value.v[d] = v[d].toDouble();
+        anim::interpolationFromName(o.value(QStringLiteral("in")).toString(), &k.inInterpolation);
+        anim::interpolationFromName(o.value(QStringLiteral("out")).toString(), &k.outInterpolation);
+        const auto eases = [](const QJsonArray &e) {
+            QList<anim::TemporalEase> out;
+            for (const QJsonValue &y : e)
+                out.append({y.toArray().at(0).toDouble(), y.toArray().at(1).toDouble()});
+            return out;
+        };
+        k.inEase = eases(o.value(QStringLiteral("ie")).toArray());
+        k.outEase = eases(o.value(QStringLiteral("oe")).toArray());
+        if (std::isfinite(k.time))
+            out.append(k);
+    }
+    return out;
+}
+
+QStringList cameraTags(const QString &rigId, const CameraRig &rig, const QJsonObject &stash)
+{
+    QStringList t{QLatin1String(kRig) + rigId, QLatin1String(kPart) + rigPartName(RigPart::Camera),
+                  QLatin1String(kMode) + camera::rigModeName(rig.mode),
+                  QLatin1String(kFlyStep) + QString::number(rig.flyStep, 'g', 17)};
+    if (rig.mode == RigMode::Free && rig.lookAt)
+        t << QLatin1String(kLookAt);
+    if (rig.target.layerId > 0)
+        t << QLatin1String(kTarget) + QString::number(rig.target.layerId);
+    if (!stash.isEmpty())
+        t << QLatin1String(kStash) + QString::fromUtf8(QJsonDocument(stash).toJson(QJsonDocument::Compact));
+    return t;
+}
+
+using ControlTarget = NativeControl;
+
+QList<ControlTarget> controlTargets(const NativeRig &info, const math::CompFrame &comp)
+{
+    QList<ControlTarget> out;
+    for (const RigControlMap &m : rigControlMaps(info.mode, info.lookAt, comp)) {
+        const qint64 id = info.layer(m.part);
+        if (id == 0)
+            continue;
+        // Position components are separated dimensions (rigLayerChain).
+        out.append({m.control, AeTarget{id, m.property, m.dimension}, m.a, m.b, false});
+    }
+    for (const PointMap &p : pointMaps(info.mode, info.lookAt))
+        if (const qint64 id = info.layer(p.part))
+            out.append({p.control, AeTarget{id, p.property, -1}, 1.0, 0.0, true});
+    return out;
+}
+
+} // namespace
+
+qint64 NativeRig::layer(RigPart part) const
+{
+    for (const auto &[p, layerId] : layers)
+        if (p == part)
+            return layerId;
+    return 0;
+}
+
+QList<qint64> NativeRig::layerIds() const
+{
+    QList<qint64> out;
+    for (const auto &l : layers)
+        out << l.second;
+    return out;
+}
+
+QString nativeRigOf(const AeLayer &layer)
+{
+    return layer.isNative() ? tagValue(layer, kRig) : QString();
+}
+
+QList<NativeRig> nativeRigs(const AeCompSnapshot &snapshot)
+{
+    QList<NativeRig> out;
+    // Native layers are listed newest first (AE puts new layers on top):
+    // walk from the bottom so rigs come in creation order.
+    QHash<QString, QHash<RigPart, qint64>> parts;
+    QList<const AeLayer *> cameras;
+    for (qsizetype i = snapshot.layers.size() - 1; i >= 0; --i) {
+        const AeLayer &l = snapshot.layers[i];
+        const QString rig = nativeRigOf(l);
+        const std::optional<RigPart> part = partFromName(tagValue(l, kPart));
+        if (rig.isEmpty() || !part)
+            continue;
+        parts[rig].insert(*part, l.id);
+        if (*part == RigPart::Camera && l.isCamera())
+            cameras.append(&l);
+    }
+    for (const AeLayer *cam : cameras) {
+        NativeRig r;
+        r.id = tagValue(*cam, kRig);
+        if (!camera::rigModeFromName(tagValue(*cam, kMode), &r.mode) || r.mode == RigMode::Path)
+            continue;
+        r.lookAt = cam->flags.contains(QLatin1String(kLookAt));
+        if (r.mode != RigMode::Free)
+            r.lookAt = false;
+        bool ok = false;
+        const double fly = tagValue(*cam, kFlyStep).toDouble(&ok);
+        if (ok && std::isfinite(fly) && fly > 0.0)
+            r.flyStep = fly;
+        r.targetLayer = tagValue(*cam, kTarget).toLongLong();
+        const QString stash = tagValue(*cam, kStash);
+        if (!stash.isEmpty())
+            r.stash = QJsonDocument::fromJson(stash.toUtf8()).object();
+        const QHash<RigPart, qint64> &have = parts.value(r.id);
+        bool complete = true;
+        qint64 parent = 0;
+        for (const RigPart p : chainParts(r.mode, r.lookAt)) {
+            const qint64 id = have.value(p);
+            const AeLayer *l = id ? layerById(snapshot, id) : nullptr;
+            // The chain must still be a chain: each part under the one before.
+            if (!l || (parent != 0 && l->parentId != parent)) {
+                complete = false;
+                break;
+            }
+            if (r.layers.isEmpty())
+                r.parentLayer = l->parentId;
+            r.layers.append({p, id});
+            parent = id;
+        }
+        if (complete)
+            out.append(r);
+    }
+    return out;
+}
+
+std::optional<CameraRig> readNativeRig(const AeCompSnapshot &sampled, const AeCompSnapshot &keyed, const NativeRig &info,
+                                       const math::CompFrame &comp)
+{
+    const AeLayer *cam = layerById(sampled, info.cameraLayer());
+    if (!cam || !comp.isValid())
+        return std::nullopt;
+    CameraRig r;
+    r.id = info.id;
+    r.name = cam->displayName();
+    r.mode = info.mode;
+    r.lookAt = info.lookAt;
+    r.flyStep = info.flyStep;
+    r.target.layerId = info.targetLayer;
+    r.zoom = cam->zoom.scalar(r.zoom);
+    r.depthOfField = cam->depthOfField.scalar() > 0.5;
+    r.focusDistance = cam->focusDistance.scalar(r.focusDistance);
+    r.aperture = cam->aperture.scalar(r.aperture);
+    const auto keyedLayer = [&](qint64 id) { return layerById(keyed, id); };
+
+    for (const RigControlMap &m : rigControlMaps(info.mode, info.lookAt, comp)) {
+        const AeLayer *l = layerById(sampled, info.layer(m.part));
+        if (!l)
+            return std::nullopt;
+        const double ae = componentOf(aeLayerProperty(*l, m.property), m.dimension);
+        anim::Value v = anim::Value::scalar((ae - m.b) / m.a);
+        camera::setRigParamValue(r, m.control, v);
+        if (const AeLayer *k = keyedLayer(l->id)) {
+            const QList<AeKeyframe> keys = keysOf(aeLayerProperty(*k, m.property), m.dimension);
+            if (!keys.isEmpty())
+                camera::setRigKeys(r, m.control,
+                                   anim::affineKeys(aeKeysToAnim(keys, anim::ChannelKind::Generic), 1.0 / m.a,
+                                                    -m.b / m.a));
+        }
+    }
+    for (const PointMap &p : pointMaps(info.mode, info.lookAt)) {
+        const AeLayer *l = layerById(sampled, info.layer(p.part));
+        if (!l)
+            return std::nullopt;
+        const Vec3 point = math::aeCompPointToRaf(comp, aeLayerProperty(*l, p.property).vec3());
+        camera::setRigParamValue(r, p.control, vec3Value(point));
+        if (const AeLayer *k = keyedLayer(l->id)) {
+            const QList<AeKeyframe> keys = aeLayerProperty(*k, p.property).keyframes;
+            if (!keys.isEmpty())
+                camera::setRigKeys(r, p.control, pointKeysFromAe(keys, comp));
+        }
+    }
+    // Keys waiting for another mode.
+    for (auto it = info.stash.constBegin(); it != info.stash.constEnd(); ++it)
+        if (!camera::isRigParamAnimated(r, it.key()))
+            camera::setRigKeys(r, it.key(), keysFromJson(it.value().toArray()));
+    return r;
+}
+
+namespace {
+
+QString writeControl(AeEditSession &s, const ControlTarget &c, const CameraRig &before, const CameraRig &after,
+                     const math::CompFrame &comp, const NativeRigWrite &w)
+{
+    const QList<Keyframe> keysBefore = camera::rigKeys(before, c.control);
+    const QList<Keyframe> keysAfter = camera::rigKeys(after, c.control);
+    const anim::Value vb = camera::rigParamValue(before, c.control);
+    const anim::Value va = camera::rigParamValue(after, c.control);
+    const bool valueChanged = c.point ? !nearVec({vb.v[0], vb.v[1], vb.v[2]}, {va.v[0], va.v[1], va.v[2]})
+                                      : !near(vb.v[0], va.v[0]);
+    const bool keysChanged = keysBefore != keysAfter;
+    if (!valueChanged && !keysChanged)
+        return {};
+    QList<double> ae;
+    if (c.point) {
+        const Vec3 p = math::rafPointToAeComp(comp, {va.v[0], va.v[1], va.v[2]});
+        ae = {p.x, p.y, p.z};
+    } else {
+        ae = {c.a * va.v[0] + c.b};
+    }
+    if (keysChanged) {
+        if (c.point) {
+            bool approximate = false;
+            const QList<Keyframe> keys = pointKeysToAe(keysAfter, comp, &approximate);
+            if (approximate && w.notes)
+                *w.notes << QStringLiteral("the %1 keys of \"%2\" became After Effects spatial keys approximately "
+                                           "(their axes had different eases)")
+                                .arg(c.control, after.name);
+            return replaceKeys(s, c.target, keys, true, ae, w);
+        }
+        return replaceKeys(s, c.target, anim::affineKeys(keysAfter, c.a, c.b), false, ae, w);
+    }
+    // A value: on a keyed property it is a key at the playhead.
+    if (!s.keyframes(c.target).isEmpty()) {
+        if (!w.now)
+            return QStringLiteral("keyframes need the comp's exact time: read it with the current Bridge");
+        return s.setKey(c.target, *w.now, ae);
+    }
+    return s.setValue(c.target, ae);
+}
+
+QString createLayers(AeEditSession &s, const CameraRig &rig, const Vec3 &targetWorld, const math::CompFrame &comp,
+                     const NativeRigWrite &w, const QJsonObject &stash, const RigRootTransform &root = {},
+                     qint64 rootParent = 0)
+{
+    if (rig.mode == RigMode::Path)
+        return QStringLiteral("a Path rig is not made of layers yet");
+    if (!w.nextId)
+        return QStringLiteral("no native ids to give out");
+    CameraRig placed = rig;
+    if (placed.mode != RigMode::Free || placed.lookAt)
+        placed.target.point = targetWorld;
+    const RigChain chain = rigLayerChain(placed, targetWorld, comp, root);
+    if (!chain.ok)
+        return QStringLiteral("the rig cannot be made of layers");
+    QList<qint64> ids;
+    for (qsizetype i = 0; i < chain.layers.size(); ++i)
+        ids << (*w.nextId)--;
+    QString why = createRigLayers(s, chain, ids, rig.name.trimmed().isEmpty() ? QStringLiteral("Rig") : rig.name);
+    if (!why.isEmpty())
+        return why;
+    // Under the parent the rig had, where it is now.
+    if (rootParent != 0)
+        why = s.setParent(ids.first(), rootParent, AeParentMode::KeepPosition);
+    // Tags: the rig and its parts; the camera holds the settings.
+    for (qsizetype i = 0; i < chain.layers.size() && why.isEmpty(); ++i) {
+        const RigPart part = chain.layers[i].part;
+        why = part == RigPart::Camera
+                  ? s.setNativeTags(ids[i], cameraTags(rig.id, placed, stash))
+                  : s.setNativeTags(ids[i], {QLatin1String(kRig) + rig.id, QLatin1String(kPart) + rigPartName(part)});
+    }
+    const qint64 camId = ids.last();
+    // Lens values the chain does not set.
+    if (why.isEmpty() && rig.depthOfField)
+        why = s.setValue({camId, AeEditProperty::DepthOfField, -1}, {1.0});
+    if (why.isEmpty())
+        why = s.setValue({camId, AeEditProperty::FocusDistance, -1}, {rig.focusDistance});
+    if (why.isEmpty())
+        why = s.setValue({camId, AeEditProperty::Aperture, -1}, {rig.aperture});
+    if (!why.isEmpty())
+        return why;
+    // Keys: written as changes from an unkeyed rig.
+    const AeCompSnapshot snap = s.preview();
+    const QList<NativeRig> made = nativeRigs(snap);
+    const auto it = std::find_if(made.cbegin(), made.cend(), [&](const NativeRig &r) { return r.id == rig.id; });
+    if (it == made.cend())
+        return QStringLiteral("the rig's layers did not form a rig");
+    std::optional<CameraRig> unkeyed = readNativeRig(snap, snap, *it, comp);
+    if (!unkeyed)
+        return QStringLiteral("the rig's layers could not be read back");
+    unkeyed->animation.clear();
+    CameraRig keyed = *unkeyed;
+    keyed.animation = rig.animation;
+    QJsonObject waiting = stash;
+    for (const anim::Channel &c : rig.animation.channels()) {
+        bool used = false;
+        for (const ControlTarget &t : controlTargets(*it, comp))
+            used = used || t.control == c.property;
+        if (!used && !c.keyframes.isEmpty())
+            waiting.insert(c.property, keysJson(c.keyframes));
+    }
+    for (const ControlTarget &t : controlTargets(*it, comp)) {
+        waiting.remove(t.control);
+        if (camera::rigKeys(keyed, t.control).isEmpty())
+            continue;
+        if (const QString e = writeControl(s, t, *unkeyed, keyed, comp, w); !e.isEmpty())
+            return e;
+    }
+    if (waiting != stash)
+        return s.setNativeTags(camId, cameraTags(rig.id, placed, waiting));
+    return {};
+}
+
+} // namespace
+
+QString createNativeRig(AeEditSession &session, const CameraRig &rig, const Vec3 &targetWorld,
+                        const math::CompFrame &comp, const NativeRigWrite &write)
+{
+    const quint64 before = session.lastUndoSerial();
+    const bool ownGroup = !session.inGroup();
+    if (ownGroup)
+        session.beginGroup();
+    const QString why = createLayers(session, rig, targetWorld, comp, write, {});
+    if (ownGroup) {
+        session.endGroup();
+        if (!why.isEmpty() && session.lastUndoSerial() != before)
+            session.undo();
+    }
+    return why;
+}
+
+QString removeNativeRig(AeEditSession &session, const NativeRig &info)
+{
+    return session.removeNativeLayers(info.layerIds());
+}
+
+QString writeNativeRig(AeEditSession &s, const NativeRig &info, const CameraRig &before, const CameraRig &after,
+                       const Vec3 &targetWorld, const math::CompFrame &comp, const NativeRigWrite &w)
+{
+    if (before == after)
+        return {};
+    const quint64 serial = s.lastUndoSerial();
+    const bool ownGroup = !s.inGroup();
+    if (ownGroup)
+        s.beginGroup();
+    QString why;
+    const bool remake = before.mode != after.mode || (after.mode == RigMode::Free && before.lookAt != after.lookAt);
+    if (remake && info.parentLayer != 0) {
+        // Its target is in the parent's space, which a new chain would not keep.
+        why = QStringLiteral("\"%1\" is parented to another layer: unparent it to change its mode").arg(before.name);
+    } else if (remake) {
+        // Keys of every control go with the rig; those the new mode lacks wait.
+        // The Root's own rotation and scale stay.
+        RigRootTransform root;
+        qint64 rootParent = 0;
+        const AeCompSnapshot now = s.preview();
+        if (const AeLayer *top = layerById(now, info.topLayer())) {
+            rootParent = top->parentId;
+            if (info.layer(RigPart::Root) == top->id) {
+                root.rotation = {top->rotationX.scalar(), top->rotationY.scalar(), top->rotationZ.scalar()};
+                root.scale = top->scale.vec3({100.0, 100.0, 100.0});
+            }
+        }
+        why = removeNativeRig(s, info);
+        if (why.isEmpty())
+            why = createLayers(s, after, targetWorld, comp, w, {}, root, rootParent);
+    } else {
+        for (const ControlTarget &c : controlTargets(info, comp)) {
+            why = writeControl(s, c, before, after, comp, w);
+            if (!why.isEmpty())
+                break;
+        }
+        const qint64 cam = info.cameraLayer();
+        if (why.isEmpty() && after.name != before.name && !after.name.trimmed().isEmpty()) {
+            for (const auto &[part, id] : info.layers) {
+                QString name = after.name.trimmed();
+                if (part != RigPart::Camera) {
+                    QString p = rigPartName(part);
+                    p[0] = p[0].toUpper();
+                    name += QLatin1Char(' ') + p;
+                }
+                why = s.setName(id, name);
+                if (!why.isEmpty())
+                    break;
+            }
+        }
+        const auto lens = [&](AeEditProperty p, double b, double a) {
+            if (why.isEmpty() && !near(a, b) && s.keyframes({cam, p, -1}).isEmpty())
+                why = s.setValue({cam, p, -1}, {a});
+        };
+        lens(AeEditProperty::DepthOfField, before.depthOfField ? 1.0 : 0.0, after.depthOfField ? 1.0 : 0.0);
+        if (why.isEmpty() && (after.target.layerId != before.target.layerId || !near(after.flyStep, before.flyStep)))
+            why = s.setNativeTags(cam, cameraTags(after.id, after, info.stash));
+        // A layer target: the rig's target point goes where the layer is now.
+        if (why.isEmpty() && after.target.layerId != before.target.layerId && after.target.layerId > 0) {
+            CameraRig placed = after;
+            placed.target.point = targetWorld;
+            for (const ControlTarget &c : controlTargets(info, comp))
+                if (c.control == QLatin1String("targetPoint") && why.isEmpty())
+                    why = writeControl(s, c, after, placed, comp, w);
+        }
+    }
+    if (ownGroup) {
+        s.endGroup();
+        if (!why.isEmpty() && s.lastUndoSerial() != serial)
+            s.undo();
+    }
+    return why;
+}
+
+QList<NativeControl> nativeRigControls(const NativeRig &info, const math::CompFrame &comp)
+{
+    return controlTargets(info, comp);
+}
+
+std::optional<NativeControl> nativeRigControl(const NativeRig &info, const QString &control,
+                                              const math::CompFrame &comp)
+{
+    for (const NativeControl &c : controlTargets(info, comp))
+        if (c.control == control)
+            return c;
+    return std::nullopt;
+}
+
+QList<double> nativeControlValue(const AeCompSnapshot &snapshot, const NativeControl &c)
+{
+    const AeLayer *l = layerById(snapshot, c.target.layerId);
+    if (!l)
+        return {};
+    const AeProperty &p = aeLayerProperty(*l, c.target.property);
+    if (c.target.dimension >= 0)
+        return {componentOf(p, c.target.dimension)};
+    return p.value;
+}
+
+} // namespace raf3d::sync

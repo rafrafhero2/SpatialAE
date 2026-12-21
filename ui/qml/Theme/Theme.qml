@@ -51,6 +51,18 @@ QtObject {
     readonly property color axisZ: "#4096f3"
     // RAF 3D camera rigs (never AE cameras): viewport::kRigColor.
     readonly property color cameraRig: "#45d1bd"
+    readonly property color cameraPath: "#fab847"
+
+    // Keyframes (timeline diamonds, Inspector key buttons, Graph Editor).
+    readonly property color keyframe: "#b4b4b4"         // AE: unselected keyframe
+    readonly property color keyframeSelected: "#4096f3" // AE: selected keyframe (blue)
+    readonly property color keyframeAnimated: "#e0a63a" // a stopwatch that is on
+    readonly property color graphBackground: "#1b1b1b"
+    readonly property color graphGrid: "#2a2a2a"
+    readonly property color graphGridStrong: "#3a3a3a"
+    readonly property color graphSpeed: "#d9d9d9"       // a motion path's speed curve
+    readonly property color graphW: "#c678dd"           // a fourth dimension
+    readonly property color graphHandle: "#f2d16b"
 
     // Layer kinds (scene hierarchy, timeline). Keys of objectTypeName().
     function kindColor(kind) {

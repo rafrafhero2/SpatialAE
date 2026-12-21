@@ -33,6 +33,9 @@ struct CommandLineOptions
     // Save every composition read from After Effects to this file (to
     // capture test fixtures from real projects).
     QString saveAeCompFile;
+    // Where camera rigs and RAF 3D's own layers are kept instead of the
+    // user's data folder; set, they are kept also in test runs.
+    QString dataDirectory;
     // With smokeTest: save the rendered window to this PNG before exiting.
     QString smokeScreenshot;
     // With smokeTest and a composition: the AE layer id to edit (pending,

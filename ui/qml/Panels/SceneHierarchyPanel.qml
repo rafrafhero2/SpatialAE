@@ -40,6 +40,8 @@ PanelFrame {
     // Asks the viewport to set an AE camera to a rig's view (pending edits).
     signal applyRig(string rigId, var layerId)
     signal newRig(string mode)
+    // Asks the viewport for a new rig with a motion path from an animation preset.
+    signal newPath(string preset)
 
     function report(error) {
         root.editError = error
@@ -226,11 +228,19 @@ PanelFrame {
                         (mouse.modifiers & Qt.ShiftModifier) ? SceneViewModel.Range
                         : (mouse.modifiers & Qt.ControlModifier) ? SceneViewModel.Toggle : SceneViewModel.Replace)
                 }
-                // On the name: rename; elsewhere: frame the object in the viewport.
+                // A camera rig's layer: open the rig. Otherwise on the name:
+                // rename; elsewhere: frame the object in the viewport.
                 onDoubleClicked: mouse => {
                     if (mouse.button !== Qt.LeftButton)
                         return
                     root.sceneModel.select(rowItem.objectId)
+                    const rigId = root.sceneModel.rigOfObject(rowItem.objectId)
+                    if (rigId !== "") {
+                        root.currentRigId = rigId
+                        root.rigs.selectedRig = rigId
+                        root.openRig(rigId)
+                        return
+                    }
                     if (mouse.x >= lead.x + nameText.x && mouse.x <= lead.x + nameText.x + nameText.width)
                         root.renamingId = rowItem.objectId
                     else
@@ -525,13 +535,28 @@ PanelFrame {
                 anchors.rightMargin: Theme.spacingXs
                 anchors.verticalCenter: parent.verticalCenter
                 iconName: "plus"
-                toolTipText: qsTr("New camera rig from the current view")
+                toolTipText: qsTr("New camera rig from the current view, or with a motion path from an animation preset")
                 onClicked: newRigMenu.popup(newRigButton, 0, newRigButton.height)
                 Menu {
                     id: newRigMenu
                     MenuItem { text: qsTr("New Free Rig"); onTriggered: root.newRig("free") }
                     MenuItem { text: qsTr("New Orbit Rig"); onTriggered: root.newRig("orbit") }
                     MenuItem { text: qsTr("New Advanced Rig"); onTriggered: root.newRig("advanced") }
+                    MenuSeparator {}
+                    Menu {
+                        id: presetRigMenu
+                        title: qsTr("New Rig from Animation Preset")
+                        Instantiator {
+                            model: root.rigs.pathPresets
+                            delegate: MenuItem {
+                                required property var modelData
+                                text: modelData.name
+                                onTriggered: root.newPath(modelData.id)
+                            }
+                            onObjectAdded: (index, object) => presetRigMenu.insertItem(index, object)
+                            onObjectRemoved: (index, object) => presetRigMenu.removeItem(object)
+                        }
+                    }
                 }
             }
         }
@@ -571,7 +596,7 @@ PanelFrame {
 
                 RowBackground {
                     anchors.fill: parent
-                    selected: root.currentRigId === rigRow.modelData.id
+                    selected: root.rigs.selectedRig === rigRow.modelData.id
                     hovered: rigMouse.containsMouse
                 }
                 MouseArea {
@@ -581,6 +606,7 @@ PanelFrame {
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: mouse => {
                         root.currentRigId = rigRow.modelData.id
+                        root.rigs.selectedRig = rigRow.modelData.id
                         if (mouse.button === Qt.RightButton)
                             rigMenu.popup()
                     }
@@ -592,7 +618,7 @@ PanelFrame {
                     }
                     ToolTip.visible: containsMouse
                     ToolTip.delay: 700
-                    ToolTip.text: qsTr("Double-click to look through it and open the rig panel. Right-click for more.")
+                    ToolTip.text: qsTr("Click to show it in the Inspector; double-click to look through it. Right-click for more.")
                 }
                 Row {
                     anchors.left: parent.left
@@ -602,8 +628,8 @@ PanelFrame {
                     spacing: Theme.spacingXs
                     Icon {
                         anchors.verticalCenter: parent.verticalCenter
-                        name: "rig"
-                        color: Theme.cameraRig
+                        name: rigRow.modelData.path ? "path" : "rig"
+                        color: rigRow.modelData.path ? Theme.cameraPath : Theme.cameraRig
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
@@ -655,10 +681,19 @@ PanelFrame {
                     anchors.rightMargin: Theme.spacingSm
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Theme.spacingXs
+                    // Keyed values.
+                    Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: !!rigRow.modelData.animated
+                        name: "key"
+                        size: 10
+                        color: Theme.keyframe
+                    }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         text: rigRow.modelData.mode === "free" ? qsTr("Free")
-                              : rigRow.modelData.mode === "orbit" ? qsTr("Orbit") : qsTr("Advanced")
+                              : rigRow.modelData.mode === "orbit" ? qsTr("Orbit")
+                              : rigRow.modelData.mode === "path" ? qsTr("Path") : qsTr("Advanced")
                         color: Theme.textDisabled
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSizeXs
@@ -673,6 +708,7 @@ PanelFrame {
                 }
             }
         }
+
     }
 
     // A camera rig's context menu (the row clicked last).
@@ -684,8 +720,8 @@ PanelFrame {
             onTriggered: root.sceneModel.view.switchTo("rig:" + root.currentRigId)
         }
         MenuItem {
-            text: qsTr("Open Rig Panel")
-            onTriggered: root.openRig(root.currentRigId)
+            text: qsTr("Show in Inspector")
+            onTriggered: root.rigs.selectedRig = root.currentRigId
         }
         MenuSeparator {}
         Menu {

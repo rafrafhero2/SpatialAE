@@ -23,6 +23,9 @@ raf3d_add_unit_test(tst_aecoordinates unit/tst_aecoordinates.cpp)
 target_compile_definitions(tst_aecoordinates PRIVATE
     RAF3D_AE_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-measurements")
 raf3d_add_unit_test(tst_cameramath unit/tst_cameramath.cpp)
+raf3d_add_unit_test(tst_controlnullmath unit/tst_controlnullmath.cpp)
+raf3d_add_unit_test(tst_rigaelayers unit/tst_rigaelayers.cpp)
+raf3d_add_unit_test(tst_nativerigs unit/tst_nativerigs.cpp)
 raf3d_add_unit_test(tst_animtime unit/tst_animtime.cpp)
 raf3d_add_unit_test(tst_animsampling unit/tst_animsampling.cpp)
 raf3d_add_unit_test(tst_aesceneimport unit/tst_aesceneimport.cpp)
@@ -34,7 +37,8 @@ endforeach()
 raf3d_add_unit_test(tst_aeedits unit/tst_aeedits.cpp)
 raf3d_add_unit_test(tst_aesync unit/tst_aesync.cpp)
 raf3d_add_unit_test(tst_aetransformedits unit/tst_aetransformedits.cpp)
-foreach(test IN ITEMS tst_aesceneimport tst_aeedits tst_aesync tst_aetransformedits)
+raf3d_add_unit_test(tst_aetimesampling unit/tst_aetimesampling.cpp)
+foreach(test IN ITEMS tst_aesceneimport tst_aeedits tst_aesync tst_aetransformedits tst_aetimesampling)
     target_compile_definitions(${test} PRIVATE
         RAF3D_AE_COMPS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-comps")
 endforeach()
@@ -54,6 +58,9 @@ target_include_directories(tst_preferences PRIVATE "${PROJECT_SOURCE_DIR}/ui/Vie
 
 # Viewport logic (drawing data, picking, navigation camera) without a GPU.
 raf3d_add_unit_test(tst_camerarig unit/tst_camerarig.cpp)
+raf3d_add_unit_test(tst_camerapath unit/tst_camerapath.cpp)
+raf3d_add_unit_test(tst_riganimation unit/tst_riganimation.cpp)
+raf3d_add_unit_test(tst_keyediting unit/tst_keyediting.cpp)
 raf3d_add_unit_test(tst_viewport unit/tst_viewport.cpp)
 target_link_libraries(tst_viewport PRIVATE raf3d::viewport)
 

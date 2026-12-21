@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 namespace raf3d::ui {
@@ -240,7 +241,7 @@ bool ViewportController::showPreset(const QString &name)
 void ViewportController::orbit(double dx, double dy)
 {
     constexpr double k = viewport::OrbitView::kOrbitDegreesPerPixel;
-    if (const CameraRig *rig = m_rigs->find(m_activeRig)) {
+    if (const std::optional<CameraRig> rig = steeredRig()) {
         CameraRig r = *rig;
         camera::orbitRig(r, -dx * k, -dy * k, m_rigs->targetPoint(r));
         m_rigs->updateRig(r);
@@ -255,7 +256,7 @@ void ViewportController::orbit(double dx, double dy)
 void ViewportController::look(double dx, double dy)
 {
     constexpr double k = viewport::OrbitView::kOrbitDegreesPerPixel;
-    if (const CameraRig *rig = m_rigs->find(m_activeRig)) {
+    if (const std::optional<CameraRig> rig = steeredRig()) {
         CameraRig r = *rig;
         camera::turnHead(r, -dx * k, -dy * k, m_rigs->targetPoint(r));
         m_rigs->updateRig(r);
@@ -278,7 +279,7 @@ void ViewportController::look(double dx, double dy)
 
 void ViewportController::pan(double dx, double dy)
 {
-    if (const CameraRig *rig = m_rigs->find(m_activeRig)) {
+    if (const std::optional<CameraRig> rig = steeredRig()) {
         CameraRig r = *rig;
         const camera::RigPose p = m_rigs->pose(r);
         // Move the point at the target's depth with the cursor.
@@ -298,7 +299,7 @@ void ViewportController::pan(double dx, double dy)
 
 void ViewportController::dolly(double steps)
 {
-    if (const CameraRig *rig = m_rigs->find(m_activeRig)) {
+    if (const std::optional<CameraRig> rig = steeredRig()) {
         CameraRig r = *rig;
         camera::dollyRig(r, steps, m_rigs->targetPoint(r));
         m_rigs->updateRig(r);
@@ -311,13 +312,28 @@ void ViewportController::dolly(double steps)
 
 bool ViewportController::fly(double forward, double right, double up)
 {
-    const CameraRig *rig = m_rigs->find(m_activeRig);
+    const std::optional<CameraRig> rig = steeredRig();
     if (!rig)
         return false;
     CameraRig r = *rig;
     camera::flyRig(r, forward, right, up, m_rigs->targetPoint(r));
     m_rigs->updateRig(r);
     return true;
+}
+
+std::optional<CameraRig> ViewportController::steeredRig() const
+{
+    // A Path rig follows its path: the mouse moves the view off it instead.
+    std::optional<CameraRig> r = m_rigs->rigNow(m_activeRig);
+    if (r && r->mode == camera::RigMode::Path)
+        return std::nullopt;
+    return r;
+}
+
+QString ViewportController::activePath() const
+{
+    const CameraRig *r = m_rigs->find(m_activeRig);
+    return r && r->mode == camera::RigMode::Path ? m_activeRig : QString();
 }
 
 Vec3 ViewportController::perspectiveEye() const
@@ -367,7 +383,8 @@ QVariantList ViewportController::cameraChoices() const
     for (const CameraRig &r : m_rigs->setup().rigs)
         list.append(QVariantMap{{QStringLiteral("key"), QStringLiteral("rig:") + r.id},
                                 {QStringLiteral("name"), r.name},
-                                {QStringLiteral("kind"), QStringLiteral("rig")}});
+                                {QStringLiteral("kind"), QStringLiteral("rig")},
+                                {QStringLiteral("mode"), camera::rigModeName(r.mode)}});
     return list;
 }
 
@@ -390,12 +407,15 @@ bool ViewportController::switchTo(const QString &key)
         freeView();
         return true;
     }
-    if (key.startsWith(QLatin1String("rig:"))) {
-        const QString id = key.mid(4);
-        if (!m_rigs->find(id))
+    // "path:<id>" from before paths were rigs.
+    if (key.startsWith(QLatin1String("rig:")) || key.startsWith(QLatin1String("path:"))) {
+        const QString id = key.mid(key.indexOf(QLatin1Char(':')) + 1);
+        const CameraRig *r = m_rigs->find(id);
+        if (!r)
             return false;
         leaveLookThrough();
         setActiveRig(id);
+        m_rigs->setSelectedRig(id); // the Inspector shows it (and edits its path)
         applyRig();
         return true;
     }
@@ -442,15 +462,17 @@ void ViewportController::applyRig()
         emit viewChanged();
         return;
     }
-    const camera::RigPose p = m_rigs->pose(*r);
+    const camera::RigPose p = m_rigs->pose(*r); // at the playhead
+    if (!p.position.isFinite() || !p.rotation.isFinite() || !(p.zoom > 0.0))
+        return;
     double pivot = (p.target - p.position).length();
     if (!(pivot >= camera::kRigMinDistance) || !std::isfinite(pivot))
         pivot = r->distance;
     m_orthoFromPreset = false;
     m_view.setOrthographic(false); // a rig is a perspective camera
-    m_fitZoom = r->zoom;
+    m_fitZoom = p.zoom;
     m_view.setPose({p.position, p.rotation,
-                    viewport::fitVerticalFovDegrees(m_scene.scene().settings(), r->zoom, aspect())},
+                    viewport::fitVerticalFovDegrees(m_scene.scene().settings(), p.zoom, aspect())},
                    std::clamp(pivot, viewport::OrbitView::kMinDistance, viewport::OrbitView::kMaxDistance));
     emit viewChanged();
 }
@@ -464,6 +486,185 @@ QString ViewportController::newRig(const QString &mode)
     const QString id = m_rigs->addRig(m, perspectiveEye(), m_view.rotation(), m_view.distance(), zoom);
     switchTo(QStringLiteral("rig:") + id);
     return id;
+}
+
+// --- Camera paths -------------------------------------------------------------------
+
+namespace {
+
+std::optional<camera::PathPreset> presetOf(const QString &id)
+{
+    return camera::pathPresetFromId(id);
+}
+
+} // namespace
+
+double ViewportController::presetDefaultAmount(const QString &preset) const
+{
+    const auto p = presetOf(preset);
+    if (!p)
+        return 0.0;
+    const math::CompFrame frame = m_rigs->compFrame();
+    camera::PresetStart from;
+    from.camera = math::rafPointToAeComp(frame, perspectiveEye());
+    from.target = math::rafPointToAeComp(frame, m_view.pivot());
+    return camera::pathPresetDefaultAmount(*p, from);
+}
+
+QString ViewportController::newPath(const QString &preset, double amount, double duration)
+{
+    const auto p = presetOf(preset);
+    if (!p || !m_scene.hasScene())
+        return {};
+    const math::CompFrame frame = m_rigs->compFrame();
+    camera::PresetStart from;
+    from.camera = math::rafPointToAeComp(frame, perspectiveEye());
+    from.target = math::rafPointToAeComp(frame, m_view.pivot());
+    from.zoom = m_fitZoom > 0.0 ? m_fitZoom : m_scene.defaultCameraDistance();
+    from.start = m_scene.time();
+    from.duration = std::isfinite(duration) && duration > 0.0 ? duration : 5.0;
+    camera::fitPathSpan(m_scene.scene().settings().duration, from.start, from.duration);
+    camera::CameraPath path = camera::makePresetPath(*p, from, amount);
+    const QString id = m_rigs->addPath(path);
+    switchTo(QStringLiteral("rig:") + id);
+    return id;
+}
+
+QVariantMap ViewportController::pathHandleAt(double x, double y) const
+{
+    const camera::CameraPath *p = m_rigs->findPath(m_rigs->editedPath());
+    if (!p || p->id == m_activeRig) // looking through it: its handles are behind the lens
+        return {};
+    const viewport::ViewProjection view = projection();
+    const math::CompFrame frame = m_rigs->compFrame();
+    constexpr double kReach = 9.0; // pixels
+    double best = kReach;
+    double bestDepth = std::numeric_limits<double>::infinity();
+    QVariantMap hit;
+    // The nearest on screen; of handles drawn on top of each other (within
+    // a pixel), the one nearest the camera.
+    const auto consider = [&](const Vec3 &ae, int index, const char *part) {
+        const auto s = view.project(math::aeCompPointToRaf(frame, ae));
+        if (!s)
+            return;
+        const double d = std::hypot(s->x - x, s->y - y);
+        const bool overlapping = std::abs(d - best) <= 1.0;
+        if (d <= kReach && (overlapping ? s->depth < bestDepth : d < best)) {
+            best = std::min(best, d);
+            bestDepth = s->depth;
+            hit = {{QStringLiteral("index"), index}, {QStringLiteral("part"), QString::fromLatin1(part)}};
+        }
+    };
+    for (int i = 0; i < p->points.size(); ++i) {
+        const camera::PathPoint &pt = p->points[i];
+        consider(pt.position, i, "point");
+        const auto [in, out] = camera::resolvedTangents(*p, i);
+        if (in.length() > 1e-6)
+            consider(pt.position + in, i, "in");
+        if (out.length() > 1e-6)
+            consider(pt.position + out, i, "out");
+        if (p->aim == camera::PathAim::PerPoint)
+            consider(pt.target, i, "target");
+    }
+    if (p->aim == camera::PathAim::Target)
+        consider(p->target, -1, "aim");
+    return hit;
+}
+
+bool ViewportController::beginPathDrag(double x, double y)
+{
+    const QVariantMap hit = pathHandleAt(x, y);
+    const camera::CameraPath *p = m_rigs->findPath(m_rigs->editedPath());
+    if (hit.isEmpty() || !p)
+        return false;
+    PathDrag d;
+    d.id = p->id;
+    d.index = hit.value(QStringLiteral("index")).toInt();
+    d.part = hit.value(QStringLiteral("part")).toString();
+    d.startPath = *p;
+    const camera::PathPoint *pt = d.index >= 0 ? &p->points[d.index] : nullptr;
+    const auto [in, out] = d.index >= 0 ? camera::resolvedTangents(*p, d.index) : std::pair<Vec3, Vec3>{};
+    Vec3 ae;
+    if (d.part == QLatin1String("point"))
+        ae = pt->position;
+    else if (d.part == QLatin1String("in"))
+        ae = pt->position + in;
+    else if (d.part == QLatin1String("out"))
+        ae = pt->position + out;
+    else if (d.part == QLatin1String("target"))
+        ae = pt->target;
+    else
+        ae = p->target;
+    d.startWorld = math::aeCompPointToRaf(m_rigs->compFrame(), ae);
+    d.mergeKey = QStringLiteral("pathDrag:%1").arg(++m_pathDragCount);
+    m_pathDrag = d;
+    if (d.index >= 0)
+        m_rigs->setEditedPoint(d.index);
+    emit pathDraggingChanged();
+    return true;
+}
+
+void ViewportController::dragPath(double x, double y, bool breakHandles)
+{
+    if (!m_pathDrag || !m_rigs->findPath(m_pathDrag->id))
+        return;
+    const PathDrag &d = *m_pathDrag;
+    const viewport::ViewProjection view = projection();
+    const viewport::Ray ray = view.ray(x, y);
+    const Vec3 n = view.forward();
+    const double denom = ray.direction.dot(n);
+    if (std::abs(denom) < 1e-9)
+        return;
+    const double t = (d.startWorld - ray.origin).dot(n) / denom;
+    const Vec3 hit = ray.origin + ray.direction * t;
+    if (!hit.isFinite())
+        return;
+    const Vec3 delta = math::rafOffsetToAe(m_rigs->compFrame(), hit - d.startWorld);
+    camera::CameraPath p = d.startPath;
+    if (d.part == QLatin1String("aim")) {
+        p.target = d.startPath.target + delta;
+    } else {
+        camera::PathPoint &pt = p.points[d.index];
+        if (d.part == QLatin1String("point")) {
+            pt.position += delta;
+        } else if (d.part == QLatin1String("target")) {
+            pt.target += delta;
+        } else {
+            const auto [in, out] = camera::resolvedTangents(d.startPath, d.index);
+            pt.tangents = camera::PathTangents::Manual;
+            pt.inTangent = in;
+            pt.outTangent = out;
+            const bool isIn = d.part == QLatin1String("in");
+            Vec3 &moved = isIn ? pt.inTangent : pt.outTangent;
+            Vec3 &other = isIn ? pt.outTangent : pt.inTangent;
+            moved = (isIn ? in : out) + delta;
+            const bool hasOther = isIn ? d.index + 1 < p.points.size() : d.index > 0;
+            if (!breakHandles && hasOther && moved.length() > 1e-6) {
+                const double length = other.length() > 1e-6 ? other.length() : moved.length();
+                other = moved.normalized() * -length; // smooth: opposite, same length as before
+            }
+        }
+    }
+    m_rigs->updatePath(p, d.mergeKey);
+}
+
+void ViewportController::endPathDrag()
+{
+    if (!m_pathDrag)
+        return;
+    m_pathDrag.reset();
+    emit pathDraggingChanged();
+}
+
+void ViewportController::cancelPathDrag()
+{
+    if (!m_pathDrag)
+        return;
+    const PathDrag d = *m_pathDrag;
+    m_pathDrag.reset();
+    if (m_rigs->findPath(d.id))
+        m_rigs->updatePath(d.startPath, d.mergeKey);
+    emit pathDraggingChanged();
 }
 
 QString ViewportController::aimRigAtSelection()
@@ -514,6 +715,106 @@ QVariantMap ViewportController::applyRigToAeCamera(const QString &rigId, qint64 
                             : tr("\"%1\" now matches \"%2\". Pending: Commit writes it to After Effects, "
                                  "Ctrl+Z undoes it.")
                                   .arg(camName, rigName));
+}
+
+QVariantMap ViewportController::applyPathToAeCamera(const QString &pathId, qint64 layerId,
+                                                    const QString &newCameraName, bool replaceInRange)
+{
+    return writeRigToAeCamera(pathId, layerId, newCameraName, replaceInRange, false);
+}
+
+QVariantMap ViewportController::rigWriteInfo(const QString &rigId) const
+{
+    const CameraRig *rig = m_rigs->find(rigId);
+    if (!rig)
+        return {};
+    const bool pathOnly = rig->mode == camera::RigMode::Path && !camera::isRigParamAnimated(*rig, u"progress");
+    double first = 0.0, last = 0.0;
+    if (pathOnly) {
+        const camera::PathKeys keys = m_rigs->keysOf(rig->path);
+        return {{QStringLiteral("kind"), QStringLiteral("path")},
+                {QStringLiteral("first"), keys.start()},
+                {QStringLiteral("last"), keys.end()},
+                {QStringLiteral("frames"), keys.position.size()}};
+    }
+    if (rig->mode == camera::RigMode::Path) {
+        const camera::PathKeys keys = m_rigs->keysOf(rig->path);
+        double a = 0.0, b = 0.0;
+        camera::rigKeyRange(*rig, &a, &b);
+        first = std::min(a, keys.start());
+        last = std::max(b, keys.end());
+    } else if (!camera::rigKeyRange(*rig, &first, &last) || !(last > first)) {
+        return {{QStringLiteral("kind"), QStringLiteral("static")}};
+    }
+    const double fd = m_scene.frameDuration();
+    const int frames = fd > 0.0 ? static_cast<int>(std::floor(last / fd + 1e-6) - std::ceil(first / fd - 1e-6)) + 1 : 0;
+    return {{QStringLiteral("kind"), QStringLiteral("bake")},
+            {QStringLiteral("first"), first},
+            {QStringLiteral("last"), last},
+            {QStringLiteral("frames"), frames}};
+}
+
+QVariantMap ViewportController::writeRigToAeCamera(const QString &rigId, qint64 layerId,
+                                                   const QString &newCameraName, bool replaceInRange, bool bake)
+{
+    const auto result = [](bool ok, const QString &message, qint64 id = 0, bool needsBake = false) {
+        return QVariantMap{{QStringLiteral("ok"), ok},
+                           {QStringLiteral("message"), message},
+                           {QStringLiteral("cameraId"), id},
+                           {QStringLiteral("needsBake"), needsBake}};
+    };
+    const CameraRig *rig = m_rigs->find(rigId);
+    if (!rig)
+        return result(false, tr("There is no such camera rig."));
+    const QVariantMap info = rigWriteInfo(rigId);
+    const QString kind = info.value(QStringLiteral("kind")).toString();
+    if (kind == QLatin1String("static"))
+        return result(false, tr("\"%1\" has no keyframes: use Apply to set a camera to where it is.").arg(rig->name));
+    if (kind == QLatin1String("path") && rig->path.points.size() < 2)
+        return result(false, tr("A camera path needs at least two points."));
+    if (kind == QLatin1String("bake") && !bake)
+        return result(false,
+                      tr("\"%1\" is written as one linear key per frame (%2 frames): its eases become those "
+                         "keys. Confirm to write it.").arg(rig->name).arg(info.value(QStringLiteral("frames")).toInt()),
+                      0, true);
+    QString camName = newCameraName.trimmed();
+    if (layerId != 0) {
+        const scene::SceneObject *cam =
+            m_scene.hasScene() ? m_scene.scene().object(aeCameraForLayer(layerId)) : nullptr;
+        if (!cam)
+            return result(false, tr("Choose an After Effects camera of this comp."));
+        camName = cam->name;
+    } else if (camName.isEmpty()) {
+        camName = rig->name;
+    }
+    const QString rigName = rig->name;
+    camera::PathKeys keys;
+    if (kind == QLatin1String("path"))
+        keys = m_rigs->keysOf(rig->path);
+    else
+        keys = m_rigs->bakeKeys(*rig, info.value(QStringLiteral("first")).toDouble(),
+                                info.value(QStringLiteral("last")).toDouble());
+    if (keys.position.size() < 2)
+        return result(false, tr("\"%1\" has nothing to write: its keys are less than a frame apart.").arg(rigName));
+    qint64 cameraId = 0;
+    QStringList notes;
+    const QString why = m_scene.applyCameraPath(layerId, camName, keys, replaceInRange, &cameraId, &notes);
+    if (!why.isEmpty())
+        return result(false, tr("\"%1\" was not written: %2").arg(rigName, why));
+    const QString what = kind == QLatin1String("path") ? tr("%n point(s)", "", static_cast<int>(keys.position.size()))
+                                                      : tr("%n frame(s)", "", static_cast<int>(keys.position.size()));
+    QString message = layerId == 0
+                          ? tr("New camera \"%1\" follows \"%2\" (%3). Pending: Commit creates it in After "
+                               "Effects; Ctrl+Z undoes it.")
+                                .arg(camName, rigName, what)
+                          : tr("\"%1\" follows \"%2\" (%3). Pending: Commit writes the keys to After Effects; "
+                               "Ctrl+Z undoes it.")
+                                .arg(camName, rigName, what);
+    if (kind != QLatin1String("path") && rig->target.layerId != 0)
+        message += QLatin1Char(' ') + tr("It aims at its target layer where that is at the playhead.");
+    if (!notes.isEmpty())
+        message += QLatin1Char(' ') + notes.join(QLatin1Char(' '));
+    return result(true, message, cameraId);
 }
 
 QString ViewportController::addBookmark()
@@ -568,7 +869,7 @@ void ViewportController::onSceneChanged()
 {
     m_rigs->sceneChanged();
     if (!m_activeRig.isEmpty())
-        applyRig(); // a target on a layer may have moved
+        applyRig(); // a target on a layer, or the playhead, may have moved
     else
         followAeCamera();
     emit cameraChoicesChanged();

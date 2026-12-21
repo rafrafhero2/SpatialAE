@@ -146,6 +146,15 @@ Dialog {
             Note {
                 text: qsTr("On: Position, Rotation and Scale change so the layer stays where it is, as After Effects' pick whip does. Off: the values stay and the layer moves with its new parent. Alt while dropping in the Scene panel does the other.")
             }
+            Heading { text: qsTr("Animation") }
+            CheckBox {
+                text: qsTr("Offset nulls for moves between keys")
+                checked: root.settings.offsetNulls
+                onToggled: root.settings.offsetNulls = checked
+            }
+            Note {
+                text: qsTr("On: moving a camera or null in the viewport at a time between two of its Position keys does not add a key to it. A new 3D null, parented above it, carries the move instead: eased keys at the two neighbouring keys (no offset) and at the playhead (the move). The layer's own animation stays as it is. Moving that null between its keys does the same again.")
+            }
             Item { Layout.fillHeight: true }
             Note {
                 text: root.settings.filePath.length > 0 ? qsTr("Saved in %1").arg(root.settings.filePath)

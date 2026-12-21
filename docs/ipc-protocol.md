@@ -226,7 +226,8 @@ the step in AE's Edit > Undo menu. `ops`: 1–500 operations, applied in order:
 | `setValue` | `layerId`, `property`, `dimension`?, `value` | static value; refused when the stream has keyframes |
 | `setKey` | `layerId`, `property`, `dimension`?, `time`, `value` | `AEGP_InsertKeyframe` when no key is at `time` (exact match), then `AEGP_SetKeyframeValue` |
 | `deleteKey` | `layerId`, `property`, `dimension`?, `time` | `AEGP_DeleteKeyframe`; the key must exist (or be added earlier in the request) |
-| `setInterpolation` | `layerId`, `property`, `dimension`?, `time`, `in`, `out`, `inEase`?, `outEase`?, `continuous`?, `autoBezier`? | `AEGP_SetKeyframeInterpolation`, temporal ease, flags |
+| `setInterpolation` | `layerId`, `property`, `dimension`?, `time`, `in`, `out`, `inEase`?, `outEase`?, `continuous`?, `autoBezier`?, `inTangent`?, `outTangent`?, `spatialContinuous`?, `spatialAutoBezier`? | `AEGP_SetKeyframeInterpolation`, temporal ease, flags; on spatial streams (not separated) spatial auto-Bezier off, then `AEGP_SetKeyframeSpatialTangents` (tangents relative to the key, one number per dimension, given together; read back with `AEGP_GetNewKeyframeSpatialTangents`) |
+| `createLayer` | `tempId` (negative, once per request), `kind` (`camera` or `null`), `name` | `AEGP_CreateCameraInComp` at the comp's centre, made two-node (`AEGP_LayerFlag_LOOK_AT_POI`), or `AEGP_CreateNullInComp`, made 3D. Later ops name the layer by `tempId` (`layerId`, `parentId`); they are checked once it exists, inside the same undo group, and have no `expect`. Not with `setOrder` |
 | `setParent` | `layerId`, `parentId` (0 = none) | `AEGP_SetLayerParent`: the layer keeps its values (measured: it moves with the new parent) |
 | `setName` | `layerId`, `name` | `AEGP_SetLayerName` (UTF-16). 1–1023 UTF-16 units, not blank, no control characters; invalid UTF-8 is refused |
 | `setSwitch` | `layerId`, `switch` (`video` or `locked`), `on` | `AEGP_SetLayerFlag` with `AEGP_LayerFlag_VIDEO_ACTIVE` or `AEGP_LayerFlag_LOCKED` |
@@ -294,7 +295,8 @@ The Bridge works in three phases on AE's main thread:
 3. **Read back** each op and compare (orientation modulo 360°, relative
    tolerance 1e-6).
 
-Result: `{"applied", "results", "verified", "undoLabel", "writeMs"}`. One
+Result: `{"applied", "created", "results", "verified", "undoLabel", "writeMs"}`
+(`created`: `[{"tempId", "layerId"}]`, the ids After Effects gave new layers). One
 result per op: `{"ok", "value"? | "keyExists"? | "keyframe"? | "parentId"?,
 "final"}` (`final`: the last op on that target, the one whose read-back
 counts).

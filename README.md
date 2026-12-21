@@ -66,6 +66,7 @@ cmake --install build/windows-msvc --config Release --prefix dist/RAF3D
 RAF3D.exe [--verbose] [--log-stderr] [--log-dir <dir>] [--smoke-test [--smoke-screenshot <png>]]
           [--no-ae-link] [--ae-link-test [--ae-link-soak <seconds>]]
           [--ae-write-test] [--ae-cep-test] [--ae-comp <file>] [--save-ae-comp <file or folder>]
+          [--data-dir <dir>]
 ```
 
 | Option | Effect |
@@ -82,6 +83,7 @@ RAF3D.exe [--verbose] [--log-stderr] [--log-dir <dir>] [--smoke-test [--smoke-sc
 | `--ae-comp <file>` | Show a composition saved with `--save-ae-comp` (offline, no After Effects needed) |
 | `--save-ae-comp <file or folder>` | Save each composition read from After Effects as JSON (in a folder: `<comp name>.json`) |
 | `--smoke-screenshot <png>` | With `--smoke-test`: save the rendered window |
+| `--data-dir <dir>` | Keep camera rigs (`cameras.json`, `native/`) in that folder; also in `--no-ae-link` and smoke-test runs, which otherwise keep none |
 | `--smoke-layer <id>` | With `--smoke-test` and `--ae-comp`: make pending edits (never committed) to that AE layer and leave it selected |
 
 Logs: `%LOCALAPPDATA%\RAF3D\logs` (the 10 most recent runs are kept).
@@ -100,10 +102,17 @@ status bar (messages, pending edits, live sync). Colors are After Effects'
 own, measured from its dark UI ([docs/ui-colors.md](docs/ui-colors.md)).
 The Timeline shows each layer's
 time span and its transform keyframes as read (diamond linear, circle
-Bezier, square hold; pending edits in blue), with AE's current time as the
-playhead: RAF 3D shows values at that time only, so the playhead cannot be
-dragged yet. Ctrl+wheel zooms the timeline; clicking a track selects the
-layer.
+Bezier, square hold; pending edits in blue) under a playhead of its own.
+Drag in the ruler to scrub; Space plays and pauses (in real time, looping);
+Page Up/Down step a frame (Shift: 10); Ctrl+Alt+Left/Right go to the start
+and end; the Time menu also goes back to After Effects' time (marked in the
+ruler; double-click the timecode). The scene shows every layer at the
+playhead, sampled from its keyframes as After Effects interpolates them
+(eases, spatial Bezier paths, hold keys, separated dimensions); a property
+with an expression keeps its value as read, and the warning beside the
+timecode says so. Edits at the playhead key keyed properties there. Moving
+the playhead never changes After Effects' time. Ctrl+wheel zooms the
+timeline; clicking a track selects the layer.
 
 When it connects, RAF 3D reads the composition that is active in After Effects
 and shows it: layers in the Scene panel, their AE values in the Inspector and
@@ -122,8 +131,13 @@ Inspector shows the result.
 | Select | click (Shift or Ctrl+click toggles); drag on empty space for a box (Shift or Ctrl adds); Ctrl+A all; Esc none. In the Scene panel Ctrl+click toggles, Shift+click selects a range |
 | Navigate | Alt+drag orbit, Ctrl+Alt+drag look around, middle-drag pan, wheel or right-drag zoom; F frame selection, A frame all, Home comp view, C look through the camera, double-click frames |
 | Cameras | the camera switcher (or N / Shift+N) looks through the free view, an After Effects camera or a camera rig; Shift+C back to the free view. Navigating while looking through an AE camera leaves it: the AE camera is never moved |
-| Camera rigs | Camera > New Free / Orbit / Advanced Rig makes a RAF 3D camera from the current view. Navigating steers the rig looked through (Free: look around, move, fly; Orbit: circle its target, move the target, change the distance; Advanced: swing the boom, truck and pedestal, Ctrl+Alt+drag turns the head); arrow keys and Page Up/Down fly it (Shift: 10×). The rig panel sets mode, target (a point, or a layer it follows), look-at, every parameter and the lens (zoom, angle of view, focal length). Rigs are drawn in teal and listed under the layers in the Scene panel (double-click one to look through it and open its panel; right-click for more). Every rig change is undone by Ctrl+Z, in turn with AE edits. A rig is RAF 3D's own: After Effects changes only through Apply |
-| Apply a rig to an AE camera | in the rig panel ("After Effects camera", Apply), Camera > Apply Rig to AE Camera, or the rig's Scene panel menu: the AE camera's Position, Point of Interest (two-node), X/Y/Z Rotation and Zoom are set so it sees what the rig sees. They are pending edits (Orientation is kept; all or nothing when a property cannot be changed); Commit writes them, Ctrl+Z undoes them |
+| Camera rigs | Camera > New Free / Orbit / Advanced Rig (or + under "Camera Rigs" in the Scene panel) makes a RAF 3D camera from the current view. Navigating steers the rig looked through (Free: look around, move, fly; Orbit: circle its target, move the target, change the distance; Advanced: swing the boom, truck and pedestal, Ctrl+Alt+drag turns the head); arrow keys and Page Up/Down fly it (Shift: 10×). Click a rig in the Scene panel (or look through it) to edit it in the Inspector: mode (Free, Orbit, Advanced or Motion Path), target (a point, or a layer: the rig is placed where the layer is; aim again to follow it), look-at, every value, the lens (zoom, angle of view, focal length) and depth of field (focus distance, aperture). Rigs are drawn in teal (Motion Path rigs in amber). Free, Orbit and Advanced rigs are RAF 3D layers (Root, control nulls and a camera, shown in the Scene panel and the Timeline; double-click one to open its rig), kept per comp in `%LOCALAPPDATA%\RAF3D\native`; rigs of an older RAF 3D are moved there once (a copy of `cameras.json` is kept as `cameras.v2-backup.json`). Every rig change is undone by Ctrl+Z and redone by Ctrl+Shift+Z, in turn with AE edits. A rig is RAF 3D's own: After Effects changes only through Apply or Write Keys |
+| Apply a rig to an AE camera | in the Inspector ("After Effects camera": pick a camera, Apply), Camera > Apply Rig to AE Camera, or the rig's Scene panel menu: the AE camera's Position, Point of Interest (two-node), X/Y/Z Rotation and Zoom are set so it sees what the rig sees at the playhead. They are pending edits (Orientation is kept; all or nothing when a property cannot be changed); Commit writes them, Ctrl+Z undoes them |
+| Motion paths and animation presets | A rig's Motion Path mode makes it follow a 3D spline. An **animation preset** (Orbit, Dolly In/Out, Truck, Pedestal, Crane, Dolly Zoom, Flyover, Spiral; in the Inspector, the Scene panel's +, or Camera > New Rig from Animation Preset) gives the selected rig a motion path from where it is at the playhead (amount and duration set in the Inspector; a path never runs past the comp's end). Preview looks through the rig and plays it; nothing reaches After Effects. The path is drawn in amber: points, Bezier handles (drag them; Ctrl+drag breaks a pair) and the point of interest; the Inspector sets timing (constant speed or per-point times, ease out and in), aim (one target, a target per point, or along the path), lens, roll and each point. A keyed **Progress** places the camera along the path instead of its own timing. **Write Keys** (Inspector, "After Effects camera") puts the path on a new two-node camera or an existing one: one Position and Point of Interest key per point with the path's tangents and eases, so After Effects plays exactly the preview. Other rig animation (keyed values, keyed Progress) is written only after you agree to one linear key per frame over its keys (its eases become those keys). An existing camera with keys in the range is refused unless "Replace keys in the rig's range" is ticked; keys outside the range always stay. Cameras with a parent, separated Position or an expression are refused. The keys are pending; Commit writes them (with the new camera) as one After Effects undo step |
+| Rig keyframes | every animatable rig value in the Inspector has a stopwatch (animate it: keys it at the playhead), the key-at-playhead diamond (add or remove a key) and previous / next key arrows. With the stopwatch on, changing the value (typing, dragging, or steering the rig in the viewport) keys it at the playhead, as in After Effects. Angles take the shortest turn from their previous key. Keys are linear until eased |
+| Timeline keys | twirl a layer or a rig open to see its animated properties, one row of keys each. Click a key to select it (Shift adds, Ctrl toggles); drag to retime the selected keys by whole frames; F9 Easy Ease, Shift+F9 Ease In, Ctrl+Shift+F9 Ease Out, Ctrl+Alt+H Hold; Ctrl+C / Ctrl+V copy and paste keys at the playhead; Delete deletes them (Keyframes menu). After Effects keys are edited as pending edits (their other eases, tangents, flags and expressions are kept); rig keys are RAF 3D's own |
+| Graph Editor | Shift+F3 or the Timeline's Graph Editor button: the Value or Speed graph of the selected keys' properties (or click property names in the Timeline; Ctrl+click adds), colour-coded per dimension and fitted to the height. Drag a selected key's handle to set its influence (sideways) and speed (up and down); Shift locks to the direction moved first; Ctrl keeps both sides' speeds equal; a readout shows influence and speed. One-click Linear, Easy Ease, Ease In, Ease Out and Hold, the Snappy Pop, Smooth Settle and Strong Overshoot presets, and Copy / Paste Ease. Edits are After Effects' own temporal eases (speed and influence per side), so they commit as shown. Motion-path (spatial) eases are shaped in the Speed graph; Orientation eases are shown, not edited |
+| Offset nulls | moving a camera or null at a time between two of its Position keys (viewport or Inspector) does not key it: a new 3D null, parented above it, gets eased keys at the two neighbouring keys (no offset) and at the playhead (the move), as editors do by hand for continuous motion. Doing it again on that null nests another one. Off in Preferences > Animation |
 | Bookmarks | Ctrl+B saves the view; 1 to 9 go back to it; the bookmark button lists, renames, updates and deletes them. Rigs and bookmarks are kept per comp |
 | Views | perspective or orthographic (O); AE's fixed views Front, Back, Left, Right, Top, Bottom (orthographic, as in AE; orbiting returns to perspective) |
 | Transform | Move (V), Rotate (W), Scale (S) gizmo on the active object; World or Local axes (L); Ctrl snaps (10 px, 15°, 10 % by default; Preferences); Esc or right-click cancels a drag |

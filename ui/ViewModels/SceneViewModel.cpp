@@ -7,6 +7,7 @@
 #include "AeRouter.h"
 #include "Protocol.h"
 #include "Sync/AeSync.h"
+#include "Sync/AeTimeSampling.h"
 #include "Sync/AeTransformEdits.h"
 #include "Math/Transform.h"
 #include "Camera/CameraMath.h"
@@ -159,8 +160,24 @@ SceneViewModel::SceneViewModel(ae::AeRouter *router, StatusSink status, QObject 
       m_tree(std::make_unique<SceneTreeModel>())
 {
     m_view = std::make_unique<ViewportController>(*this);
+    m_keys = std::make_unique<KeyframeEditor>(*this, *m_view->rigs());
     connect(this, &SceneViewModel::editsChanged, this, &SceneViewModel::undoChanged);
+    m_playTimer.setTimerType(Qt::PreciseTimer);
+    connect(&m_playTimer, &QTimer::timeout, this, [this] {
+        // Real time: frames are skipped when showing one takes longer.
+        const double fd = frameDuration();
+        const qint64 count = frameCount();
+        if (!m_hasScene || !(fd > 0.0) || count <= 1) {
+            setPlaying(false);
+            return;
+        }
+        const qint64 elapsed = static_cast<qint64>(std::floor(m_playClock.elapsed() / 1000.0 / fd));
+        showFrame((m_playStartFrame + elapsed) % count); // loops
+    });
     connect(m_view->rigs(), &CameraRigs::undoChanged, this, &SceneViewModel::undoChanged);
+    m_nativeSaveTimer.setSingleShot(true);
+    m_nativeSaveTimer.setInterval(400);
+    connect(&m_nativeSaveTimer, &QTimer::timeout, this, &SceneViewModel::flushNative);
     m_scrubTimer.setSingleShot(true);
     m_scrubTimer.setInterval(kScrubPreviewMs);
     connect(&m_scrubTimer, &QTimer::timeout, this, [this] {
@@ -199,7 +216,10 @@ SceneViewModel::SceneViewModel(ae::AeRouter *router, StatusSink status, QObject 
     rebuildInspector();
 }
 
-SceneViewModel::~SceneViewModel() = default;
+SceneViewModel::~SceneViewModel()
+{
+    flushNative(); // RAF 3D's own layers are never left unsaved
+}
 
 QString SceneViewModel::compName() const
 {
@@ -426,6 +446,8 @@ bool SceneViewModel::loadAeComp(const QJsonObject &data)
         return false;
     }
 
+    if (!sameComp)
+        flushNative(); // the comp being left keeps its own layers
     if (m_commitPhase == CommitPhase::Verifying) {
         finishVerification(*parsed.snapshot);
     } else if (sameComp && m_edits.hasEdits()) {
@@ -434,7 +456,13 @@ bool SceneViewModel::loadAeComp(const QJsonObject &data)
     } else {
         m_edits.setBase(*parsed.snapshot);
     }
+    if (!sameComp)
+        loadNative();
     if (!sameComp) {
+        // Another comp: the playhead starts at AE's time.
+        setPlaying(false);
+        m_frame.reset();
+        m_edits.setEditTime(std::nullopt);
         m_activeCameraFromAe = false;
         m_aeActiveCameraLayer = -1;
         m_lastSyncChange.clear();
@@ -462,9 +490,132 @@ QList<qint64> SceneViewModel::selectedLayerIds() const
     return ids;
 }
 
+// --- Playhead -------------------------------------------------------------------
+
+double SceneViewModel::readTime() const
+{
+    return m_edits.hasBase() ? m_edits.base().comp.currentTime : 0.0;
+}
+
+double SceneViewModel::frameDuration() const
+{
+    if (!m_edits.hasBase())
+        return 0.0;
+    const sync::AeComp &c = m_edits.base().comp;
+    if (c.frameDurationExact && c.frameDurationExact->value > 0)
+        return c.frameDurationExact->seconds();
+    if (c.frameDuration > 0.0)
+        return c.frameDuration;
+    return c.frameRate > 0.0 ? 1.0 / c.frameRate : 0.0;
+}
+
+qint64 SceneViewModel::frameCount() const
+{
+    const double fd = frameDuration();
+    if (!m_edits.hasBase() || !(fd > 0.0))
+        return 0;
+    return std::max<qint64>(1, static_cast<qint64>(std::llround(m_edits.base().comp.duration / fd)));
+}
+
+std::optional<sync::AeTime> SceneViewModel::frameTime(qint64 frame) const
+{
+    if (!m_edits.hasBase() || !m_edits.base().comp.frameDurationExact)
+        return std::nullopt;
+    const sync::AeTime fd = *m_edits.base().comp.frameDurationExact;
+    if (fd.value <= 0 || fd.scale <= 0)
+        return std::nullopt;
+    return sync::AeTime{frame * fd.value, fd.scale};
+}
+
+sync::AeCompSnapshot SceneViewModel::sampledAtPlayhead(const sync::AeCompSnapshot &snapshot)
+{
+    m_timeNote.clear();
+    if (!m_frame) {
+        // AE's layers are as read; RAF 3D's own are sampled from their keys.
+        const bool native = std::any_of(snapshot.layers.cbegin(), snapshot.layers.cend(),
+                                        [](const AeLayer &l) { return l.isNative(); });
+        if (!native)
+            return snapshot;
+        return sync::aeSnapshotAtTime(snapshot, snapshot.comp.currentTime, snapshot.comp.currentTimeExact).snapshot;
+    }
+    sync::AeTimeSample s = sync::aeSnapshotAtTime(snapshot, static_cast<double>(*m_frame) * frameDuration(),
+                                                  frameTime(*m_frame));
+    QStringList notes;
+    if (s.expressionsNotEvaluated > 0)
+        notes << tr("%n expression(s) shown at their value at %1 (RAF 3D does not evaluate expressions)", "",
+                    s.expressionsNotEvaluated)
+                     .arg(timecode(readTime(), m_scene.settings().frameRate));
+    if (s.keysNotListed > 0)
+        notes << tr("%n animated propert(y/ies) shown as read: their keys were not read", "", s.keysNotListed);
+    if (s.pathsWithoutTangents > 0)
+        notes << tr("%n motion path(s) drawn straight: read again with the current Bridge for AE's curves", "",
+                    s.pathsWithoutTangents);
+    m_timeNote = notes.join(QStringLiteral("; "));
+    return std::move(s.snapshot);
+}
+
+void SceneViewModel::showFrame(std::optional<qint64> frame)
+{
+    if (!m_hasScene || m_transforming || m_scrub.active || frame == m_frame)
+        return;
+    m_frame = frame;
+    m_edits.setEditTime(m_frame ? frameTime(*m_frame) : std::nullopt);
+    m_timeOnly = true;
+    showPreview(true, selectedLayerIds());
+    m_timeOnly = false;
+}
+
+void SceneViewModel::setTime(double seconds)
+{
+    const double fd = frameDuration();
+    const qint64 count = frameCount();
+    if (!(fd > 0.0) || count <= 0 || !std::isfinite(seconds))
+        return;
+    showFrame(std::clamp<qint64>(static_cast<qint64>(std::llround(seconds / fd)), 0, count - 1));
+}
+
+void SceneViewModel::stepFrames(int frames)
+{
+    const double fd = frameDuration();
+    if (!(fd > 0.0))
+        return;
+    const qint64 now = m_frame ? *m_frame : static_cast<qint64>(std::llround(readTime() / fd));
+    setTime(static_cast<double>(now + frames) * fd);
+}
+
+void SceneViewModel::goToReadTime()
+{
+    showFrame(std::nullopt);
+}
+
+void SceneViewModel::setPlaying(bool on)
+{
+    on = on && m_hasScene && frameCount() > 1 && !m_transforming && !m_scrub.active;
+    if (on == m_playing)
+        return;
+    m_playing = on;
+    if (on) {
+        const double fd = frameDuration();
+        m_playStartFrame = m_frame ? *m_frame : static_cast<qint64>(std::llround(readTime() / fd));
+        if (m_playStartFrame >= frameCount() - 1)
+            m_playStartFrame = 0; // at the end: play from the start
+        m_playClock.start();
+        m_playTimer.start(std::max(1, static_cast<int>(fd * 1000.0 / 2.0)));
+    } else {
+        m_playTimer.stop();
+    }
+    qCInfo(lcScene, "playback %s", on ? "started" : "stopped");
+    emit playingChanged();
+}
+
 bool SceneViewModel::showPreview(bool keepView, const QList<qint64> &reselectLayers)
 {
-    sync::AeCompSnapshot snapshot = m_edits.preview();
+    if (!m_timeOnly) {
+        m_unsampled = m_edits.preview();
+        if (!m_nativeStore.directory().isEmpty() || !m_nativeUuid.isEmpty())
+            m_nativeSaveTimer.start(); // RAF 3D's own layers may have changed
+    }
+    sync::AeCompSnapshot snapshot = sampledAtPlayhead(m_unsampled);
     sync::AeImportResult imported = sync::importAeComp(snapshot);
     if (!imported.ok()) {
         qCWarning(lcScene, "comp import failed: %s", qUtf8Printable(imported.error));
@@ -501,21 +652,31 @@ bool SceneViewModel::showPreview(bool keepView, const QList<qint64> &reselectLay
         if (m_edits.hasEdits(l.id))
             edited.insert(imported.objectForLayer.value(l.id));
     }
-    m_tree->reset(&m_scene, warned, edited);
+    // A new playhead time over the same layers keeps the tree's rows.
+    if (!m_timeOnly || imported.objectForLayer != m_objectForLayer || warned != m_treeWarned
+        || edited != m_treeEdited)
+        m_tree->reset(&m_scene, warned, edited);
+    m_objectForLayer = imported.objectForLayer;
+    m_treeWarned = warned;
+    m_treeEdited = edited;
     m_compFrame = viewport::drawCompFrame(m_scene.settings());
     m_grid = viewport::drawGrid(m_scene.settings());
     rebuildDrawing();
     m_view->sceneReplaced(keepView);
-    qCInfo(lcScene, "showing comp \"%s\" (%lld): %d layers, %d edits pending, %d matrices checked, %d differ",
+    if (!m_timeOnly)
+        qCInfo(lcScene, "showing comp \"%s\" (%lld): %d layers, %d edits pending, %d matrices checked, %d differ",
            qUtf8Printable(m_scene.settings().name), static_cast<long long>(m_scene.settings().hostCompId),
            static_cast<int>(m_snapshot.layers.size()), m_edits.editCount(), imported.matricesChecked,
            imported.matricesMismatched);
-    for (const sync::AeImportIssue &i : m_issues)
-        qCInfo(lcScene, "import note: %s", qUtf8Printable(i.message));
+    if (!m_timeOnly) {
+        for (const sync::AeImportIssue &i : m_issues)
+            qCInfo(lcScene, "import note: %s", qUtf8Printable(i.message));
+    }
     rebuildTimeline();
     emit sceneChanged();
     emit selectionChanged();
     rebuildInspector();
+    emit timeChanged();
     return true;
 }
 
@@ -709,6 +870,14 @@ QString SceneViewModel::setComponent(qint64 objectId, const QString &property, i
             return QStringLiteral("no such value");
         v[component] = value;
     }
+    if (t->property == sync::AeEditProperty::Position && t->dimension < 0) {
+        m_edits.beginGroup(); // an offset null is several edits: one undo step
+        const QString why = applyLayerChanges(*l, {sync::AeValueChange{*t, v}});
+        if (!why.isEmpty() && m_edits.groupChanged())
+            m_edits.undo();
+        m_edits.endGroup();
+        return edited(why);
+    }
     return edited(m_edits.setValue(*t, v));
 }
 
@@ -720,9 +889,11 @@ QString SceneViewModel::toggleKeyAtCurrentTime(qint64 objectId, const QString &p
     const AeLayer *l = layerFor(ObjectId(static_cast<quint64>(objectId)));
     if (!t || !l)
         return QStringLiteral("nothing to edit");
-    if (!m_snapshot.comp.currentTimeExact)
+    // At the playhead.
+    const std::optional<sync::AeTime> at = m_edits.editTime();
+    if (!at)
         return QStringLiteral("keyframes need the comp's exact time: install the current RAF 3D Bridge");
-    const sync::AeTime now = *m_snapshot.comp.currentTimeExact;
+    const sync::AeTime now = *at;
     for (const sync::AeKeyframe &k : m_edits.keyframes(*t)) {
         if (k.t == now)
             return edited(m_edits.deleteKey(*t, now));
@@ -934,6 +1105,194 @@ QString SceneViewModel::matchAeCamera(qint64 layerId, const sync::AeCameraPose &
     return edited({});
 }
 
+QString SceneViewModel::applyLayerChanges(const AeLayer &layer, const QList<sync::AeValueChange> &changes,
+                                          bool *offsetNull)
+{
+    using sync::AeEditProperty;
+    using sync::AeTarget;
+    if (offsetNull)
+        *offsetNull = false;
+    const auto plain = [&] {
+        QStringList problems;
+        for (const sync::AeValueChange &c : changes)
+            if (const QString why = m_edits.setValue(c.target, c.value); !why.isEmpty())
+                problems.append(why);
+        problems.removeDuplicates();
+        return problems.join(QStringLiteral("; "));
+    };
+    // RAF 3D's own rig layers keep their chain (docs/decisions/0002, D2).
+    if (!m_offsetNulls || !(layer.isCamera() || layer.isNull) || !layer.is3D || layer.isNative())
+        return plain();
+    const AeTarget posTarget{layer.id, AeEditProperty::Position, -1};
+    const sync::AeValueChange *pos = nullptr;
+    for (const sync::AeValueChange &c : changes)
+        if (c.target == posTarget)
+            pos = &c;
+    const AeProperty &p = layer.position;
+    if (!pos || pos->value.size() < 3 || p.value.size() < 3 || p.separated || (p.hasExpression && p.expressionEnabled))
+        return plain();
+    const std::optional<sync::AeTime> time = m_edits.editTime();
+    if (!time)
+        return plain();
+    // Between two keys, none at the playhead.
+    const sync::AeKeyframe *before = nullptr, *after = nullptr;
+    const QList<sync::AeKeyframe> keys = m_edits.keyframes(posTarget);
+    for (const sync::AeKeyframe &k : keys) {
+        if (k.t == *time)
+            return plain();
+        if (k.t < *time)
+            before = &k;
+        else if (!after)
+            after = &k;
+    }
+    if (!before || !after)
+        return plain();
+    const QList<double> delta{pos->value[0] - p.value[0], pos->value[1] - p.value[1], pos->value[2] - p.value[2]};
+    // A two-node camera's move carries its Point of Interest along: the null
+    // moves both. Any other change (a rotation) keys the layer as usual.
+    for (const sync::AeValueChange &c : changes) {
+        if (&c == pos)
+            continue;
+        const bool poiAlong = layer.isCamera() && c.target == AeTarget{layer.id, AeEditProperty::AnchorPoint, -1} &&
+                              c.value.size() >= 3 && layer.anchorPoint.value.size() >= 3 &&
+                              std::abs(c.value[0] - layer.anchorPoint.value[0] - delta[0]) < 1e-6 &&
+                              std::abs(c.value[1] - layer.anchorPoint.value[1] - delta[1]) < 1e-6 &&
+                              std::abs(c.value[2] - layer.anchorPoint.value[2] - delta[2]) < 1e-6;
+        if (!poiAlong)
+            return plain();
+    }
+    QString why;
+    const qint64 null = m_edits.createLayer(sync::AeNewLayerKind::Null,
+                                            QStringLiteral("%1 Offset").arg(layer.displayName()), &why);
+    if (null == 0)
+        return why;
+    // At rest the null is the identity (Position = Anchor Point), so the
+    // layer, parented with its values kept, stays exactly where it was.
+    const QList<double> rest{m_edits.base().comp.width / 2.0, m_edits.base().comp.height / 2.0, 0.0};
+    const AeTarget nullPos{null, AeEditProperty::Position, -1};
+    if (why = m_edits.setValue({null, AeEditProperty::AnchorPoint, -1}, rest); !why.isEmpty())
+        return why;
+    if (layer.parentId != 0)
+        if (why = m_edits.setParent(null, layer.parentId, sync::AeParentMode::KeepValues); !why.isEmpty())
+            return why;
+    if (why = m_edits.setParent(layer.id, null, sync::AeParentMode::KeepValues); !why.isEmpty())
+        return why;
+    const QList<double> moved{rest[0] + delta[0], rest[1] + delta[1], rest[2] + delta[2]};
+    sync::AeKeyInterpolation ease;
+    ease.in = ease.out = QStringLiteral("bezier");
+    ease.inEase = ease.outEase = {sync::AeEase{0.0, 33.333333}};
+    ease.inTangent = ease.outTangent = {0.0, 0.0, 0.0};
+    ease.spatialContinuous = false;
+    for (const auto &[t, v] : {std::pair{before->t, rest}, std::pair{*time, moved}, std::pair{after->t, rest}}) {
+        if (why = m_edits.setKey(nullPos, t, v); !why.isEmpty())
+            return why;
+        if (why = m_edits.setInterpolation(nullPos, t, ease); !why.isEmpty())
+            return why;
+    }
+    if (offsetNull)
+        *offsetNull = true;
+    return {};
+}
+
+QString SceneViewModel::applyCameraPath(qint64 layerId, const QString &newCameraName, const camera::PathKeys &keys,
+                                        bool replaceInRange, qint64 *cameraId, QStringList *notes)
+{
+    if (cameraId)
+        *cameraId = 0;
+    if (const QString blocked = editBlocked(); !blocked.isEmpty())
+        return blocked;
+    if (m_transforming)
+        return QStringLiteral("a viewport drag is in progress");
+    if (m_scrub.active)
+        return QStringLiteral("a value is being dragged");
+    if (!m_edits.hasBase())
+        return QStringLiteral("no composition has been read");
+    using sync::AeEditProperty;
+    using sync::AeTarget;
+    m_edits.beginGroup();
+    const auto rollBack = [&](const QString &why) {
+        if (m_edits.groupChanged())
+            m_edits.undo();
+        m_edits.endGroup();
+        showPreview(true, selectedLayerIds());
+        emit editsChanged();
+        qCInfo(lcScene, "camera path refused: %s", qUtf8Printable(why));
+        return why;
+    };
+    qint64 camera = layerId;
+    if (camera == 0) {
+        QString why;
+        camera = m_edits.createLayer(sync::AeNewLayerKind::Camera, newCameraName, &why);
+        if (camera == 0)
+            return rollBack(why);
+    }
+    const sync::AePathCommitPlan plan = sync::planPathOnCamera(m_edits, camera, keys, replaceInRange);
+    if (!plan.ok())
+        return rollBack(plan.error);
+    for (const auto &[target, time] : plan.deletions)
+        if (const QString why = m_edits.deleteKey(target, time); !why.isEmpty())
+            return rollBack(why);
+    for (const sync::AePathKeyEdit &k : plan.keys) {
+        if (QString why = m_edits.setKey(k.target, k.time, k.value); !why.isEmpty())
+            return rollBack(why);
+        if (QString why = m_edits.setInterpolation(k.target, k.time, k.interpolation); !why.isEmpty())
+            return rollBack(why);
+    }
+    // What the path does not animate: the preview used the path's zoom and
+    // no rotation, so the camera gets those where it holds static values.
+    std::optional<sync::AeLayer> cam;
+    for (const sync::AeLayer &l : m_edits.preview().layers) // a temporary: copy the layer
+        if (l.id == camera)
+            cam = l;
+    QStringList extra;
+    if (cam) {
+        const sync::AeLayer &c = *cam;
+        const auto staticValue = [&](AeEditProperty p, const QList<double> &value, const QString &label) -> QString {
+            const sync::AeProperty &prop = sync::aeLayerProperty(c, p);
+            if (!prop.present)
+                return {};
+            bool same = prop.value.size() == value.size();
+            for (qsizetype i = 0; same && i < value.size(); ++i)
+                same = std::abs(prop.value[i] - value[i]) < 1e-6;
+            if (same)
+                return {};
+            if (prop.animated()) {
+                extra << QStringLiteral("%1 is animated in After Effects and was kept; the camera may not frame "
+                                        "exactly what the preview showed.").arg(label);
+                return {};
+            }
+            return m_edits.setValue(AeTarget{camera, p, -1}, value);
+        };
+        QString why;
+        if (keys.zoom.isEmpty() && keys.zoomValue > 0)
+            why = staticValue(AeEditProperty::Zoom, {keys.zoomValue}, QStringLiteral("Zoom"));
+        if (why.isEmpty())
+            why = staticValue(AeEditProperty::Orientation, {0, 0, 0}, QStringLiteral("Orientation"));
+        if (why.isEmpty())
+            why = staticValue(AeEditProperty::RotationX, {0}, QStringLiteral("X Rotation"));
+        if (why.isEmpty())
+            why = staticValue(AeEditProperty::RotationY, {0}, QStringLiteral("Y Rotation"));
+        if (why.isEmpty() && keys.roll.isEmpty())
+            why = staticValue(AeEditProperty::RotationZ, {keys.rollValue}, QStringLiteral("Z Rotation"));
+        if (why.isEmpty() && keys.depthOfField)
+            why = staticValue(AeEditProperty::DepthOfField, {1}, QStringLiteral("Depth of Field"));
+        if (why.isEmpty() && keys.depthOfField && keys.focusDistance.isEmpty() && keys.focusValue > 0)
+            why = staticValue(AeEditProperty::FocusDistance, {keys.focusValue}, QStringLiteral("Focus Distance"));
+        if (why.isEmpty() && keys.depthOfField && keys.aperture.isEmpty())
+            why = staticValue(AeEditProperty::Aperture, {keys.apertureValue}, QStringLiteral("Aperture"));
+        if (!why.isEmpty())
+            return rollBack(why);
+    }
+    m_edits.endGroup();
+    if (cameraId)
+        *cameraId = camera;
+    if (notes)
+        *notes = extra;
+    qCInfo(lcScene, "camera path applied to layer %lld: %d key(s), %d AE key(s) replaced",
+           static_cast<long long>(camera), static_cast<int>(plan.keys.size()), static_cast<int>(plan.deletions.size()));
+    return edited({});
+}
+
 QString SceneViewModel::setComponents(const QVariantList &objectIds, const QString &property, int dimension,
                                       int component, double value)
 {
@@ -1069,6 +1428,7 @@ QString SceneViewModel::dropObjects(const QVariantList &objectIds, qint64 target
 QString SceneViewModel::beginScrub(const QVariantList &objectIds, const QString &property, int dimension,
                                    int component)
 {
+    setPlaying(false);
     if (m_scrub.active)
         cancelScrub();
     if (const QString blocked = editBlocked(); !blocked.isEmpty())
@@ -1201,6 +1561,30 @@ bool SceneViewModel::selectionLocked() const
     });
 }
 
+bool SceneViewModel::canRedoEdit() const
+{
+    const CameraRigs *rigs = m_view->rigs();
+    return (rigs->canRedo() || m_edits.canRedo()) && !committing() && !m_transforming && !m_scrub.active;
+}
+
+void SceneViewModel::redoEdit()
+{
+    if (m_transforming || m_scrub.active || committing())
+        return;
+    // The step undone first of the two is redone first: the older one.
+    CameraRigs *rigs = m_view->rigs();
+    const bool rigFirst = rigs->canRedo() && (!m_edits.canRedo() || rigs->lastRedoSerial() < m_edits.lastRedoSerial());
+    if (rigFirst) {
+        rigs->redo();
+        return;
+    }
+    if (!m_edits.redo())
+        return;
+    m_nativeMergeKey.clear();
+    showPreview(true, selectedLayerIds());
+    emit editsChanged();
+}
+
 bool SceneViewModel::canUndoEdit() const
 {
     const CameraRigs *rigs = m_view->rigs();
@@ -1222,6 +1606,7 @@ void SceneViewModel::undoEdit()
     }
     if (committing() || !m_edits.undo())
         return;
+    m_nativeMergeKey.clear();
     showPreview(true, selectedLayerIds());
     emit editsChanged();
 }
@@ -1331,7 +1716,14 @@ void SceneViewModel::onWriteFailed(const QString &code, const QString &message)
 void SceneViewModel::finishVerification(const sync::AeCompSnapshot &after)
 {
     setCommitPhase(CommitPhase::None);
-    const sync::AeVerification v = m_edits.verify(after);
+    // New layers: the ids After Effects gave them.
+    QHash<qint64, qint64> created;
+    for (const QJsonValue &c : m_commitResult.value(QStringLiteral("created")).toArray()) {
+        const QJsonObject o = c.toObject();
+        created.insert(static_cast<qint64>(o.value(QStringLiteral("tempId")).toDouble()),
+                       static_cast<qint64>(o.value(QStringLiteral("layerId")).toDouble()));
+    }
+    const sync::AeVerification v = m_edits.verify(after, created);
     const int count = m_edits.editCount();
     QStringList lines;
     bool ok = v.ok;
@@ -2463,6 +2855,213 @@ QString SceneViewModel::editBlocked() const
     return {};
 }
 
+// --- RAF 3D's own layers (docs/decisions/0002) ------------------------------------------
+
+void SceneViewModel::setNativeStore(const QString &directory)
+{
+    flushNative();
+    m_nativeStore = sync::NativeStore(directory);
+    if (m_edits.hasBase()) {
+        loadNative();
+        showPreview(true, selectedLayerIds());
+    }
+    emit nativeChanged();
+}
+
+void SceneViewModel::loadNative()
+{
+    m_nativeSaveTimer.stop();
+    m_nativeUuid.clear();
+    m_nativeNextId = sync::kAeNativeIdMax;
+    m_nativeSaved.clear();
+    m_nativeProblem.clear();
+    m_nativeUnreadable = false;
+    m_nativeSaveFailed = false;
+    m_nativeMergeKey.clear();
+    if (!m_edits.hasBase())
+        return;
+    const QString uuid = m_nativeStore.find(m_edits.base().comp);
+    if (uuid.isEmpty() && !m_edits.nativeLayers().isEmpty())
+        m_edits.setNativeLayers({}); // another comp's layers stay with it
+    if (!uuid.isEmpty()) {
+        QString why;
+        const std::optional<sync::NativeCompData> data = m_nativeStore.load(uuid, &why);
+        if (data) {
+            m_edits.setNativeLayers(data->layers);
+            m_nativeUuid = uuid;
+            m_nativeNextId = data->nextId;
+            m_nativeSaved = nativeBytes(nullptr);
+            if (!why.isEmpty())
+                m_nativeProblem = tr("RAF 3D's layers of this comp were restored from their backup: %1").arg(why);
+            qCInfo(lcScene, "native: %d layers of comp %s loaded (%s)", static_cast<int>(data->layers.size()),
+                   qUtf8Printable(m_edits.base().comp.name), qUtf8Printable(uuid));
+        } else {
+            m_edits.setNativeLayers({});
+            m_nativeUnreadable = true;
+            m_nativeProblem = tr("RAF 3D's layers of this comp could not be read: %1").arg(why);
+            qCWarning(lcScene, "native: %s", qUtf8Printable(m_nativeProblem));
+        }
+    }
+    emit nativeChanged();
+}
+
+QByteArray SceneViewModel::nativeBytes(sync::NativeCompData *out) const
+{
+    sync::NativeCompData d;
+    d.fingerprint = sync::NativeCompFingerprint::of(m_edits.base().comp);
+    d.layers = m_edits.nativeLayers();
+    d.nextId = m_nativeNextId;
+    const QByteArray bytes = QJsonDocument(sync::nativeCompDataToJson(d)).toJson(QJsonDocument::Compact);
+    if (out)
+        *out = std::move(d);
+    return bytes;
+}
+
+void SceneViewModel::flushNative()
+{
+    m_nativeSaveTimer.stop();
+    if (!m_edits.hasBase())
+        return;
+    sync::NativeCompData d;
+    const QByteArray bytes = nativeBytes(&d);
+    if (bytes == m_nativeSaved || (d.layers.isEmpty() && m_nativeUuid.isEmpty()))
+        return;
+    // An unreadable stored file is kept as it is (m_nativeUuid stays empty):
+    // new layers are saved as data of their own, which find() prefers.
+    if (m_nativeUuid.isEmpty())
+        m_nativeUuid = sync::NativeStore::newUuid();
+    d.uuid = m_nativeUuid;
+    d.savedAt = QDateTime::currentDateTimeUtc();
+    const QString why = m_nativeStore.save(d);
+    if (!why.isEmpty()) {
+        m_nativeProblem = tr("RAF 3D's layers were not saved: %1").arg(why);
+        m_nativeSaveFailed = true;
+        qCWarning(lcScene, "native: %s", qUtf8Printable(why));
+        emit nativeChanged();
+        return;
+    }
+    m_nativeSaved = bytes;
+    if (m_nativeSaveFailed) {
+        m_nativeSaveFailed = false;
+        m_nativeProblem.clear();
+        emit nativeChanged();
+    }
+}
+
+void SceneViewModel::settleNative()
+{
+    // Only when nothing but RAF 3D's own layers is pending: AE edits keep
+    // their undo steps.
+    if (m_edits.hasEdits())
+        return;
+    m_edits.setNativeLayers(m_edits.nativeLayers()); // clears the undo history
+    m_nativeMergeKey.clear();
+    flushNative();
+    emit undoChanged();
+}
+
+QString SceneViewModel::editNative(const std::function<QString(sync::AeEditSession &, sync::NativeRigWrite &)> &edit,
+                                   const QString &mergeKey)
+{
+    if (const QString blocked = editBlocked(); !blocked.isEmpty())
+        return blocked;
+    if (!m_edits.hasBase())
+        return tr("open a composition first");
+    if (m_transforming || m_scrub.active)
+        return tr("finish the drag first");
+    constexpr qint64 kMergeMs = 1000;
+    const bool amend = !mergeKey.isEmpty() && mergeKey == m_nativeMergeKey && m_nativeMergeClock.isValid() &&
+                       m_nativeMergeClock.elapsed() < kMergeMs && m_edits.canUndo() &&
+                       m_edits.lastUndoSerial() == m_nativeMergeSerial;
+    const quint64 before = m_edits.lastUndoSerial();
+    const auto layersNow = [this] {
+        QJsonArray a;
+        for (const AeLayer &l : m_edits.nativeLayers())
+            a.append(sync::aeLayerToJson(l));
+        return QJsonDocument(a).toJson(QJsonDocument::Compact);
+    };
+    const QByteArray layersBefore = layersNow();
+    if (!amend)
+        m_nativeMergeStart = layersBefore;
+    QStringList notes;
+    sync::NativeRigWrite write;
+    write.frameDuration = m_edits.base().comp.frameDurationExact;
+    write.now = m_edits.editTime() ? m_edits.editTime() : m_edits.base().comp.currentTimeExact;
+    write.nextId = &m_nativeNextId;
+    write.notes = &notes;
+    m_edits.beginGroup(amend);
+    const QString why = edit(m_edits, write);
+    m_edits.endGroup();
+    if (!why.isEmpty() && !amend && m_edits.lastUndoSerial() != before)
+        m_edits.dropLastStep();
+    // A step (or a merged gesture) that ends where it started is no step.
+    const bool pushed = amend || m_edits.lastUndoSerial() != before;
+    if (why.isEmpty() && pushed && layersNow() == m_nativeMergeStart) {
+        m_edits.dropLastStep();
+        m_nativeMergeStart.clear();
+    }
+    if (!why.isEmpty())
+        qCInfo(lcScene, "native edit refused: %s", qUtf8Printable(why));
+    m_nativeMergeKey = why.isEmpty() ? mergeKey : QString();
+    m_nativeMergeSerial = m_edits.lastUndoSerial();
+    m_nativeMergeClock.restart();
+    if (!notes.isEmpty() && m_status)
+        m_status(notes.join(QStringLiteral("; ")));
+    showPreview(true, selectedLayerIds());
+    emit editsChanged();
+    return why;
+}
+
+QString SceneViewModel::rigOfObject(qint64 objectId) const
+{
+    // Pending and RAF 3D layers are not linked (no hostLayerId): the
+    // import's own table knows them.
+    const qint64 layer = m_objectForLayer.key(ObjectId(objectId), 0);
+    return layer != 0 ? m_view->rigs()->rigOfLayer(layer) : QString();
+}
+
+QVariantList SceneViewModel::unattachedNative() const
+{
+    QVariantList out;
+    if (!m_edits.hasBase())
+        return out;
+    for (const sync::NativeCompSummary &s : m_nativeStore.list()) {
+        if (s.uuid == m_nativeUuid || s.layerCount == 0)
+            continue;
+        out << QVariantMap{{QStringLiteral("uuid"), s.uuid},
+                           {QStringLiteral("project"), s.fingerprint.projectPath.isEmpty()
+                                                           ? s.fingerprint.projectName
+                                                           : s.fingerprint.projectPath},
+                           {QStringLiteral("comp"), s.fingerprint.compName},
+                           {QStringLiteral("rigs"), s.rigCount},
+                           {QStringLiteral("layers"), s.layerCount},
+                           {QStringLiteral("savedAt"), s.savedAt.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm"))},
+                           {QStringLiteral("sameSize"), s.fingerprint.width == m_edits.base().comp.width &&
+                                                            s.fingerprint.height == m_edits.base().comp.height &&
+                                                            std::abs(s.fingerprint.pixelAspect -
+                                                                     m_edits.base().comp.pixelAspect) < 1e-9}};
+    }
+    return out;
+}
+
+QString SceneViewModel::attachNative(const QString &uuid)
+{
+    if (!m_edits.hasBase())
+        return tr("open a composition first");
+    if (!m_edits.nativeLayers().isEmpty())
+        return tr("this comp has RAF 3D layers of its own");
+    if (const QString blocked = editBlocked(); !blocked.isEmpty())
+        return blocked;
+    flushNative();
+    if (const QString why = m_nativeStore.attach(uuid, m_edits.base().comp); !why.isEmpty())
+        return why;
+    loadNative();
+    showPreview(true, selectedLayerIds());
+    emit editsChanged();
+    emit undoChanged();
+    return {};
+}
+
 // --- Recovery ----------------------------------------------------------------------
 
 void SceneViewModel::setRecoveryFile(const QString &path)
@@ -2533,8 +3132,11 @@ QString SceneViewModel::restoreRecovery()
     if (!error.isEmpty())
         return error;
     const sync::AeCompSnapshot current = m_edits.base();
+    const QList<AeLayer> native = m_edits.nativeLayers(); // kept with their comp, not in the recovery file
     m_edits = std::move(restored);
     const sync::AeRebaseResult r = m_edits.rebase(current); // what AE changed while RAF 3D was closed
+    if (!native.isEmpty())
+        m_edits.setNativeLayers(native);
     m_recovery = {};
     qCInfo(lcScene, "recovery: restored %d edits (%d could not be)", m_edits.editCount(),
            static_cast<int>(failed.size()));
@@ -2588,6 +3190,7 @@ void SceneViewModel::saveRecovery()
 void SceneViewModel::prepareToClose(bool keepEdits)
 {
     m_recoveryTimer->stop();
+    flushNative();
     if (!keepEdits && m_edits.hasEdits()) {
         qCInfo(lcScene, "closing: discarding %d pending edits", m_edits.editCount());
         m_edits.discard();
@@ -2640,6 +3243,7 @@ std::optional<viewport::GizmoFrame> SceneViewModel::gizmoFrame(bool local, QStri
 
 QString SceneViewModel::beginTransform()
 {
+    setPlaying(false);
     if (m_transforming)
         return {};
     if (const QString blocked = editBlocked(); !blocked.isEmpty())
@@ -2713,10 +3317,8 @@ QString SceneViewModel::updateTransform(viewport::GizmoTool tool, const viewport
             continue;
         }
         approximate = approximate || e.approximate;
-        for (const sync::AeValueChange &c : std::as_const(e.changes)) {
-            if (const QString why = m_edits.setValue(c.target, c.value); !why.isEmpty())
-                problems.append(why);
-        }
+        if (const QString why = applyLayerChanges(*layer, e.changes); !why.isEmpty())
+            problems.append(why);
     }
     if (approximate)
         problems.append(QStringLiteral("a parent is scaled unevenly, so the rotation is the closest one After "

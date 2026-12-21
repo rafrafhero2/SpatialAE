@@ -759,4 +759,25 @@ bool SceneSerializer::fromBytes(const QByteArray &bytes, SceneData *target, QStr
     return fromJson(doc.object(), target, error);
 }
 
+QJsonArray SceneSerializer::animationToJson(const anim::AnimationContainer &animation)
+{
+    return writeAnimation(animation);
+}
+
+std::optional<anim::AnimationContainer> SceneSerializer::animationFromJson(const QJsonArray &json, QString *error)
+{
+    Reader r;
+    AnimationContainer a = readAnimation(r, json, QStringLiteral("animation"));
+    if (!r.failed()) {
+        if (const QStringList problems = a.validate(); !problems.isEmpty())
+            r.fail(QStringLiteral("animation"), problems.join(QStringLiteral("; ")));
+    }
+    if (r.failed()) {
+        if (error)
+            *error = r.error;
+        return std::nullopt;
+    }
+    return a;
+}
+
 } // namespace raf3d::scene

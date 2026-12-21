@@ -2,6 +2,7 @@
 
 #include "Sync/AeCompSnapshot.h"
 
+#include <QtCore/QHash>
 #include <QtCore/QJsonObject>
 #include <QtCore/QMap>
 #include <QtCore/QSet>
@@ -129,6 +130,13 @@ struct AeKeyInterpolation
     QString out = QStringLiteral("linear");
     // One per temporal dimension, influence 0.1-100 %. Empty: leave AE's.
     QList<AeEase> inEase, outEase;
+    // Spatial properties (Position, Point of Interest / Anchor Point, not
+    // separated): the path's tangents, relative to the key, one number per
+    // dimension. Empty: leave AE's. Setting them turns AE's spatial
+    // auto-Bezier off, so AE keeps them.
+    QList<double> inTangent, outTangent;
+    // Key flags (AEGP_KeyframeFlag_*). Unset: leave AE's.
+    std::optional<bool> temporalContinuous, temporalAutoBezier, spatialContinuous;
     bool operator==(const AeKeyInterpolation &) const = default;
 };
 
@@ -147,6 +155,9 @@ enum class AeParentMode {
     // AE's parent pick whip does. Refused when they cannot be exact.
     KeepPosition,
 };
+
+// A layer the commit creates.
+enum class AeNewLayerKind { Camera, Null };
 
 struct AeCommitPlan
 {
@@ -203,6 +214,14 @@ public:
     // A value at the comp's current time: static properties get the value,
     // keyed ones a keyframe at the current time.
     QString setValue(const AeTarget &target, const QList<double> &value);
+    // The time setValue() keys keyed properties at: RAF 3D's playhead.
+    // Unset: the comp's current time as read. Not part of the edits (no
+    // undo step); a new read keeps it.
+    void setEditTime(std::optional<AeTime> time) { m_editTime = time; }
+    [[nodiscard]] std::optional<AeTime> editTime() const
+    {
+        return m_editTime ? m_editTime : m_base.comp.currentTimeExact;
+    }
     QString setKey(const AeTarget &target, AeTime time, const QList<double> &value);
     QString deleteKey(const AeTarget &target, AeTime time);
     QString setInterpolation(const AeTarget &target, AeTime time, const AeKeyInterpolation &interpolation);
@@ -219,6 +238,52 @@ public:
     // Moves layers (in their current relative order) to `index` (0 = top)
     // of the stack as it is after the other edits.
     QString moveLayers(const QList<qint64> &layerIds, int index);
+
+    // --- New layers: a two-node camera or a 3D null the commit creates, at
+    // the top of the stack. Until the commit it has a temporary negative id
+    // and takes edits like any other layer (its values start at After
+    // Effects' defaults for a new layer); undo removes it. The commit creates
+    // it and applies its edits in the same undo step. Returns its id, or 0
+    // and why it is refused.
+    qint64 createLayer(AeNewLayerKind kind, const QString &name, QString *why = nullptr);
+    [[nodiscard]] static bool isNewLayer(qint64 layerId) { return layerId < 0; }
+    // New layers the commit creates (native layers are not counted).
+    [[nodiscard]] int newLayerCount() const
+    {
+        return static_cast<int>(m_state.created.size() - m_state.native.size());
+    }
+
+    // --- Native layers (docs/decisions/0002, D1): RAF 3D's own layers (camera
+    // rig parts, control nulls), held as new layers that plan() never sends.
+    // Edits, undo and redo treat them like any layer; a new read of the same
+    // comp (setBase) and discard() keep them as they are; editCount(),
+    // hasEdits(), describe(), plan() and verify() leave them and their edits
+    // out. They carry the "native" flag. Ids are negative and chosen by the
+    // caller, which never reuses one. An After Effects layer cannot be
+    // parented to a native layer (After Effects does not have it).
+    // Native ids are at most kNativeIdMax, apart from the commit's
+    // temporary ids (-1, -2, ...).
+    static constexpr qint64 kNativeIdMax = kAeNativeIdMax;
+    // Nulls get Anchor Point 0 (they pivot on their Position); a camera is
+    // two-node (aims at its Point of Interest) or one-node.
+    // `tags` (each starting with kNativeTagPrefix) are kept in the layer's
+    // flags: what the layer is to RAF 3D (a rig part, ...).
+    static constexpr const char *kNativeTagPrefix = "raf:";
+    // separatePosition: X, Y and Z Position are separate properties (each
+    // keyed on its own, as AE's "Separate Dimensions").
+    QString createNativeLayer(AeNewLayerKind kind, const QString &name, qint64 id, bool twoNodeCamera = true,
+                              const QStringList &tags = {}, bool separatePosition = false);
+    // Replaces a native layer's tags, as one undo step.
+    QString setNativeTags(qint64 id, const QStringList &tags);
+    // Removes native layers and every edit on them, as one undo step. Refused
+    // when a layer that stays is parented to one of them.
+    QString removeNativeLayers(const QList<qint64> &ids);
+    [[nodiscard]] bool isNativeLayer(qint64 layerId) const { return m_state.native.contains(layerId); }
+    // The native layers with their edits applied (the form they are saved in).
+    [[nodiscard]] QList<AeLayer> nativeLayers() const;
+    // Replaces the native layers (loading a comp's saved ones). Not an undo
+    // step; clears the undo and redo history.
+    void setNativeLayers(const QList<AeLayer> &layers);
 
     // Settings as they will be after the commit.
     [[nodiscard]] QString nameAfterEdits(qint64 layerId) const; // the name AE will show
@@ -238,14 +303,24 @@ public:
     [[nodiscard]] QString whyNoKeyEdits(const AeTarget &target) const;
 
     bool undo();
+    // Goes back to the state before the last step, as undo() but kept off
+    // the redo list (a step that changed nothing in the end).
+    bool dropLastStep();
     [[nodiscard]] bool canUndo() const { return !m_undo.isEmpty(); }
+    // Redoes the last undone step. Any new edit clears what can be redone.
+    bool redo();
+    [[nodiscard]] bool canRedo() const { return !m_redo.isEmpty(); }
+    // The serial the step redo() would redo had (0: none).
+    [[nodiscard]] quint64 lastRedoSerial() const { return m_redoSerials.isEmpty() ? 0 : m_redoSerials.last(); }
     // The undo::nextUndoSerial() number of the step undo() would undo (0: none).
     [[nodiscard]] quint64 lastUndoSerial() const { return m_undoSerials.isEmpty() ? 0 : m_undoSerials.last(); }
     // Groups: all changes from beginGroup() to endGroup() form one undo step
     // (a viewport drag that sets values many times). groupChanged() says
     // whether the open group changed anything, so a cancelled drag can be
     // undone in one step.
-    void beginGroup();
+    // amendLastStep: the changes join the last undo step instead (a steering
+    // gesture continuing); ignored when there is none.
+    void beginGroup(bool amendLastStep = false);
     void endGroup();
     [[nodiscard]] bool inGroup() const { return m_groupOpen; }
     [[nodiscard]] bool groupChanged() const { return m_groupOpen && m_groupPushed; }
@@ -273,7 +348,10 @@ public:
     [[nodiscard]] AeCommitPlan plan(const QString &label) const;
     // Compares a read made after the commit with the request and with
     // everything RAF 3D did not change.
-    [[nodiscard]] AeVerification verify(const AeCompSnapshot &after) const;
+    // `created` maps the temporary ids of new layers to the ids After
+    // Effects gave them (the ae.applyEdits result's "created").
+    [[nodiscard]] AeVerification verify(const AeCompSnapshot &after,
+                                        const QHash<qint64, qint64> &created = {}) const;
     // A new read of the same comp while edits are pending. Edits on layers
     // AE deleted are dropped (stale). An edit whose target AE changed (its
     // static value, keyframes, expression, lock, or the layer's parent)
@@ -331,10 +409,20 @@ private:
         QMap<qint64, bool> video;
         QMap<qint64, bool> locks;
         QList<qint64> order; // empty: AE's order
+        QList<AeLayer> created; // new layers, oldest first (negative ids)
+        QSet<qint64> native;    // created layers that are native (kept, never committed)
     };
+    // The state without native layers and the edits on them.
+    [[nodiscard]] State withoutNative() const;
+    [[nodiscard]] bool touchesNative(qint64 layerId) const { return m_state.native.contains(layerId); }
     using SettingKey = std::pair<qint64, AeLayerSetting>; // layer 0 for Order
 
     [[nodiscard]] const AeLayer *layer(qint64 id) const;
+    // New layers on top of `snap`'s stack, and back.
+    void addCreatedTo(AeCompSnapshot &snap) const;
+    static void stripCreated(AeCompSnapshot &snap);
+    qint64 addCreated(AeNewLayerKind kind, const QString &name, qint64 id, QString *why);
+    AeRebaseResult rebaseImpl(const AeCompSnapshot &newBase);
     [[nodiscard]] QString checkValue(const AeTarget &target, const QList<double> &value) const;
     [[nodiscard]] QList<AeKeyframe> baseKeyframes(const AeTarget &target) const;
     [[nodiscard]] QList<double> baseValue(const AeTarget &target) const;
@@ -357,6 +445,9 @@ private:
     State m_state;
     QList<State> m_undo;
     QList<quint64> m_undoSerials; // one per m_undo step
+    QList<State> m_redo;          // undone steps, most recent last
+    QList<quint64> m_redoSerials; // their serials
+    std::optional<AeTime> m_editTime;
     bool m_groupOpen = false;
     bool m_groupPushed = false;
     QMap<AeTarget, QString> m_conflicts;     // property edit -> what AE changed

@@ -103,6 +103,15 @@ interpolation rules as measured in AE 26.3, frame-rate and timecode
 conversion, and expression state. Expressions are stored, not evaluated.
 Details: [animation.md](animation.md).
 
+`KeyEditing` edits keys the way After Effects does, on `anim::Keyframe`
+lists: Easy Ease (in, out, both; 33⅓ % influence, speed 0), Linear, Hold,
+ease shapes as multiples of a segment's average speed (the Snappy Pop,
+Smooth Settle and Strong Overshoot presets; negative speeds are refused on
+spatial and orientation channels), copying an ease between keys, and the
+Graph Editor's value and speed curves with their Bezier handles. A handle
+drag changes only a side's influence and speed (`dragGraphHandle`), so the
+result is AE's own temporal ease representation and commits unchanged.
+
 ## Coordinate and camera math (`core/Math`, `core/Camera`)
 
 The only place that converts between After Effects and RAF 3D space:
@@ -124,7 +133,7 @@ Three cameras are kept apart (CLAUDE.md §11):
 | Camera | Where | Changed by | Reaches After Effects |
 | --- | --- | --- | --- |
 | Navigation camera | `viewport::OrbitView` in `ViewportController` | orbit, pan, zoom, frame, presets, bookmarks | never |
-| Camera rig | `camera::CameraRig` in `ui::CameraRigs` | navigating while looking through it, the rig panel | only by Apply to AE camera (below) |
+| Camera rig | `camera::CameraRig` in `ui::CameraRigs` | navigating while looking through it, the Inspector, its keys (Timeline, Graph Editor) | only by Apply or Write Keys (below) |
 | AE camera | a `SceneData` camera object (the AE layer) | pending edits (Inspector, gizmo) and Commit | on Commit only |
 
 `ViewportController.camera` says what the view looks through: `free`,
@@ -134,7 +143,7 @@ navigating then leaves it for the free view, so the AE camera never moves.
 Looking through a rig makes navigation steer the rig in its own way
 (`camera::orbitRig`, `panRig`, `dollyRig`, `turnHead`, `flyRig`).
 
-Rigs (Free, Orbit, Advanced; see `core/Camera/CameraRig.h` for the
+Rigs (Free, Orbit, Advanced and Path; see `core/Camera/CameraRig.h` for the
 conventions) and view bookmarks are not part of `SceneData`: they are RAF
 3D's own, saved per comp (project path and comp id) in
 `%LOCALAPPDATA%\RAF3D\cameras.json` (`camera::CameraSetup`, versioned
@@ -142,8 +151,69 @@ JSON, read leniently). Test runs (`--smoke-test`, `--no-ae-link`) save
 none. A rig can aim at a layer by its AE layer id, so it follows the layer
 through renames, reorders and time changes.
 
-**Apply to AE camera** (`ViewportController::applyRigToAeCamera`) is the
-one way a rig reaches After Effects: `sync::aeMatchCamera` solves the AE
+**Motion paths are a rig mode.** A Path rig carries a `camera::CameraPath`
+(points, tangents, timing, aim): the camera follows the spline. Animation
+presets (`CameraRigs::applyRigPreset`) turn the selected rig into a Path rig
+from its pose at the playhead (or rebuild a Path rig's path from its start);
+`camera::fitPathSpan` keeps a new path inside the comp. Camera setup JSON
+version 2 keeps a rig's path inside the rig; version 1's separate "paths"
+are read as Path rigs.
+
+**Rig animation** (`core/Camera/RigAnimation`). A rig's values can be keyed:
+`CameraRig::animation` is an ordinary `anim::AnimationContainer` (one
+channel per `camera::rigParams()` value: position, pan, tilt, target point,
+azimuth, elevation, distance, truck, pedestal, head pan and tilt, roll,
+zoom, focus distance, aperture, path progress), sampled with After Effects'
+rules (`rigAtTime`), serialized with `SceneSerializer`'s animation format.
+`rigWithEdit` keys a changed keyed value at the playhead, so the Inspector
+and the viewport key a rig the way After Effects keys a property.
+`rigPoseAt` gives the pose at any time (a Path rig: its path, or its keyed
+Progress along it). `bakeRigKeys` turns any rig animation into one linear
+Position and Point of Interest key per frame (plus Zoom, Z Rotation and
+depth of field keys when they change) for After Effects; it is only used
+after the user agrees, because it flattens the rig's eases.
+
+**Keyframe editing** (`ui::KeyframeEditor`, `SceneViewModel.keys`) is one
+selection and one set of edits for both kinds of keys: AE keys (pending
+`AeEditSession` edits that keep every ease, tangent and flag not changed,
+undone by Edit > Undo, written on Commit) and rig keys (`CameraRigs`, RAF
+3D's own history). Ids: channels `L|<layer>|<property>|<dimension>` and
+`R|<rig>|<param>`, keys `<channel>@<seconds>`. It serves the Timeline's
+twirled-open rows, retiming, copy / paste / delete, the ease commands (F9
+family) and the Graph Editor (`graph()`, handle drags as one undo step). An
+edit touching both kinds of keys is two undo steps.
+
+**Native layers** (ADR 0002). `AeEditSession` holds RAF 3D's own layers as
+pending new layers marked native (ids at or below
+`AeEditSession::kNativeIdMax`, flag `native`): they take every edit, undo and
+redo like AE layers, survive Discard and new reads of the same comp, and are
+never part of `plan()`, `verify()`, `describe()`, the edit count or the
+recovery file; an AE layer cannot be parented to one. `sync::rigLayerChain`
+/ `createRigLayers` (`core/Sync/AeRigLayers`) express a rig as its AE layer
+chain (Root, Pan / Azimuth / Elevation / Head nulls, camera) with one AE
+property per control (`rigControlMaps`, `anim::affineKeys`).
+`core/Sync/NativeRigs` keeps a rig's identity and mode on its layers as
+`raf:` tags and reads, creates, writes and removes whole rigs.
+`SceneViewModel` loads a comp's native layers from `sync::NativeStore`
+(`<data>/native/<uuid>.json`, matched by project path, comp id, size and
+pixel aspect) when the comp is shown, saves them 0.4 s after a change and
+when the comp changes or RAF 3D closes, and makes every native change one
+undo step (`editNative`; changes with the same merge key less than a second
+apart join one step, and a step that ends where it started is dropped).
+`CameraRigs` is the adapter: native rigs are read from the layers at the
+playhead (`refreshNative`) and every change made through its API is written
+to them (`writeThrough`), so the Inspector, viewport steering and the rig
+list work unchanged. Path rigs stay in `cameras.json` until Phase C. Edit >
+Redo Edit redoes the older of the two histories' undone steps.
+
+**Write Keys** (`ViewportController::writeRigToAeCamera`) puts a rig's
+animation on an AE camera as pending keyframe edits: a Path rig's path as
+one key per point (`camera::pathKeys`, its tangents and eases), other
+animation only with the user's consent as baked per-frame keys
+(`rigWriteInfo` says which, and how many frames).
+
+**Apply to AE camera** (`ViewportController::applyRigToAeCamera`) sets an
+AE camera to a rig's view at the playhead: `sync::aeMatchCamera` solves the AE
 camera's Position, Point of Interest, X/Y/Z Rotation (Orientation kept) and
 Zoom so its imported world matrix equals the rig's pose, also under a parent
 (approximate only under an unevenly scaled parent).
@@ -153,8 +223,8 @@ or nothing, so Commit writes them and Ctrl+Z undoes them.
 **Undo.** Pending AE edits (`AeEditSession`) and rig changes (`CameraRigs`)
 keep separate histories; each step carries a number from
 `undo::nextUndoSerial()`, and Edit > Undo undoes whichever history holds
-the newest step. A rig value dragged in the panel, or a rig steered in the
-viewport, is one step while it keeps changing.
+the newest step. A rig value dragged in the Inspector, or a rig steered in
+the viewport, is one step while it keeps changing.
 
 ## QML module layout
 
@@ -175,8 +245,9 @@ view models as required properties; none holds scene state.
 | `ConnectionIndicator` | link state pill; popup with plug-in, CEP panel, live sync, project, test | `AppViewModel`, `SceneViewModel.syncStatus` |
 | `SceneHierarchyPanel` | layers as a tree, kind icons, eye and lock toggles, inline rename, drag to reorder or parent, context menu, edits, warnings | `SceneTreeModel`; edits through `SceneViewModel` (`renameObject`, `setLayerSwitch`, `dropObjects`, `arrangeSelection`, `setParents`) |
 | `ViewportPanel` | Qt Quick 3D view (perspective and orthographic cameras); transform and view toolbars, camera switcher, bookmarks, gizmo, box select, labels, axis indicator, preview chip | `ViewportController` (navigation, `pickAt`, `selectInRect`, `gizmo*`, `labels`, `axes`, `camera`, `cameraChoices`, `switchTo`, `newRig`, bookmarks), `DrawingGeometry` |
-| `CameraRigPanel` | the rig looked through: mode, target, look-at, boom / camera parameters, lens (zoom, angle of view, focal length) | `CameraRigs` (`rig`, `setRigValue`, `setRigMode`, `setRigTarget`, `renameRig`, `duplicateRig`, `deleteRig`) |
-| `TimelinePanel` | ruler, layer spans, keyframes, read-time playhead | `SceneViewModel.timeline`, `timecodeAt` |
+| `TimelinePanel` | ruler, layer spans, keyframes, playhead (scrub, play, frame steps), rig tracks, tracks twirled open to their animated properties (select, drag to retime), the edited motion path's span and points; the Graph Editor in place of the tracks | `SceneViewModel.timeline`, `time`, `setTime`, `playing`, `timecodeAt`; `KeyframeEditor` (`rows`, `trackKeys`, `rigTracks`, `select*`, `moveSelected`); `CameraRigs` path API |
+| `GraphEditor` | value or speed graph of the chosen properties, keys, Bezier handles of selected keys (drag, Shift lock, readout), box select, the one-click eases and presets, copy / paste ease | `KeyframeEditor` (`graph`, `beginHandleDrag` / `dragHandle` / `endHandleDrag` / `cancelHandleDrag`, `applyEase`, `copyEase`, `pasteEase`) |
+| `RigInspector` | the selected rig (`CameraRigs.selectedRig`) in the Inspector: mode (Free, Orbit, Advanced, Motion Path), animation preset and Preview, target, values with stopwatches and key navigation, the motion path (timing, aim, lens, points), lens and depth of field, Write Keys / Apply to an AE camera (asking before baked keys) | `CameraRigs` (`rig`, `setRigValue`, `setRigMode`, `setRigAnimated`, `toggleRigKey`, `goToRigKey`, `applyRigPreset`, path API), `ViewportController` (`writeRigToAeCamera`, `rigWriteInfo`, `applyRigToAeCamera`) |
 | `InspectorPanel` | properties of the selection (one layer, or what several share) or the comp, editing | `SceneViewModel.inspectorSections`; rows carry `objectIds`, edits through `setComponents`, `setColor`, `setParents`, `setLayerSwitch`, `renameObject`; dragged numbers through `beginScrub` / `scrubBy` / `endScrub` / `cancelScrub` (one undo group, preview at most every 33 ms). Sections and rows are repeated by count and read their data by index, so a new selection or edit updates the existing rows instead of re-creating them; each row loads only the editor its kind needs |
 | `PreferencesDialog` | General, Viewport and Shortcuts tabs (key capture, conflicts, reset) | `AppSettings`, `ShortcutRegistry` |
 | `StatusBar` | messages, problems, pending edits, live sync | both view models |
@@ -286,10 +357,35 @@ and animation timings come from `Theme`.
 - `tst_sceneviewmodel` (`cameraRigsNeverTouchTheScene`): through the
   viewport controller, AE cameras and every rig mode are looked through,
   steered, switched and bookmarked with no pending edit and every layer's
-  world matrix unchanged; a rig aimed at a layer follows it; rigs and
-  bookmarks are kept per comp. `rigAppliedToAeCameraAndUndoOrder`: Apply
+  world matrix unchanged (rigs are RAF 3D's own layers); a rig aimed at a
+  layer is placed where the layer is and aimed again on request; rigs (in
+  the native store) and bookmarks are kept per comp.
+  `nativeRigsMigrateRedoAndOpen`: rigs of an older `cameras.json` become
+  native layers once (backup kept, no undo step, Path rigs left), redo, the
+  stopwatch keying a layer, a rig's layer opening its rig, and reload. `rigAppliedToAeCameraAndUndoOrder`: Apply
   makes both AE cameras see the rig's view, and Edit > Undo walks back rig
   changes and AE edits in the order they were made.
+- `tst_controlnullmath`: proofs for automatic control nulls
+  ([ADR 0002](decisions/0002-native-camera-rigs.md), D5): a null with Anchor
+  Point = Position is the identity at any pixel aspect and under any parent;
+  with Easy Ease control keys the world position and orientation equal the
+  request at each edit and the base elsewhere, and velocity and angular
+  velocity are continuous; linear keys are caught as a jump; a turn under a
+  non-uniformly scaled parent is reported as not exact.
+- `tst_rigaelayers`: a rig as After Effects layers (ADR 0002, D4): the layer
+  chain of every mode equals the rig's pose at PAR 1.0, 0.9091 and 1.3333
+  (also AE's exact-vertical look-at), every control map matches the chain,
+  mapped keys sample the same, and native layers in an edit session import
+  to the rig's camera, stay out of plan / count / describe, survive Discard
+  and new reads of the same comp, undo and redo, and refuse AE layers as
+  children.
+- `tst_nativerigs`: native rigs on layers (ADR 0002): every mode read back
+  equal at three pixel aspects, keyed rigs sampling like the rig each frame,
+  steering writing values or keys with undo / redo, mode changes keeping the
+  pose, keys and Root transform (refused under a parent), names and target
+  tags, the layer JSON round trip, native layers out of the recovery file,
+  merged undo steps, and the native store (same-comp attach, backup
+  fallback).
 - `tst_preferences`: the shortcut registry (unique valid defaults, changes,
   conflicts and replacing, reserved keys, key presses to sequences, saving
   and ignoring a hand-edited file) and the settings (ranges, saving).

@@ -290,13 +290,20 @@ int Application::exec(int &argc, char **argv)
     m_shortcuts = std::make_unique<ui::ShortcutRegistry>(settingsFile);
     // Camera rigs and bookmarks are RAF 3D's own, kept per comp beside the
     // settings (never in the AE project). Test runs keep none.
-    m_sceneViewModel->view()->setCameraStorage(
-        testRun ? QString() : QDir(dataRoot()).filePath(QStringLiteral("cameras.json")));
+    // RAF 3D's own layers (native camera rigs) are kept per comp in
+    // native/, one file each (docs/decisions/0002, D7).
+    const QString keep = !m_commandLine.options.dataDirectory.isEmpty()
+                             ? QDir(m_commandLine.options.dataDirectory).absolutePath()
+                             : (testRun ? QString() : dataRoot());
+    m_sceneViewModel->setNativeStore(keep.isEmpty() ? QString() : QDir(keep).filePath(QStringLiteral("native")));
+    m_sceneViewModel->view()->setCameraStorage(keep.isEmpty() ? QString()
+                                                              : QDir(keep).filePath(QStringLiteral("cameras.json")));
     {
         ui::AppSettings *settings = m_settings.get();
         ui::SceneViewModel *scene = m_sceneViewModel.get();
         auto apply = [settings, scene] {
             scene->setParentLinks(settings->showParentLinks());
+            scene->setOffsetNulls(settings->offsetNulls());
             scene->view()->setSnapSteps(settings->snapMove(), settings->snapRotate(), settings->snapScale());
         };
         apply();

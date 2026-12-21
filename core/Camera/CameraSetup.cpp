@@ -1,5 +1,7 @@
 #include "Camera/CameraSetup.h"
 
+#include "Serialization/SceneSerializer.h"
+
 #include <QtCore/QJsonArray>
 #include <QtCore/QUuid>
 
@@ -40,6 +42,18 @@ QString label(const QJsonObject &o, int index)
 
 } // namespace
 
+const CameraPath *CameraSetup::path(const QString &id) const
+{
+    const CameraRig *r = rig(id);
+    return r && r->mode == RigMode::Path ? &r->path : nullptr;
+}
+
+CameraPath *CameraSetup::path(const QString &id)
+{
+    CameraRig *r = rig(id);
+    return r && r->mode == RigMode::Path ? &r->path : nullptr;
+}
+
 const CameraRig *CameraSetup::rig(const QString &id) const
 {
     for (const CameraRig &r : rigs)
@@ -68,7 +82,7 @@ QJsonObject cameraSetupToJson(const CameraSetup &setup)
 {
     QJsonArray rigs;
     for (const CameraRig &r : setup.rigs) {
-        rigs.append(QJsonObject{
+        QJsonObject o{
             {QStringLiteral("id"), r.id},
             {QStringLiteral("name"), r.name},
             {QStringLiteral("mode"), rigModeName(r.mode)},
@@ -88,7 +102,20 @@ QJsonObject cameraSetupToJson(const CameraSetup &setup)
             {QStringLiteral("roll"), r.roll},
             {QStringLiteral("zoom"), r.zoom},
             {QStringLiteral("flyStep"), r.flyStep},
-        });
+            {QStringLiteral("depthOfField"), r.depthOfField},
+            {QStringLiteral("focusDistance"), r.focusDistance},
+            {QStringLiteral("aperture"), r.aperture},
+            {QStringLiteral("progress"), r.progress},
+        };
+        if (!r.path.points.isEmpty()) {
+            CameraPath p = r.path;
+            p.id = r.id;
+            p.name = r.name;
+            o.insert(QStringLiteral("path"), cameraPathToJson(p));
+        }
+        if (!r.animation.isEmpty())
+            o.insert(QStringLiteral("animation"), scene::SceneSerializer::animationToJson(r.animation));
+        rigs.append(o);
     }
     QJsonArray bookmarks;
     for (const CameraBookmark &b : setup.bookmarks) {
@@ -152,6 +179,34 @@ CameraSetupParse cameraSetupFromJson(const QJsonObject &json)
         r.roll = readNumber(o, "roll", 0.0);
         r.zoom = readNumber(o, "zoom", d.zoom);
         r.flyStep = readNumber(o, "flyStep", d.flyStep);
+        r.depthOfField = o.value(QStringLiteral("depthOfField")).toBool(false);
+        r.focusDistance = readNumber(o, "focusDistance", d.focusDistance);
+        r.aperture = readNumber(o, "aperture", d.aperture);
+        r.progress = readNumber(o, "progress", 0.0);
+        if (o.contains(QStringLiteral("path"))) {
+            QString problem;
+            if (std::optional<CameraPath> p = cameraPathFromJson(o.value(QStringLiteral("path")).toObject(), &problem);
+                p && problem.isEmpty())
+                r.path = *p;
+            else
+                out.problems << QStringLiteral("rig %1: its path could not be read (%2)").arg(label(o, i), problem);
+        }
+        if (!r.path.points.isEmpty()) { // a path follows its rig's id and name
+            r.path.id = r.id;
+            r.path.name = r.name;
+        }
+        if (r.mode == RigMode::Path && r.path.points.size() < 2) {
+            out.problems << QStringLiteral("rig %1: a path rig without a path is read as a Free rig").arg(label(o, i));
+            r.mode = RigMode::Free;
+        }
+        if (o.contains(QStringLiteral("animation"))) {
+            QString problem;
+            if (auto a = scene::SceneSerializer::animationFromJson(o.value(QStringLiteral("animation")).toArray(),
+                                                                   &problem))
+                r.animation = *a;
+            else
+                out.problems << QStringLiteral("rig %1: its keyframes could not be read (%2)").arg(label(o, i), problem);
+        }
         clampRig(r);
         ids << r.id;
         out.setup.rigs << r;
@@ -186,6 +241,32 @@ CameraSetupParse cameraSetupFromJson(const QJsonObject &json)
         b.orthographic = o.value(QStringLiteral("orthographic")).toBool(false);
         ids << b.id;
         out.setup.bookmarks << b;
+    }
+
+    const QJsonArray paths = json.value(QStringLiteral("paths")).toArray();
+    for (int i = 0; i < paths.size(); ++i) {
+        const QJsonObject o = paths[i].toObject();
+        QString problem;
+        std::optional<CameraPath> p = cameraPathFromJson(o, &problem);
+        if (p && ids.contains(p->id))
+            problem = QStringLiteral("its id is used twice");
+        if (!p || !problem.isEmpty()) {
+            out.problems << QStringLiteral("path %1 skipped: %2").arg(label(o, i), problem);
+            continue;
+        }
+        // Version 1: a path of its own becomes a Path rig.
+        CameraRig r;
+        r.id = p->id;
+        r.name = p->name.trimmed().isEmpty() ? QStringLiteral("Path") : p->name;
+        r.mode = RigMode::Path;
+        r.path = *p;
+        r.path.name = r.name;
+        if (r.path.points.size() < 2) {
+            out.problems << QStringLiteral("path %1 skipped: fewer than two points").arg(label(o, i));
+            continue;
+        }
+        ids << r.id;
+        out.setup.rigs << r;
     }
     return out;
 }

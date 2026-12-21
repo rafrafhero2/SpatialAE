@@ -20,9 +20,10 @@ PanelFrame {
     readonly property bool showLabels: root.settings.showLabels
     // The gizmo handle under the pointer ("" for none).
     property string hoverPart
-    // The rig panel shows while a rig is looked through, unless closed.
-    property bool rigPanelOpen: true
+    // Looking through a camera rig (its settings are in the Inspector).
     readonly property bool onRig: root.view.activeRig.length > 0
+    // A Path rig's path is being edited (its points and handles show).
+    readonly property bool onPath: root.view.rigs.editedPath.length > 0
 
     title: qsTr("Viewport")
     iconName: "views"
@@ -66,17 +67,20 @@ PanelFrame {
         root.view.freeView()
     }
     function newRig(mode) {
-        if (root.view.newRig(mode).length > 0) {
+        if (root.view.newRig(mode).length > 0)
             root.presetName = ""
-            root.rigPanelOpen = true
+    }
+    // A new Path rig from an animation preset at the playhead; looks through it.
+    function newPath(preset) {
+        if (root.view.newPath(preset, NaN, 5).length > 0) {
+            root.presetName = ""
+            hint.flash(qsTr("New rig with a motion path: scrub or play the timeline to preview it; drag its points to change it"))
         }
     }
-    // Looks through a rig and shows its panel (the Scene panel's double-click).
+    // Looks through a rig and shows it in the Inspector (the Scene panel's double-click).
     function openRig(id) {
-        if (root.view.switchTo("rig:" + id)) {
+        if (root.view.switchTo("rig:" + id))
             root.presetName = ""
-            root.rigPanelOpen = true
-        }
     }
     // Sets an AE camera to a rig's view, as pending edits.
     function applyRig(rigId, layerId) {
@@ -212,14 +216,14 @@ PanelFrame {
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
         hoverEnabled: true
         focus: true
-        cursorShape: mode === 1 || mode === 6 ? Qt.ClosedHandCursor : mode === 2 ? Qt.SizeAllCursor
+        cursorShape: mode === 1 || mode === 6 || mode === 7 ? Qt.ClosedHandCursor : mode === 2 ? Qt.SizeAllCursor
                    : mode === 3 ? Qt.SizeVerCursor : mode === 4 ? Qt.ClosedHandCursor
                    : root.hoverPart.length > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
 
         property point last
         property point pressPos
         property bool dragged: false
-        property int mode: 0 // 1 orbit, 2 pan, 3 zoom, 4 gizmo, 5 click or box, 6 look
+        property int mode: 0 // 1 orbit, 2 pan, 3 zoom, 4 gizmo, 5 click or box, 6 look, 7 path handle
 
         onPressed: mouse => {
             forceActiveFocus()
@@ -230,7 +234,10 @@ PanelFrame {
             if (mouse.button === Qt.MiddleButton) {
                 mode = 2
             } else if (mouse.button === Qt.RightButton) {
-                if (root.view.gizmoDragging) {
+                if (root.view.pathDragging) {
+                    root.view.cancelPathDrag()
+                    mode = 0
+                } else if (root.view.gizmoDragging) {
                     root.view.cancelGizmoDrag()
                     mode = 0
                 } else {
@@ -238,6 +245,8 @@ PanelFrame {
                 }
             } else if (alt) {
                 mode = (mouse.modifiers & Qt.ControlModifier) ? 6 : 1
+            } else if (root.view.beginPathDrag(mouse.x, mouse.y)) {
+                mode = 7
             } else if (root.view.beginGizmoDrag(mouse.x, mouse.y)) {
                 mode = 4
             } else {
@@ -248,7 +257,8 @@ PanelFrame {
         }
         onPositionChanged: mouse => {
             if (mode === 0) {
-                root.hoverPart = root.view.gizmoPartAt(mouse.x, mouse.y)
+                const handle = root.onPath ? root.view.pathHandleAt(mouse.x, mouse.y) : ({})
+                root.hoverPart = handle.part ? "path" : root.view.gizmoPartAt(mouse.x, mouse.y)
                 return
             }
             const dx = mouse.x - last.x
@@ -269,10 +279,14 @@ PanelFrame {
                 root.view.dolly(-dy / 40)
             } else if (mode === 4) {
                 root.view.dragGizmo(mouse.x, mouse.y, mouse.modifiers & Qt.ControlModifier)
+            } else if (mode === 7) {
+                root.view.dragPath(mouse.x, mouse.y, mouse.modifiers & Qt.ControlModifier)
             }
         }
         onReleased: mouse => {
-            if (mode === 4) {
+            if (mode === 7) {
+                root.view.endPathDrag()
+            } else if (mode === 4) {
                 const problem = root.view.gizmoProblem
                 root.view.endGizmoDrag()
                 if (problem.length > 0)
@@ -287,6 +301,8 @@ PanelFrame {
             dragged = false
         }
         onCanceled: {
+            if (mode === 7)
+                root.view.cancelPathDrag()
             if (mode === 4)
                 root.view.cancelGizmoDrag()
             mode = 0
@@ -302,7 +318,13 @@ PanelFrame {
         // Escape is fixed: it cancels a gizmo drag, else clears the
         // selection. Every other key is a window shortcut (Main.qml, from
         // the ShortcutRegistry), so it can be changed in Preferences.
-        // On a camera rig the arrow keys and Page Up/Down fly it (Shift: 10x).
+        // On a camera rig the arrow keys and Page Up/Down fly it (Shift: 10x);
+        // there they win over the window's Page Up/Down frame steps.
+        Keys.onShortcutOverride: event => {
+            event.accepted = root.onRig && !(event.modifiers & ~Qt.ShiftModifier & ~Qt.KeypadModifier)
+                             && [Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right, Qt.Key_PageUp,
+                                 Qt.Key_PageDown].includes(event.key)
+        }
         Keys.onPressed: event => {
             if (!root.onRig)
                 return
@@ -550,7 +572,9 @@ PanelFrame {
                         delegate: MenuItem {
                             required property var modelData
                             text: modelData.kind === "ae" ? qsTr("%1  \u2014 AE camera").arg(modelData.name)
-                                : modelData.kind === "rig" ? qsTr("%1  \u2014 rig").arg(modelData.name)
+                                : modelData.kind === "rig" ? (modelData.mode === "path"
+                                                              ? qsTr("%1  \u2014 rig, motion path").arg(modelData.name)
+                                                              : qsTr("%1  \u2014 rig").arg(modelData.name))
                                 : modelData.name
                             checkable: true
                             checked: root.view.camera === modelData.key
@@ -565,10 +589,9 @@ PanelFrame {
                     MenuItem { text: qsTr("New Advanced Rig from This View"); onTriggered: root.newRig("advanced") }
                     MenuSeparator {}
                     MenuItem {
-                        text: qsTr("Rig Panel")
-                        checkable: true
-                        checked: root.rigPanelOpen
-                        onTriggered: root.rigPanelOpen = !root.rigPanelOpen
+                        text: qsTr("Show Rig in Inspector")
+                        enabled: root.onRig
+                        onTriggered: root.view.rigs.selectedRig = root.view.activeRig
                     }
                 }
             }
@@ -782,20 +805,6 @@ PanelFrame {
                 font.pixelSize: Theme.fontSizeSm
             }
         }
-    }
-
-    // The rig being looked through: mode, target and parameters.
-    CameraRigPanel {
-        id: rigPanel
-        visible: root.sceneModel.hasScene && root.onRig && root.rigPanelOpen
-        view: root.view
-        anchors.top: toolBar.bottom
-        anchors.left: parent.left
-        anchors.topMargin: root.sceneModel.editCount > 0 ? 26 + Theme.spacingSm * 2 : Theme.spacingSm
-        anchors.leftMargin: Theme.spacingSm
-        // Above the hint line at the bottom.
-        maximumHeight: parent.height - y - hint.height - Theme.spacingMd * 3
-        onMessage: text => hint.flash(text)
     }
 
     // After Effects' axes as the view shows them (X red, Y green, Z blue;

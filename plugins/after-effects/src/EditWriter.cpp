@@ -83,7 +83,7 @@ const PropertySpec kProperties[] = {
     {"shadowDiffusion", AEGP_LayerStream_SHADOW_DIFFUSION, 0.0, kMaxCoordinate, false, false, false, Owner::Light},
 };
 
-enum class Kind { SetValue, SetKey, DeleteKey, SetInterpolation, SetParent, SetName, SetSwitch, SetOrder };
+enum class Kind { SetValue, SetKey, DeleteKey, SetInterpolation, SetParent, SetName, SetSwitch, SetOrder, CreateLayer };
 
 struct Op
 {
@@ -104,6 +104,10 @@ struct Op
     AEGP_KeyframeInterpolationType out = AEGP_KeyInterp_NONE;
     std::vector<AEGP_KeyframeEase> inEase, outEase; // fraction influence; empty = unchanged
     std::optional<bool> continuous, autoBezier;
+    // SetInterpolation on spatial streams: path tangents relative to the key,
+    // and the spatial flags.
+    std::optional<std::array<double, 4>> inTangent, outTangent;
+    std::optional<bool> spatialContinuous, spatialAutoBezier;
     A_long parentId = 0;
     AEGP_LayerH parent = nullptr;
     AEGP_CompH comp = nullptr;
@@ -114,11 +118,21 @@ struct Op
     std::vector<AEGP_LayerH> orderLayers;
     std::set<A_long> lockedAtOrder;    // SetOrder: layers locked when it runs (not moved)
     bool applied = false;
+    // CreateLayer: the client's temporary id (negative) and what to create.
+    A_long tempId = 0;
+    bool camera = false;
+    A_FloatPoint center{};
+    // An op naming a layer this request creates: parsed once it exists.
+    const Json *deferred = nullptr;
 
     [[nodiscard]] std::string target() const
     {
         if (kind == Kind::SetOrder)
             return "the layer order";
+        if (kind == Kind::CreateLayer)
+            return std::string("new ") + (camera ? "camera" : "null") + " layer";
+        if (deferred)
+            return "a new layer";
         std::string t = "layer \"" + layerName + "\"";
         if (kind == Kind::SetName)
             return t + " name";
@@ -340,6 +354,8 @@ Kind kindFromName(const std::string &name, const std::string &path)
         return Kind::SetSwitch;
     if (name == "setOrder")
         return Kind::SetOrder;
+    if (name == "createLayer")
+        return Kind::CreateLayer;
     bad(path + ".op", "unknown op \"" + name + "\"");
 }
 
@@ -527,6 +543,7 @@ StreamKey keyOf(const Op &op)
     const char *what = op.property                    ? op.property->name
                        : op.kind == Kind::SetName     ? "#name"
                        : op.kind == Kind::SetOrder    ? "#order"
+                       : op.kind == Kind::CreateLayer ? "#create"
                        : op.kind == Kind::SetSwitch   ? (op.flag == AEGP_LayerFlag_LOCKED ? "#locked" : "#video")
                                                       : "#parent";
     return {op.layerId, what, op.dimension};
@@ -538,6 +555,25 @@ StreamKey keyOf(const Op &op)
 void write(Op &op)
 {
     switch (op.kind) {
+    case Kind::CreateLayer: {
+        AEGP_LayerH layer = nullptr;
+        const auto *name = reinterpret_cast<const A_UTF16Char *>(op.name.c_str());
+        if (op.camera) {
+            AE_CHECK(S().comps->AEGP_CreateCameraInComp(name, op.center, op.comp, &layer));
+            // A path camera is two-node (Auto-Orient towards Point of Interest).
+            if (!flagOf(layer, AEGP_LayerFlag_LOOK_AT_POI))
+                AE_CHECK(S().layers->AEGP_SetLayerFlag(layer, AEGP_LayerFlag_LOOK_AT_POI, TRUE));
+        } else {
+            AE_CHECK(S().comps->AEGP_CreateNullInComp(name, op.comp, nullptr, &layer));
+            AE_CHECK(S().layers->AEGP_SetLayerFlag(layer, AEGP_LayerFlag_LAYER_IS_3D, TRUE));
+        }
+        AEGP_LayerIDVal id = 0;
+        AE_CHECK(S().layers->AEGP_GetLayerID(layer, &id));
+        op.layer = layer;
+        op.layerId = id;
+        op.layerName = layerName(layer);
+        break;
+    }
     case Kind::SetValue: {
         AEGP_StreamValue2 v = makeValue(op.stream.get(), op.type, op.value.data());
         AE_CHECK(S().streams->AEGP_SetStreamValue(S().id, op.stream.get(), &v));
@@ -575,6 +611,18 @@ void write(Op &op)
         if (op.autoBezier)
             AE_CHECK(S().keys->AEGP_SetKeyframeFlag(op.stream.get(), *index, AEGP_KeyframeFlag_TEMPORAL_AUTOBEZIER,
                                                     *op.autoBezier ? TRUE : FALSE));
+        // Auto-Bezier off before the tangents, so AE does not recompute them.
+        if (op.spatialAutoBezier)
+            AE_CHECK(S().keys->AEGP_SetKeyframeFlag(op.stream.get(), *index, AEGP_KeyframeFlag_SPATIAL_AUTOBEZIER,
+                                                    *op.spatialAutoBezier ? TRUE : FALSE));
+        if (op.spatialContinuous)
+            AE_CHECK(S().keys->AEGP_SetKeyframeFlag(op.stream.get(), *index, AEGP_KeyframeFlag_SPATIAL_CONTINUOUS,
+                                                    *op.spatialContinuous ? TRUE : FALSE));
+        if (op.inTangent && op.outTangent) {
+            const AEGP_StreamValue2 inT = makeValue(op.stream.get(), op.type, op.inTangent->data());
+            const AEGP_StreamValue2 outT = makeValue(op.stream.get(), op.type, op.outTangent->data());
+            AE_CHECK(S().keys->AEGP_SetKeyframeSpatialTangents(op.stream.get(), *index, &inT, &outT));
+        }
         break;
     }
     case Kind::SetParent:
@@ -630,6 +678,13 @@ Json readBack(const Op &op, const A_Time &now)
     Json r(Json::Object{});
     bool ok = false;
     switch (op.kind) {
+    case Kind::CreateLayer: {
+        r.set("tempId", static_cast<std::int64_t>(op.tempId));
+        r.set("layerId", static_cast<std::int64_t>(op.layerId));
+        const AEGP_LayerH layer = layerById(op.comp, op.layerId);
+        ok = flagOf(layer, AEGP_LayerFlag_LAYER_IS_3D) && (!op.camera || flagOf(layer, AEGP_LayerFlag_LOOK_AT_POI));
+        break;
+    }
     case Kind::SetValue: {
         const auto actual = valueAt(op, now);
         r.set("value", valueOut(op, actual));
@@ -673,6 +728,27 @@ Json readBack(const Op &op, const A_Time &now)
             ok = ok && (((flags & AEGP_KeyframeFlag_TEMPORAL_CONTINUOUS) != 0) == *op.continuous);
         if (op.autoBezier)
             ok = ok && (((flags & AEGP_KeyframeFlag_TEMPORAL_AUTOBEZIER) != 0) == *op.autoBezier);
+        if (op.spatialAutoBezier)
+            ok = ok && (((flags & AEGP_KeyframeFlag_SPATIAL_AUTOBEZIER) != 0) == *op.spatialAutoBezier);
+        if (op.spatialContinuous)
+            ok = ok && (((flags & AEGP_KeyframeFlag_SPATIAL_CONTINUOUS) != 0) == *op.spatialContinuous);
+        if (ok && op.inTangent && op.outTangent) {
+            AEGP_StreamValue2 inT = {}, outT = {};
+            AE_CHECK(S().keys->AEGP_GetNewKeyframeSpatialTangents(S().id, op.stream.get(), *index, &inT, &outT));
+            const auto sameTangent = [&](const AEGP_StreamValue2 &v, const std::array<double, 4> &want) {
+                const double got[3] = {op.type == AEGP_StreamType_ThreeD_SPATIAL ? v.val.three_d.x : v.val.two_d.x,
+                                       op.type == AEGP_StreamType_ThreeD_SPATIAL ? v.val.three_d.y : v.val.two_d.y,
+                                       op.type == AEGP_StreamType_ThreeD_SPATIAL ? v.val.three_d.z : 0.0};
+                for (int d = 0; d < op.count; ++d)
+                    if (!(std::abs(got[d] - want[static_cast<std::size_t>(d)]) <=
+                          1e-3 * std::max(1.0, std::abs(want[static_cast<std::size_t>(d)]))))
+                        return false;
+                return true;
+            };
+            ok = sameTangent(inT, *op.inTangent) && sameTangent(outT, *op.outTangent);
+            S().streams->AEGP_DisposeStreamValue(&inT);
+            S().streams->AEGP_DisposeStreamValue(&outT);
+        }
         break;
     }
     case Kind::SetParent: {
@@ -750,8 +826,32 @@ Json applyEdits(const Json &params)
     std::map<A_long, bool> locks;          // layer -> locked after the ops so far
     bool orderSeen = false;
     std::set<std::pair<StreamKey, TimeKey>> keysAdded; // keys earlier ops create
-    for (std::size_t i = 0; i < opsJson.asArray().size(); ++i) {
-        const Json &j = opsJson.asArray()[i];
+    // New layers: temporary id -> the id AE gave it (filled while writing).
+    std::map<A_long, A_long> created;
+    std::set<A_long> tempIds;   // createLayer ops of this request
+    std::set<A_long> newLayers; // ids AE gave them
+    A_long compWidth = 0, compHeight = 0;
+    AE_CHECK(S().items->AEGP_GetItemDimensions(item, &compWidth, &compHeight));
+    auto layerIdField = [&](const Json &j, const char *key, const std::string &path, bool allowNone) -> A_long {
+        const Json &v = j[key];
+        if (const auto temp = v.asInteger(std::numeric_limits<A_long>::min(), -1)) {
+            const auto it = created.find(static_cast<A_long>(*temp));
+            if (it == created.end())
+                bad(path + "." + key, "names a new layer that does not exist");
+            return it->second;
+        }
+        return static_cast<A_long>(integerField(j, key, path, allowNone ? 0 : 1, std::numeric_limits<A_long>::max()));
+    };
+    auto namesNewLayer = [&](const Json &j) {
+        for (const char *key : {"layerId", "parentId"})
+            if (const auto temp = j[key].asInteger(std::numeric_limits<A_long>::min(), -1)) {
+                if (!tempIds.count(static_cast<A_long>(*temp)))
+                    return -1; // invalid
+                return 1;
+            }
+        return 0;
+    };
+    auto parse = [&](const Json &j, std::size_t i) -> Op {
         Op op;
         op.index = i;
         op.path = format("ops[%zu]", i);
@@ -793,11 +893,10 @@ Json applyEdits(const Json &params)
             if (lockedBefore != lockedAfter)
                 throw Rejected{"the new layer order moves locked layers past each other; unlock them first"};
             checkExpect(op, j["expect"], now);
-            ops.push_back(std::move(op));
-            continue;
+            return op;
         }
 
-        op.layerId = static_cast<A_long>(integerField(j, "layerId", op.path, 1, std::numeric_limits<A_long>::max()));
+        op.layerId = layerIdField(j, "layerId", op.path, false);
         op.layer = layerById(comp, op.layerId);
         op.layerName = layerName(op.layer);
 
@@ -838,8 +937,7 @@ Json applyEdits(const Json &params)
         } else if (op.kind == Kind::SetSwitch) {
             // parsed above
         } else if (op.kind == Kind::SetParent) {
-            op.parentId = static_cast<A_long>(
-                integerField(j, "parentId", op.path, 0, std::numeric_limits<A_long>::max()));
+            op.parentId = layerIdField(j, "parentId", op.path, true);
             if (op.parentId == op.layerId)
                 throw Rejected{"layer \"" + op.layerName + "\" cannot be its own parent"};
             if (op.parentId != 0)
@@ -916,6 +1014,25 @@ Json applyEdits(const Json &params)
                     op.continuous = j["continuous"].asBool();
                 if (j.contains("autoBezier"))
                     op.autoBezier = j["autoBezier"].asBool();
+                const bool spatial = op.type == AEGP_StreamType_TwoD_SPATIAL || op.type == AEGP_StreamType_ThreeD_SPATIAL;
+                if (j.contains("inTangent") || j.contains("outTangent")) {
+                    if (!spatial || op.dimension >= 0)
+                        throw Rejected{op.target() + ": it has no spatial path for tangents"};
+                    if (!j.contains("inTangent") || !j.contains("outTangent"))
+                        bad(op.path, "inTangent and outTangent must be given together");
+                    op.inTangent = numbers(j["inTangent"], op.count, -kMaxCoordinate, kMaxCoordinate, false,
+                                           op.path + ".inTangent");
+                    op.outTangent = numbers(j["outTangent"], op.count, -kMaxCoordinate, kMaxCoordinate, false,
+                                            op.path + ".outTangent");
+                }
+                if (j.contains("spatialContinuous") || j.contains("spatialAutoBezier")) {
+                    if (!spatial)
+                        throw Rejected{op.target() + ": it has no spatial path"};
+                    if (j.contains("spatialContinuous"))
+                        op.spatialContinuous = j["spatialContinuous"].asBool();
+                    if (j.contains("spatialAutoBezier"))
+                        op.spatialAutoBezier = j["spatialAutoBezier"].asBool();
+                }
             }
             break;
         }
@@ -926,9 +1043,59 @@ Json applyEdits(const Json &params)
         }
 
         // Every expectation describes the project as the client read it, and
-        // nothing has been written yet, so each is checked as given.
-        checkExpect(op, j["expect"], now);
-        ops.push_back(std::move(op));
+        // nothing has been written yet, so each is checked as given. A layer
+        // this request created has nothing to expect.
+        if (!newLayers.count(op.layerId))
+            checkExpect(op, j["expect"], now);
+        return op;
+    };
+    for (std::size_t i = 0; i < opsJson.asArray().size(); ++i) {
+        const Json &j = opsJson.asArray()[i];
+        const std::string path = format("ops[%zu]", i);
+        if (!j.isObject())
+            bad(path, "must be an object");
+        if (j["op"].asString() == "createLayer") {
+            Op op;
+            op.index = i;
+            op.path = path;
+            op.kind = Kind::CreateLayer;
+            op.comp = comp;
+            const auto temp = j["tempId"].asInteger(std::numeric_limits<A_long>::min(), -1);
+            if (!temp || !tempIds.insert(static_cast<A_long>(*temp)).second)
+                bad(path + ".tempId", "must be a negative id, once per request");
+            op.tempId = static_cast<A_long>(*temp);
+            const std::string &kind = j["kind"].asString();
+            if (kind != "camera" && kind != "null")
+                bad(path + ".kind", "must be \"camera\" or \"null\"");
+            op.camera = kind == "camera";
+            const std::optional<std::wstring> name = wideName(j["name"].asString());
+            if (!name || name->empty() || name->size() > kMaxName ||
+                name->find_first_not_of(L" \t") == std::wstring::npos)
+                bad(path + ".name", format("must have 1-%zu characters", kMaxName));
+            for (const wchar_t c : *name)
+                if (c < 0x20 || c == 0x7f)
+                    bad(path + ".name", "must not contain control characters");
+            op.name = *name;
+            op.center = {compWidth / 2.0, compHeight / 2.0};
+            ops.push_back(std::move(op));
+            continue;
+        }
+        const int refersToNew = namesNewLayer(j);
+        if (refersToNew < 0)
+            bad(path, "names a new layer that no earlier createLayer op creates");
+        if (refersToNew > 0) {
+            Op op;
+            op.index = i;
+            op.path = path;
+            op.kind = kindFromName(j["op"].asString(), path);
+            if (op.kind == Kind::SetOrder)
+                bad(path, "setOrder cannot name new layers");
+            op.comp = comp;
+            op.deferred = &j;
+            ops.push_back(std::move(op));
+            continue;
+        }
+        ops.push_back(parse(j, i));
     }
 
     // --- 2. Write, as one undo step -----------------------------------------
@@ -938,10 +1105,29 @@ Json applyEdits(const Json &params)
         UndoGroup undo(label);
         for (Op &op : ops) {
             try {
+                // An op naming a new layer is checked once that layer exists.
+                if (op.deferred)
+                    op = parse(*op.deferred, op.index);
                 write(op);
+                if (op.kind == Kind::CreateLayer) {
+                    created[op.tempId] = op.layerId;
+                    newLayers.insert(op.layerId);
+                }
                 ++applied;
             } catch (const HostFailure &f) {
                 failure = op.path + " (" + op.target() + "): " + f.message;
+                break;
+            } catch (const Rejected &f) {
+                failure = op.path + " (" + op.target() + "): " + f.message;
+                break;
+            } catch (const Conflict &f) {
+                failure = op.path + " (" + op.target() + "): " + f.message;
+                break;
+            } catch (const ParamsError &f) {
+                failure = op.path + ": " + f.message;
+                break;
+            } catch (const NotFound &f) {
+                failure = op.path + ": " + f.message;
                 break;
             }
         }
@@ -979,6 +1165,14 @@ Json applyEdits(const Json &params)
 
     Json result(Json::Object{});
     result.set("applied", static_cast<std::int64_t>(applied));
+    Json::Array createdJson;
+    for (const auto &[temp, id] : created) {
+        Json c(Json::Object{});
+        c.set("tempId", static_cast<std::int64_t>(temp));
+        c.set("layerId", static_cast<std::int64_t>(id));
+        createdJson.push_back(std::move(c));
+    }
+    result.set("created", Json(std::move(createdJson)));
     result.set("results", Json(std::move(results)));
     result.set("verified", verified);
     result.set("undoLabel", label);

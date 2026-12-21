@@ -1,9 +1,13 @@
 #pragma once
 
 #include "Camera/CameraSetup.h"
+#include "Camera/RigAnimation.h"
 #include "Scene/SceneDrawing.h"
+#include "Sync/NativeRigs.h"
 
 #include <QtCore/QElapsedTimer>
+#include <QtCore/QHash>
+#include <QtCore/QSet>
 #include <QtCore/QObject>
 #include <QtCore/QTimer>
 #include <QtCore/QVariantList>
@@ -23,18 +27,33 @@ class SceneViewModel;
 // Which camera the viewport looks through, and moving a rig with the mouse,
 // is ViewportController's; this class holds the rigs, edits their values
 // and draws them.
+//
+// Rigs are seen at the playhead (SceneViewModel::time): a rig's keyed
+// values (camera::RigAnimation) are sampled there, and changing a keyed
+// value, in a panel or by steering, keys it there. A camera path is a rig in
+// Path mode; the path functions below take the rig's id.
 class CameraRigs final : public QObject
 {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("CameraRigs is provided by ViewportController.")
 
-    // [{id, name, mode}] in creation order.
+    // [{id, name, mode, animated, path}] in creation order (animated: any
+    // value keyed; path: a Path rig, with start and end as well).
     Q_PROPERTY(QVariantList rigs READ rigs NOTIFY rigsChanged)
     // [{id, name, number}] (number: 1-based, as the Go To Bookmark keys).
     Q_PROPERTY(QVariantList bookmarks READ bookmarks NOTIFY bookmarksChanged)
     // What a rig can aim at: [{layerId, name}], a fixed point (layerId 0) first.
     Q_PROPERTY(QVariantList targetChoices READ targetChoices NOTIFY targetChoicesChanged)
+    // The presets a path can start from: [{id, name, amountLabel, unit}].
+    Q_PROPERTY(QVariantList pathPresets READ pathPresets CONSTANT)
+    // The path drawn with its points and handles for editing, and its
+    // selected point (-1: none).
+    Q_PROPERTY(QString editedPath READ editedPath WRITE setEditedPath NOTIFY editedPathChanged)
+    Q_PROPERTY(int editedPoint READ editedPoint WRITE setEditedPoint NOTIFY editedPathChanged)
+    // The rig the Inspector shows ("" for none; UI state shared by the
+    // panels). Selecting a Path rig also edits its path.
+    Q_PROPERTY(QString selectedRig READ selectedRig WRITE setSelectedRig NOTIFY selectedRigChanged)
     // Why the saved rigs or bookmarks could not all be read, or empty.
     Q_PROPERTY(QString loadProblem READ loadProblem NOTIFY rigsChanged)
 
@@ -51,14 +70,29 @@ public:
     // [x, y, z], pan, tilt, roll, lookAt, targetLayerId, targetPoint [x, y,
     // z], targetName, targetMissing, azimuth, elevation, distance, truck,
     // pedestal, headPan, headTilt, zoom, flyStep, angleOfView (horizontal,
-    // degrees, as AE shows it), focalLength (mm, AE's 36 mm film). Empty
-    // for an unknown id.
+    // degrees, as AE shows it), focalLength (mm, AE's 36 mm film),
+    // depthOfField, focusDistance, aperture, progress, all at the playhead;
+    // params: [{id, label, dimensions, unit, used, animated, keyAtTime,
+    // keyCount}] (camera::rigParams, keyed state at the playhead);
+    // hasPath, animated. Empty for an unknown id.
     Q_INVOKABLE QVariantMap rig(const QString &id) const;
     // Sets one value (a name from rig(), with positionX/Y/Z and
     // targetPointX/Y/Z for the vectors; angleOfView and focalLength set the
-    // zoom). Kept within range. Returns why not, or empty.
+    // zoom). Kept within range; a keyed value is keyed at the playhead.
+    // Returns why not, or empty.
     Q_INVOKABLE QString setRigValue(const QString &id, const QString &field, const QVariant &value);
-    // Another mode, seen from the same place in the same direction.
+    // The stopwatch of a value (camera::rigParams id): on keys its value at
+    // the playhead; off removes its keys, keeping the value it has at the
+    // playhead.
+    Q_INVOKABLE QString setRigAnimated(const QString &id, const QString &param, bool on);
+    // Adds a key at the playhead with the value there, or removes the key
+    // there.
+    Q_INVOKABLE QString toggleRigKey(const QString &id, const QString &param);
+    // Moves the playhead to the value's previous or next key (direction
+    // -1/+1); false when there is none.
+    Q_INVOKABLE bool goToRigKey(const QString &id, const QString &param, int direction);
+    // Another mode, seen from the same place in the same direction. Path
+    // keeps the rig's path, or starts a Dolly In path from where the rig is.
     Q_INVOKABLE QString setRigMode(const QString &id, const QString &mode);
     // Aims at a layer (its AE layer id) or, with 0, at a fixed point where
     // the target is now. The camera stays where it is.
@@ -66,6 +100,46 @@ public:
     Q_INVOKABLE QString renameRig(const QString &id, const QString &name);
     Q_INVOKABLE QString duplicateRig(const QString &id);
     Q_INVOKABLE bool deleteRig(const QString &id);
+
+    // Applies an animation preset to a rig: it becomes a Path rig with the
+    // preset's path from where it is at the playhead, starting there.
+    // `amount` NaN: the preset's default. One undo step. Returns why not.
+    Q_INVOKABLE QString applyRigPreset(const QString &id, const QString &preset, double amount, double duration);
+    Q_INVOKABLE double rigPresetAmount(const QString &id, const QString &preset) const;
+
+    // --- Camera paths of Path rigs (camera::CameraPath; AE comp pixels) ---
+    [[nodiscard]] static QVariantList pathPresets();
+    [[nodiscard]] QString editedPath() const { return m_editedPath; }
+    void setEditedPath(const QString &id);
+    [[nodiscard]] int editedPoint() const { return m_editedPoint; }
+    [[nodiscard]] QString selectedRig() const { return m_selectedRig; }
+    void setSelectedRig(const QString &id);
+    void setEditedPoint(int index);
+    // Everything about one path, for its panel: id, name, preset, start,
+    // duration, end, timing ("constantSpeed"|"manual"), easeIn, easeOut,
+    // aim ("target"|"perPoint"|"alongPath"), target [x, y, z], lookAhead,
+    // zoom (as used: the comp's default when the path has none),
+    // animateZoom, animateRoll, length (px), keyCount, and points: [{position,
+    // inTangent, outTangent (as used), tangents ("auto"|"manual"|"corner"),
+    // time (after the start), absoluteTime, target, zoom, roll}].
+    Q_INVOKABLE QVariantMap path(const QString &id) const;
+    // One value of the path: name, start, duration, timing, easeIn,
+    // easeOut, aim, targetX/Y/Z, lookAhead, zoom, animateZoom, animateRoll.
+    Q_INVOKABLE QString setPathValue(const QString &id, const QString &field, const QVariant &value);
+    // One value of point `index`: positionX/Y/Z, inX/Y/Z, outX/Y/Z,
+    // tangents, time, targetX/Y/Z, zoom, roll. Setting a handle makes the
+    // point's tangents manual; setting a time makes the timing manual.
+    Q_INVOKABLE QString setPointValue(const QString &id, int index, const QString &field, const QVariant &value);
+    // A new point before `index` (half way along the path there), or after
+    // the last with index = the point count.
+    Q_INVOKABLE QString insertPoint(const QString &id, int index);
+    Q_INVOKABLE QString deletePoint(const QString &id, int index);
+    // Replaces the path's points with a preset's (camera::makePresetPath)
+    // from its first point, its target, start and duration; `amount` NaN:
+    // the preset's default. The name stays. One undo step.
+    Q_INVOKABLE QString applyPreset(const QString &id, const QString &preset, double amount);
+    // The preset's default amount for the path, as applyPreset() starts it.
+    Q_INVOKABLE double presetAmountFor(const QString &id, const QString &preset) const;
 
     Q_INVOKABLE QString renameBookmark(const QString &id, const QString &name);
     Q_INVOKABLE bool deleteBookmark(const QString &id);
@@ -79,12 +153,38 @@ public:
     // The undo::nextUndoSerial() number of the step undo() would undo (0: none).
     [[nodiscard]] quint64 lastUndoSerial() const { return m_undo.isEmpty() ? 0 : m_undo.last().serial; }
     bool undo();
+    [[nodiscard]] bool canRedo() const { return !m_redo.isEmpty(); }
+    [[nodiscard]] quint64 lastRedoSerial() const { return m_redo.isEmpty() ? 0 : m_redo.last().serial; }
+    bool redo();
+
+    // Rigs made of RAF 3D's own layers (docs/decisions/0002): every rig
+    // except Path rigs. Their values are read from the layers at the
+    // playhead; changes are written to the layers (one undo history with
+    // the pending After Effects edits).
+    [[nodiscard]] bool isNative(const QString &id) const { return m_native.contains(id); }
+    [[nodiscard]] const sync::NativeRig *nativeRig(const QString &id) const;
+    // The rig a layer belongs to (empty: none).
+    Q_INVOKABLE QString rigOfLayer(qint64 layerId) const;
+    // Reads the native rigs again (the scene or the playhead changed).
+    void refreshNative();
+    // One linear key per frame of the rig's camera from `first` to `last`.
+    [[nodiscard]] camera::PathKeys bakeKeys(const camera::CameraRig &rig, double first, double last) const;
 
     // --- For ViewportController -----------------------------------------
     [[nodiscard]] const camera::CameraSetup &setup() const { return m_setup; }
     [[nodiscard]] const camera::CameraRig *find(const QString &id) const { return m_setup.rig(id); }
-    // A rig as moved by the viewport (kept within range).
-    void updateRig(const camera::CameraRig &rig);
+    // The rig as it is at the playhead (keyed values sampled).
+    [[nodiscard]] std::optional<camera::CameraRig> rigNow(const QString &id) const;
+    // A rig at the playhead as moved by the viewport or a panel (kept within
+    // range): keyed values that changed are keyed at the playhead
+    // (camera::rigWithEdit). `mergeKey` as remember(); empty: "steer:<id>".
+    void updateRig(const camera::CameraRig &rig, const QString &mergeKey = {});
+    // The keys of one rig value, and replacing them (the Timeline and Graph
+    // Editor). Returns why not, or empty.
+    [[nodiscard]] QList<anim::Keyframe> rigKeys(const QString &id, const QString &param) const;
+    QString setRigKeys(const QString &id, const QString &param, const QList<anim::Keyframe> &keys,
+                       const QString &mergeKey = {});
+    [[nodiscard]] camera::PathContext pathContext() const;
     // A new rig of `mode` at a pose; returns its id.
     QString addRig(camera::RigMode mode, const math::Vec3 &position, const math::Quat &rotation,
                    double pivotDistance, double zoom);
@@ -93,6 +193,19 @@ public:
     [[nodiscard]] const camera::CameraBookmark *bookmark(const QString &id) const;
     [[nodiscard]] math::Vec3 targetPoint(const camera::CameraRig &rig) const;
     [[nodiscard]] camera::RigPose pose(const camera::CameraRig &rig) const;
+    [[nodiscard]] const camera::CameraPath *findPath(const QString &id) const { return m_setup.path(id); }
+    // Adds a Path rig with the path (named after it, or "Path n"); returns
+    // its id.
+    QString addPath(camera::CameraPath path);
+    // A path as edited by the viewport; `mergeKey` as remember().
+    void updatePath(const camera::CameraPath &path, const QString &mergeKey);
+    // The keys a commit writes for the path (the comp's frames and default zoom).
+    [[nodiscard]] camera::PathKeys keysOf(const camera::CameraPath &path) const;
+    // The camera on the path at comp time `seconds`, in RAF world space, as
+    // After Effects shows a two-node camera with these values (the rig's
+    // keyed progress, if any, is not applied: see pose()).
+    [[nodiscard]] camera::RigPose pathPose(const camera::CameraPath &path, double seconds) const;
+    [[nodiscard]] math::CompFrame compFrame() const;
 
     // Where rigs and bookmarks are kept (a JSON file); empty: not kept.
     void setStoragePath(const QString &path);
@@ -109,6 +222,8 @@ public:
     void setHiddenRig(const QString &id);
     // After the scene changed: targets on layers may have moved.
     void sceneChanged();
+    // After the playhead moved: rigs with keys or paths change.
+    void timeChanged();
 
 signals:
     void rigsChanged();
@@ -117,6 +232,9 @@ signals:
     void rigChanged(const QString &id); // a rig's values
     void drawingChanged();
     void undoChanged();
+    void pathChanged(const QString &id); // a Path rig's path
+    void editedPathChanged();
+    void selectedRigChanged();
 
 private:
     void changed(bool rigList, bool bookmarkList);
@@ -132,6 +250,21 @@ private:
     camera::CameraSetup m_setup;
     viewport::VertexList m_drawing;
     QString m_hiddenRig;
+    QString m_editedPath;
+    QString m_selectedRig;
+    // The selected rig's path is the edited one (none for other modes).
+    void followSelectedRig();
+    int m_editedPoint = -1;
+    void pathEdited(const QString &id, bool list);
+    void drawPaths();
+    camera::CameraPath *editablePath(const QString &id, QString *why);
+    // A preset's path from a camera pose (RAF world), starting at `start`
+    // (NaN: the playhead), kept inside the comp (camera::fitPathSpan);
+    // nothing without a comp.
+    [[nodiscard]] std::optional<camera::CameraPath> presetPathFrom(const camera::RigPose &pose,
+                                                                   const QString &preset, double amount,
+                                                                   double duration,
+                                                                   double start = qQNaN()) const;
     QString m_storagePath;
     QString m_comp;
     QString m_loadProblem;
@@ -142,6 +275,20 @@ private:
         quint64 serial = 0;
     };
     QList<UndoStep> m_undo;
+    QList<UndoStep> m_redo; // undone steps, the state they undid
+    bool m_restoring = false;
+    QString m_changeKey; // the merge key of the change being made
+    QHash<QString, sync::NativeRig> m_native;
+    [[nodiscard]] camera::CameraRig now(const camera::CameraRig &stored) const;
+    [[nodiscard]] math::Vec3 targetWorldOf(const camera::CameraRig &rig) const;
+    void writeThrough();
+    QString nativeKey(const QString &id, const QString &param, int how); // 0 toggle, 1 on, -1 off
+    void migrateLegacy();
+    // Rigs kept in cameras.json, not as layers: Path rigs, and older rigs
+    // that could not be made into layers (m_stuck).
+    QSet<QString> m_stuck;
+    [[nodiscard]] bool isLegacy(const camera::CameraRig &rig) const;
+    [[nodiscard]] camera::CameraSetup legacyOf(const camera::CameraSetup &setup) const;
     QString m_lastMergeKey;
     QElapsedTimer m_sinceLastChange;
     bool m_dirty = false;

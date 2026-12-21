@@ -41,6 +41,10 @@ struct ParserOptions
     QCommandLineOption aeComp{QStringList{QStringLiteral("ae-comp")},
                               QStringLiteral("Show a composition saved with --save-ae-comp."),
                               QStringLiteral("file")};
+    QCommandLineOption dataDir{QStringList{QStringLiteral("data-dir")},
+                               QStringLiteral("Keep camera rigs and RAF 3D's own layers in <directory> (also in test "
+                                              "runs, which otherwise keep none)."),
+                               QStringLiteral("directory")};
     QCommandLineOption saveAeComp{QStringList{QStringLiteral("save-ae-comp")},
                                   QStringLiteral("Save each composition read from After Effects to <file> (or, for a folder, to <name>.json in it)."),
                                   QStringLiteral("file")};
@@ -57,7 +61,7 @@ void configure(QCommandLineParser &parser, const ParserOptions &o)
     parser.setApplicationDescription(
         QStringLiteral("RAF 3D - native 3D editor for After Effects workflows"));
     parser.addOptions({o.verbose, o.logStderr, o.smokeTest, o.logDir, o.noAeLink, o.aeLinkTest, o.aeLinkSoak,
-                       o.aeWriteTest, o.aeCepTest, o.aeComp, o.saveAeComp, o.smokeScreenshot, o.smokeLayer});
+                       o.aeWriteTest, o.aeCepTest, o.aeComp, o.saveAeComp, o.smokeScreenshot, o.smokeLayer, o.dataDir});
 }
 
 } // namespace
@@ -92,6 +96,7 @@ CommandLineResult parseCommandLine(const QStringList &arguments)
     result.options.aeCepTest = parser.isSet(o.aeCepTest);
     result.options.aeCompFile = parser.value(o.aeComp);
     result.options.saveAeCompFile = parser.value(o.saveAeComp);
+    result.options.dataDirectory = parser.value(o.dataDir);
     result.options.smokeScreenshot = parser.value(o.smokeScreenshot);
     if (parser.isSet(o.smokeLayer)) {
         bool ok = false;

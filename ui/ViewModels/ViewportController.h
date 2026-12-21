@@ -52,15 +52,19 @@ class ViewportController final : public QObject
     Q_PROPERTY(double aspect READ aspect NOTIFY aspectChanged)
     // Name of the camera being looked through, empty for the free view.
     Q_PROPERTY(QString lookingThrough READ lookingThrough NOTIFY viewChanged)
-    // "free", "ae:<layer id>" or "rig:<id>" (see above).
+    // "free", "ae:<layer id>", "rig:<id>" or "path:<id>" (see above).
     Q_PROPERTY(QString camera READ camera NOTIFY viewChanged)
     // The rig being looked through, or empty.
     Q_PROPERTY(QString activeRig READ activeRig NOTIFY viewChanged)
+    // The camera path being looked through (at the playhead), or empty.
+    Q_PROPERTY(QString activePath READ activePath NOTIFY viewChanged)
+    // A path point or handle is being dragged.
+    Q_PROPERTY(bool pathDragging READ pathDragging NOTIFY pathDraggingChanged)
     // The name of the AE camera or rig looked through, or empty.
     Q_PROPERTY(QString cameraName READ cameraName NOTIFY viewChanged)
     // What the view can look through, in switching order: the free view, AE
-    // cameras (layer order), then rigs: [{key, name, kind}] with kind "free",
-    // "ae" or "rig".
+    // cameras (layer order), rigs, then camera paths: [{key, name, kind}]
+    // with kind "free", "ae", "rig" or "path".
     Q_PROPERTY(QVariantList cameraChoices READ cameraChoices NOTIFY cameraChoicesChanged)
     Q_PROPERTY(CameraRigs *rigs READ rigs CONSTANT)
     // After Effects' X, Y and Z as the view shows them, for the axis
@@ -150,6 +154,28 @@ public:
     // A new rig ("free", "orbit" or "advanced") placed where the view is, and
     // looks through it. Returns its id, or empty.
     Q_INVOKABLE QString newRig(const QString &mode);
+    // --- Camera paths (CameraRigs holds them) ------------------------------
+    [[nodiscard]] QString activePath() const;
+    // A new path from a preset (CameraRigs::pathPresets id), starting where
+    // the view is and looking at its pivot, at the playhead, lasting
+    // `duration` seconds; `amount` in the preset's unit (NaN: its default).
+    // Looks through it and edits it. Returns its id, or empty.
+    Q_INVOKABLE QString newPath(const QString &preset, double amount, double duration);
+    // The preset's default amount from where the view is now.
+    Q_INVOKABLE double presetDefaultAmount(const QString &preset) const;
+    // The edited path's point or handle under a pixel: {index, part} with
+    // part "point", "in", "out", "target" (a point's own target) or "aim"
+    // (the path's target); empty when none.
+    Q_INVOKABLE QVariantMap pathHandleAt(double x, double y) const;
+    // Drags it in the plane facing the view. `breakHandles` lets a handle
+    // move without its partner (else the partner stays opposite). One undo
+    // step per drag.
+    Q_INVOKABLE bool beginPathDrag(double x, double y);
+    Q_INVOKABLE void dragPath(double x, double y, bool breakHandles);
+    Q_INVOKABLE void endPathDrag();
+    Q_INVOKABLE void cancelPathDrag();
+    [[nodiscard]] bool pathDragging() const { return m_pathDrag.has_value(); }
+
     // Points the active rig at the selected layer (the active one). Returns
     // why not, or empty.
     Q_INVOKABLE QString aimRigAtSelection();
@@ -159,6 +185,22 @@ public:
     // Rotation and Zoom, as pending edits (one undo step). Nothing reaches
     // After Effects before Commit. Returns {ok, message}.
     Q_INVOKABLE QVariantMap applyRigToAeCamera(const QString &rigId, qint64 layerId);
+    // Writes camera path `pathId` to AE camera `layerId` (0: a new two-node
+    // camera named `newCameraName`) as pending keyframe edits. Returns
+    // {ok, message, cameraId}.
+    Q_INVOKABLE QVariantMap applyPathToAeCamera(const QString &pathId, qint64 layerId, const QString &newCameraName,
+                                                bool replaceInRange);
+    // Writes rig `rigId`'s animation to AE camera `layerId` (0: a new
+    // two-node camera) as pending keyframe edits: a Path rig's path as one
+    // key per point; any other keyed rig (or a path with keyed progress)
+    // only with `bake`, as one linear key per frame over its keys' range
+    // (CameraRigs::bakeInfo says what that writes). Returns {ok, message,
+    // cameraId, needsBake}.
+    Q_INVOKABLE QVariantMap writeRigToAeCamera(const QString &rigId, qint64 layerId, const QString &newCameraName,
+                                               bool replaceInRange, bool bake);
+    // What writeRigToAeCamera() would do for a rig: {kind: "path"|"bake"|
+    // "static", first, last, frames}.
+    Q_INVOKABLE QVariantMap rigWriteInfo(const QString &rigId) const;
     // Saves the current view as a bookmark; returns its id.
     Q_INVOKABLE QString addBookmark();
     // Shows a bookmark (by id), as a free view. False when there is none.
@@ -211,6 +253,7 @@ signals:
     void gizmoChanged();
     void gizmoDraggingChanged();
     void gizmoReadoutChanged();
+    void pathDraggingChanged();
 
 private:
     void leaveLookThrough();
@@ -238,6 +281,19 @@ private:
     qint64 m_lookingThroughLayer = 0; // AE layer id of that camera (0: none, or not from AE)
     scene::ObjectId m_lookingThroughObject;
     QString m_activeRig;
+    // The rig looked through, at the playhead, when the mouse can steer it.
+    [[nodiscard]] std::optional<camera::CameraRig> steeredRig() const;
+    struct PathDrag
+    {
+        QString id;
+        int index = -1;
+        QString part;
+        math::Vec3 startWorld; // RAF
+        camera::CameraPath startPath;
+        QString mergeKey;
+    };
+    std::optional<PathDrag> m_pathDrag;
+    int m_pathDragCount = 0;
     CameraRigs *m_rigs = nullptr;
     bool m_initialized = false;
     bool m_orthoFromPreset = false; // orthographic because a preset asked for it

@@ -20,13 +20,19 @@ qt_add_library(raf3d_core STATIC
     Math/AeCoordinates.cpp
     Math/AeCoordinates.h
     Camera/CameraMath.cpp
+    Camera/CameraPath.cpp
+    Camera/CameraPath.h
     Camera/CameraMath.h
     Camera/CameraRig.cpp
     Camera/CameraRig.h
     Camera/CameraSetup.cpp
+    Camera/RigAnimation.cpp
+    Camera/RigAnimation.h
     Camera/CameraSetup.h
     Animation/Animation.cpp
     Animation/Animation.h
+    Animation/KeyEditing.cpp
+    Animation/KeyEditing.h
     Animation/Sampling.cpp
     Animation/Sampling.h
     Animation/Time.cpp
@@ -50,8 +56,18 @@ qt_add_library(raf3d_core STATIC
     Sync/AeSceneImport.h
     Sync/AeSync.cpp
     Sync/AeSync.h
+    Sync/AePathCommit.cpp
+    Sync/AePathCommit.h
+    Sync/AeTimeSampling.cpp
+    Sync/AeTimeSampling.h
+    Sync/AeRigLayers.cpp
+    Sync/AeRigLayers.h
     Sync/AeTransformEdits.cpp
     Sync/AeTransformEdits.h
+    Sync/NativeRigs.cpp
+    Sync/NativeRigs.h
+    Sync/NativeStore.cpp
+    Sync/NativeStore.h
 )
 add_library(raf3d::core ALIAS raf3d_core)
 

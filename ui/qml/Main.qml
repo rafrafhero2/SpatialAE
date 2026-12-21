@@ -20,6 +20,12 @@ ApplicationWindow {
             errorToast.show("warning", qsTr("Edit"), qsTr("Not changed: %1").arg(error))
     }
 
+    // A refused keyframe edit (Keyframes menu, F9...) is shown as a warning toast.
+    function keyEdit(error) {
+        if (error.length > 0)
+            errorToast.show("warning", qsTr("Keyframes"), error)
+    }
+
     width: 1600
     height: 900
     minimumWidth: 960
@@ -91,6 +97,12 @@ ApplicationWindow {
                 shortcut: window.shortcuts.keys["edit.undo"] || ""
                 enabled: window.sceneModel.canUndoEdit
                 onTriggered: window.sceneModel.undoEdit()
+            }
+            Action {
+                text: qsTr("&Redo Edit")
+                shortcut: window.shortcuts.keys["edit.redo"] || ""
+                enabled: window.sceneModel.canRedoEdit
+                onTriggered: window.sceneModel.redoEdit()
             }
             MenuSeparator {}
             Action {
@@ -293,6 +305,142 @@ ApplicationWindow {
             }
         }
         Menu {
+            title: qsTr("T&ime")
+            delegate: ShortcutMenuItem {}
+            Action {
+                text: window.sceneModel.playing ? qsTr("&Pause") : qsTr("&Play")
+                shortcut: window.shortcuts.keys["time.play"] || ""
+                enabled: window.sceneModel.hasScene
+                onTriggered: window.sceneModel.playing = !window.sceneModel.playing
+            }
+            MenuSeparator {}
+            Action {
+                text: qsTr("&Next Frame")
+                shortcut: window.shortcuts.keys["time.nextFrame"] || ""
+                enabled: window.sceneModel.hasScene
+                onTriggered: window.sceneModel.stepFrames(1)
+            }
+            Action {
+                text: qsTr("P&revious Frame")
+                shortcut: window.shortcuts.keys["time.previousFrame"] || ""
+                enabled: window.sceneModel.hasScene
+                onTriggered: window.sceneModel.stepFrames(-1)
+            }
+            Action {
+                text: qsTr("&Forward 10 Frames")
+                shortcut: window.shortcuts.keys["time.forward10"] || ""
+                enabled: window.sceneModel.hasScene
+                onTriggered: window.sceneModel.stepFrames(10)
+            }
+            Action {
+                text: qsTr("&Back 10 Frames")
+                shortcut: window.shortcuts.keys["time.back10"] || ""
+                enabled: window.sceneModel.hasScene
+                onTriggered: window.sceneModel.stepFrames(-10)
+            }
+            MenuSeparator {}
+            Action {
+                text: qsTr("Go to &Start")
+                shortcut: window.shortcuts.keys["time.start"] || ""
+                enabled: window.sceneModel.hasScene
+                onTriggered: window.sceneModel.setTime(0)
+            }
+            Action {
+                text: qsTr("Go to &End")
+                shortcut: window.shortcuts.keys["time.end"] || ""
+                enabled: window.sceneModel.hasScene
+                onTriggered: window.sceneModel.setTime(1e9)
+            }
+            Action {
+                text: qsTr("Go to &After Effects' Time")
+                shortcut: window.shortcuts.keys["time.readTime"] || ""
+                enabled: window.sceneModel.hasScene
+                onTriggered: window.sceneModel.goToReadTime()
+            }
+        }
+        // Keyframes selected in the Timeline or the Graph Editor (KeyframeEditor):
+        // After Effects keys as pending edits, rig keys as RAF 3D's own.
+        Menu {
+            title: qsTr("&Keyframes")
+            delegate: ShortcutMenuItem {}
+            Action {
+                text: qsTr("&Easy Ease")
+                shortcut: window.shortcuts.keys["keys.easyEase"] || ""
+                enabled: window.sceneModel.keys.selectionCount > 0
+                onTriggered: window.keyEdit(window.sceneModel.keys.applyEase("easyEase"))
+            }
+            Action {
+                text: qsTr("Easy Ease &In")
+                shortcut: window.shortcuts.keys["keys.easeIn"] || ""
+                enabled: window.sceneModel.keys.selectionCount > 0
+                onTriggered: window.keyEdit(window.sceneModel.keys.applyEase("easeIn"))
+            }
+            Action {
+                text: qsTr("Easy Ease &Out")
+                shortcut: window.shortcuts.keys["keys.easeOut"] || ""
+                enabled: window.sceneModel.keys.selectionCount > 0
+                onTriggered: window.keyEdit(window.sceneModel.keys.applyEase("easeOut"))
+            }
+            Action {
+                text: qsTr("&Linear")
+                shortcut: window.shortcuts.keys["keys.linear"] || ""
+                enabled: window.sceneModel.keys.selectionCount > 0
+                onTriggered: window.keyEdit(window.sceneModel.keys.applyEase("linear"))
+            }
+            Action {
+                text: qsTr("&Hold")
+                shortcut: window.shortcuts.keys["keys.hold"] || ""
+                enabled: window.sceneModel.keys.selectionCount > 0
+                onTriggered: window.keyEdit(window.sceneModel.keys.applyEase("hold"))
+            }
+            MenuSeparator {}
+            Action {
+                text: qsTr("&Copy Keyframes")
+                shortcut: window.shortcuts.keys["keys.copy"] || ""
+                enabled: window.sceneModel.keys.selectionCount > 0
+                onTriggered: window.keyEdit(window.sceneModel.keys.copySelected())
+            }
+            Action {
+                text: qsTr("&Paste Keyframes at the Playhead")
+                shortcut: window.shortcuts.keys["keys.paste"] || ""
+                enabled: window.sceneModel.keys.canPasteKeys
+                onTriggered: window.keyEdit(window.sceneModel.keys.paste())
+            }
+            Action {
+                text: qsTr("&Delete Keyframes")
+                shortcut: window.shortcuts.keys["keys.delete"] || ""
+                enabled: window.sceneModel.keys.selectionCount > 0
+                onTriggered: window.keyEdit(window.sceneModel.keys.deleteSelected())
+            }
+            MenuSeparator {}
+            Action {
+                text: qsTr("Copy E&ase")
+                shortcut: window.shortcuts.keys["keys.copyEase"] || ""
+                enabled: window.sceneModel.keys.selectionCount > 0
+                onTriggered: window.keyEdit(window.sceneModel.keys.copyEase())
+            }
+            Action {
+                text: qsTr("Paste Ea&se")
+                shortcut: window.shortcuts.keys["keys.pasteEase"] || ""
+                enabled: window.sceneModel.keys.selectionCount > 0 && window.sceneModel.keys.canPasteEase
+                onTriggered: window.keyEdit(window.sceneModel.keys.pasteEase())
+            }
+            Action {
+                text: qsTr("Deselect Keyframes")
+                enabled: window.sceneModel.keys.selectionCount > 0
+                onTriggered: window.sceneModel.keys.clearSelection()
+            }
+            MenuSeparator {}
+            Action {
+                text: qsTr("&Graph Editor")
+                shortcut: window.shortcuts.keys["keys.graphEditor"] || ""
+                checkable: true
+                checked: timelinePanel.graphOpen
+                enabled: window.sceneModel.hasScene
+                onTriggered: timelinePanel.graphOpen = !timelinePanel.graphOpen
+            }
+        }
+        Menu {
             title: qsTr("&Camera")
             delegate: ShortcutMenuItem {}
             Action {
@@ -359,12 +507,27 @@ ApplicationWindow {
                     onObjectRemoved: (index, object) => applyRigMenu.removeItem(object)
                 }
             }
+            // A new Path rig from an animation preset, from the current view at the playhead.
+            Menu {
+                id: newPathMenu
+                title: qsTr("New Rig from Animation &Preset")
+                enabled: window.sceneModel.hasScene
+                Instantiator {
+                    model: window.sceneModel.view.rigs.pathPresets
+                    delegate: MenuItem {
+                        required property var modelData
+                        text: modelData.name
+                        onTriggered: viewportPanel.newPath(modelData.id)
+                    }
+                    onObjectAdded: (index, object) => newPathMenu.insertItem(index, object)
+                    onObjectRemoved: (index, object) => newPathMenu.removeItem(object)
+                }
+            }
             Action {
-                text: qsTr("Rig &Panel")
+                text: qsTr("Show Rig in &Inspector")
                 shortcut: window.shortcuts.keys["camera.rigPanel"] || ""
-                checkable: true
-                checked: viewportPanel.rigPanelOpen
-                onTriggered: viewportPanel.rigPanelOpen = !viewportPanel.rigPanelOpen
+                enabled: window.sceneModel.view.activeRig.length > 0
+                onTriggered: window.sceneModel.view.rigs.selectedRig = window.sceneModel.view.activeRig
             }
             MenuSeparator {}
             Action {
@@ -462,6 +625,7 @@ ApplicationWindow {
             onOpenRig: rigId => viewportPanel.openRig(rigId)
             onApplyRig: (rigId, layerId) => viewportPanel.applyRig(rigId, layerId)
             onNewRig: mode => viewportPanel.newRig(mode)
+            onNewPath: preset => viewportPanel.newPath(preset)
             SplitView.preferredWidth: Theme.sidePanelWidth
             SplitView.minimumWidth: Theme.sidePanelMinWidth
         }
@@ -481,7 +645,9 @@ ApplicationWindow {
             }
 
             TimelinePanel {
+                id: timelinePanel
                 sceneModel: window.sceneModel
+                shortcuts: window.shortcuts
                 SplitView.preferredHeight: Theme.timelineHeight
                 SplitView.minimumHeight: Theme.timelineMinHeight
             }

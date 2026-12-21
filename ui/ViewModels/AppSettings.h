@@ -32,6 +32,9 @@ class AppSettings final : public QObject
     // Parenting (Inspector, Scene panel drops): keep the layer where it is
     // (AE's pick whip) or keep its values.
     Q_PROPERTY(bool parentKeepsPosition READ parentKeepsPosition WRITE setParentKeepsPosition NOTIFY changed)
+    // Animation: moving a camera or null between two of its Position keys
+    // puts the move on a new offset null the layer is parented to.
+    Q_PROPERTY(bool offsetNulls READ offsetNulls WRITE setOffsetNulls NOTIFY changed)
     // Viewport
     Q_PROPERTY(bool showGrid READ showGrid WRITE setShowGrid NOTIFY changed)
     Q_PROPERTY(bool showLabels READ showLabels WRITE setShowLabels NOTIFY changed)
@@ -52,6 +55,8 @@ public:
     void setLiveSync(bool on);
     [[nodiscard]] bool parentKeepsPosition() const { return m_parentKeepsPosition; }
     void setParentKeepsPosition(bool on);
+    [[nodiscard]] bool offsetNulls() const { return m_offsetNulls; }
+    void setOffsetNulls(bool on);
     [[nodiscard]] bool showGrid() const { return m_showGrid; }
     void setShowGrid(bool on);
     [[nodiscard]] bool showLabels() const { return m_showLabels; }
@@ -88,6 +93,7 @@ private:
     std::unique_ptr<QSettings> m_store;
     bool m_liveSync = true;
     bool m_parentKeepsPosition = true;
+    bool m_offsetNulls = true;
     bool m_showGrid = true;
     bool m_showLabels = true;
     bool m_showParentLinks = true;

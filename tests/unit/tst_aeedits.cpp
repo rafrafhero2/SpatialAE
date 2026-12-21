@@ -173,6 +173,114 @@ class TestAeEdits : public QObject
     Q_OBJECT
 
 private slots:
+    void spatialTangentsAndKeyFlags()
+    {
+        AeEditSession s;
+        s.setBase(hdSnapshot());
+        const AeTarget pos{kFlyer, AeEditProperty::Position, -1};
+        const AeTime t0{0, 25};
+        AeKeyInterpolation i;
+        i.in = i.out = QStringLiteral("bezier");
+        i.inEase = {AeEase{0.0, 33.0}};
+        i.outEase = {AeEase{0.0, 33.0}};
+        i.inTangent = {0.0, 0.0, 0.0};
+        i.outTangent = {300.0, -100.0, 0.0};
+        i.spatialContinuous = false;
+        i.temporalAutoBezier = false;
+        QCOMPARE(s.setInterpolation(pos, t0, i), QString());
+        const QList<AeKeyframe> keys = s.keyframes(pos);
+        QCOMPARE(keys.first().outTangent, (QList<double>{300.0, -100.0, 0.0}));
+        QVERIFY(!keys.first().flags.contains(QStringLiteral("spatialAutoBezier")));
+        QJsonObject op;
+        for (const QJsonValue &v : s.plan(QStringLiteral("t")).params.value(QStringLiteral("ops")).toArray())
+            if (v.toObject().value(QStringLiteral("op")).toString() == QLatin1String("setInterpolation"))
+                op = v.toObject();
+        QCOMPARE(op.value(QStringLiteral("outTangent")).toArray().at(0).toDouble(), 300.0);
+        QCOMPARE(op.value(QStringLiteral("spatialAutoBezier")).toBool(true), false);
+        QCOMPARE(op.value(QStringLiteral("spatialContinuous")).toBool(true), false);
+        QCOMPARE(op.value(QStringLiteral("autoBezier")).toBool(true), false);
+        // The preview is what a read after the commit would show.
+        AeCompSnapshot after = s.preview();
+        QVERIFY2(s.verify(after).notApplied.isEmpty(), qPrintable(s.verify(after).notApplied.join(u'\n')));
+        layerOf(after, kFlyer).position.keyframes.first().outTangent = {10.0, 0.0, 0.0};
+        QVERIFY(!s.verify(after).notApplied.isEmpty());
+        // Tangents only where there is a spatial path, one number per dimension.
+        i.inTangent = {0.0, 0.0};
+        i.outTangent = {0.0, 0.0};
+        QVERIFY(!s.setInterpolation(pos, t0, i).isEmpty());
+        QVERIFY(!s.setInterpolation({kCardB, AeEditProperty::Position, 0}, t0, i).isEmpty());
+        // Recovery keeps them.
+        const QJsonObject saved = s.exportEdits();
+        AeEditSession r;
+        QCOMPARE(r.importEdits(saved), QStringList());
+        QCOMPARE(r.keyframes(pos).first().outTangent, (QList<double>{300.0, -100.0, 0.0}));
+    }
+
+    void newLayersCommitInOneStep()
+    {
+        AeEditSession s;
+        const AeCompSnapshot base = hdSnapshot();
+        s.setBase(base);
+        QString why;
+        const qint64 cam = s.createLayer(AeNewLayerKind::Camera, QStringLiteral("Path Cam"), &why);
+        QCOMPARE(why, QString());
+        QCOMPARE(cam, qint64(-1));
+        const qint64 null = s.createLayer(AeNewLayerKind::Null, QStringLiteral("Offset"), &why);
+        QCOMPARE(null, qint64(-2));
+        QCOMPARE(s.editCount(), 2);
+        // On top of the stack, newest first; the others shift down.
+        AeCompSnapshot pv = s.preview();
+        QCOMPARE(pv.layers.size(), base.layers.size() + 2);
+        QCOMPARE(pv.layers[0].id, null);
+        QCOMPARE(pv.layers[1].id, cam);
+        QCOMPARE(layerOf(pv, kCameraTwoNode).index, base.layers.first().index + 2);
+        QVERIFY(layerOf(pv, cam).lookAtPointOfInterest);
+        QVERIFY(layerOf(pv, null).isNull && layerOf(pv, null).is3D);
+        // Edited like any layer; the plan creates them first.
+        QCOMPARE(s.setKey({cam, AeEditProperty::Position, -1}, AeTime{25, 25}, {100, 200, -900}), QString());
+        QCOMPARE(s.setValue({null, AeEditProperty::AnchorPoint, -1}, {960, 540, 0}), QString());
+        QCOMPARE(s.setParent(cam, null, AeParentMode::KeepValues), QString());
+        const QJsonArray ops = s.plan(QStringLiteral("t")).params.value(QStringLiteral("ops")).toArray();
+        QCOMPARE(ops[0].toObject().value(QStringLiteral("op")).toString(), QStringLiteral("createLayer"));
+        QCOMPARE(ops[0].toObject().value(QStringLiteral("tempId")).toInt(), -1);
+        QCOMPARE(ops[0].toObject().value(QStringLiteral("kind")).toString(), QStringLiteral("camera"));
+        QCOMPARE(ops[1].toObject().value(QStringLiteral("kind")).toString(), QStringLiteral("null"));
+        // Layer order edits wait for the commit.
+        QVERIFY(!s.moveLayers({kCardA}, 0).isEmpty());
+        // A new read keeps them (they are not in AE yet).
+        const AeRebaseResult rb = s.rebase(base);
+        QVERIFY(rb.empty());
+        QCOMPARE(s.preview().layers.size(), base.layers.size() + 2);
+        QCOMPARE(s.editCount(), 5);
+        // Recovery restores them with their edits.
+        AeEditSession r;
+        QCOMPARE(r.importEdits(s.exportEdits()), QStringList());
+        QCOMPARE(r.editCount(), 5);
+        // Verified against a read where AE gave them real ids.
+        AeCompSnapshot after = s.preview();
+        for (AeLayer &l : after.layers) {
+            if (l.id == cam)
+                l.id = 501;
+            else if (l.id == null)
+                l.id = 502;
+            else if (l.parentId == null)
+                l.parentId = 502;
+        }
+        layerOf(after, 501).parentId = 502;
+        const QHash<qint64, qint64> created{{cam, 501}, {null, 502}};
+        AeVerification v = s.verify(after, created);
+        QVERIFY2(v.notApplied.isEmpty(), qPrintable(v.notApplied.join(u'\n')));
+        QVERIFY2(v.unexpected.isEmpty(), qPrintable(v.unexpected.join(u'\n')));
+        // Without the new camera, it was not applied.
+        after.layers.removeIf([](const AeLayer &l) { return l.id == 501; });
+        QVERIFY(!s.verify(after, created).ok);
+        // Undo takes them away again.
+        while (s.canUndo())
+            s.undo();
+        QCOMPARE(s.preview().layers.size(), base.layers.size());
+        QVERIFY(!s.hasEdits());
+    }
+
     void parsesKeyframesAndExactTimes()
     {
         const AeCompSnapshot s = hdSnapshot();
@@ -920,7 +1028,7 @@ private slots:
         QCOMPARE(s.moveLayers({kTitle}, 0), QString());
         QCOMPARE(s.setSwitch(kCardA, AeLayerSwitch::Locked, true), QString());
         const QJsonObject saved = s.exportEdits();
-        QCOMPARE(saved.value(QStringLiteral("version")).toInt(), 2);
+        QCOMPARE(saved.value(QStringLiteral("version")).toInt(), 3);
 
         AeEditSession t;
         QString error;

@@ -1,0 +1,661 @@
+// Camera rigs as native layers (docs/decisions/0002, D1, D2, D7):
+// - layers saved as JSON read back the same (sync::aeLayerToJson /
+//   parseNativeLayer, NativeCompData);
+// - the store attaches data to the comp it was made in, and only to it;
+// - a rig made of layers (sync::createNativeRig) reads back
+//   (sync::readNativeRig) with the same controls and keys, shows the same
+//   camera pose, and samples the same at other times;
+// - edits (steering, keys, mode changes) are written to the layers as one
+//   undo step each.
+#include "Animation/Sampling.h"
+#include "Camera/CameraRig.h"
+#include "Camera/RigAnimation.h"
+#include "Sync/AeSceneImport.h"
+#include "Sync/AeTimeSampling.h"
+#include "Sync/NativeRigs.h"
+#include "Sync/NativeStore.h"
+
+#include <QtCore/QFile>
+#include <QtCore/QJsonArray>
+#include <QtCore/QTemporaryDir>
+#include <QtTest/QtTest>
+
+#include <cmath>
+
+using namespace raf3d;
+using namespace raf3d::math;
+using camera::CameraRig;
+using camera::RigMode;
+
+namespace {
+
+sync::AeProperty prop(const char *type, QList<double> value)
+{
+    sync::AeProperty p;
+    p.present = true;
+    p.streamType = QLatin1String(type);
+    p.value = std::move(value);
+    p.keyframesListed = true;
+    return p;
+}
+
+sync::AeCompSnapshot compSnapshot(qint64 compId, double par, const QString &projectPath = QStringLiteral("D:/p/a.aep"))
+{
+    sync::AeCompSnapshot s;
+    s.comp.id = compId;
+    s.comp.name = QStringLiteral("Rig Test");
+    s.comp.width = 1920;
+    s.comp.height = 1080;
+    s.comp.pixelAspect = par;
+    s.comp.frameRate = 25.0;
+    s.comp.frameDuration = 0.04;
+    s.comp.duration = 10.0;
+    s.comp.frameDurationExact = sync::AeTime{1, 25};
+    s.comp.currentTimeExact = sync::AeTime{0, 25};
+    s.comp.layerCount = 1;
+    s.comp.record = QJsonObject{
+        {QStringLiteral("project"),
+         QJsonObject{{QStringLiteral("name"), QStringLiteral("a.aep")}, {QStringLiteral("path"), projectPath}}}};
+    sync::AeLayer l;
+    l.id = 1;
+    l.name = QStringLiteral("AE Null");
+    l.kind = sync::AeLayerKind::Av;
+    l.objectType = QStringLiteral("av");
+    l.isNull = true;
+    l.is3D = true;
+    l.duration = 10.0;
+    l.anchorPoint = prop("3d-spatial", {50, 50, 0});
+    l.position = prop("3d-spatial", {960, 540, 0});
+    l.scale = prop("3d", {100, 100, 100});
+    l.orientation = prop("3d", {0, 0, 0});
+    l.rotationX = prop("1d", {0});
+    l.rotationY = prop("1d", {0});
+    l.rotationZ = prop("1d", {0});
+    l.opacity = prop("1d", {100});
+    s.layers = {l};
+    return s;
+}
+
+anim::Keyframe key(double t, double v, anim::Interpolation i = anim::Interpolation::Bezier, double speed = 0.0,
+                   double influence = 33.3)
+{
+    anim::Keyframe k;
+    k.time = t;
+    k.value = anim::Value::scalar(v);
+    k.inInterpolation = k.outInterpolation = i;
+    if (i == anim::Interpolation::Bezier) {
+        k.inEase = {{speed, influence}};
+        k.outEase = {{speed, influence}};
+    }
+    return k;
+}
+
+CameraRig testRig(RigMode mode, bool lookAt)
+{
+    CameraRig rig;
+    rig.id = QStringLiteral("rig-1");
+    rig.name = QStringLiteral("Rig 1");
+    rig.mode = mode;
+    rig.lookAt = lookAt;
+    rig.position = {150.0, -220.0, 1800.0};
+    rig.target.point = {-300.0, 120.0, -400.0};
+    rig.pan = 31.0;
+    rig.tilt = -12.0;
+    rig.roll = 7.5;
+    rig.azimuth = -64.0;
+    rig.elevation = 22.0;
+    rig.distance = 1400.0;
+    rig.truck = 80.0;
+    rig.pedestal = -45.0;
+    rig.headPan = 9.0;
+    rig.headTilt = -4.0;
+    rig.zoom = 1900.0;
+    rig.focusDistance = 1500.0;
+    rig.aperture = 30.0;
+    rig.flyStep = 75.0;
+    return rig;
+}
+
+struct Fixture
+{
+    sync::AeEditSession session;
+    CompFrame comp;
+    qint64 nextId = sync::AeEditSession::kNativeIdMax;
+    QStringList notes;
+
+    explicit Fixture(double par = 1.0) : comp{1920.0, 1080.0, par} { session.setBase(compSnapshot(7, par)); }
+
+    sync::NativeRigWrite write(std::optional<sync::AeTime> now = sync::AeTime{0, 25})
+    {
+        return {sync::AeTime{1, 25}, now, &nextId, &notes};
+    }
+    std::optional<sync::NativeRig> rig(const QString &id = QStringLiteral("rig-1")) const
+    {
+        for (const sync::NativeRig &r : sync::nativeRigs(session.preview()))
+            if (r.id == id)
+                return r;
+        return std::nullopt;
+    }
+    std::optional<CameraRig> read(double seconds = 0.0) const
+    {
+        const sync::AeCompSnapshot keyed = session.preview();
+        const sync::AeCompSnapshot sampled = sync::aeSnapshotAtTime(keyed, seconds).snapshot;
+        const std::optional<sync::NativeRig> r = rig();
+        if (!r)
+            return std::nullopt;
+        return sync::readNativeRig(sampled, keyed, *r, comp);
+    }
+    std::optional<Mat4> cameraWorld(double seconds = 0.0) const
+    {
+        const std::optional<sync::NativeRig> r = rig();
+        if (!r)
+            return std::nullopt;
+        const sync::AeImportResult imported =
+            sync::importAeComp(sync::aeSnapshotAtTime(session.preview(), seconds).snapshot);
+        if (!imported.ok())
+            return std::nullopt;
+        return imported.scene.worldMatrix(imported.objectForLayer.value(r->cameraLayer()));
+    }
+};
+
+Mat4 poseMatrix(const camera::RigPose &p)
+{
+    return Mat4::translation(p.position) * Mat4::rotation(p.rotation);
+}
+
+QString compare(const Mat4 &expected, const Mat4 &actual, double tolerance = 1e-6)
+{
+    for (int i = 0; i < 16; ++i)
+        if (std::abs(expected.m[static_cast<size_t>(i)] - actual.m[static_cast<size_t>(i)]) > tolerance)
+            return QStringLiteral("element %1: expected %2, got %3")
+                .arg(i)
+                .arg(expected.m[static_cast<size_t>(i)], 0, 'g', 12)
+                .arg(actual.m[static_cast<size_t>(i)], 0, 'g', 12);
+    return {};
+}
+
+const char *controlIds[] = {"pan",      "tilt",    "roll",     "azimuth", "elevation", "distance",     "truck",
+                            "pedestal", "headPan", "headTilt", "zoom",    "focusDistance", "aperture"};
+
+QString compareControls(const CameraRig &expected, const CameraRig &actual)
+{
+    for (const char *id : controlIds) {
+        const QString c = QLatin1String(id);
+        if (!camera::rigParamUsed(expected, c))
+            continue;
+        const double e = camera::rigParamValue(expected, c).v[0];
+        const double a = camera::rigParamValue(actual, c).v[0];
+        if (std::abs(e - a) > 1e-9 * std::max(1.0, std::abs(e)))
+            return QStringLiteral("%1: expected %2, got %3").arg(c).arg(e, 0, 'g', 15).arg(a, 0, 'g', 15);
+    }
+    for (const char *id : {"position", "targetPoint"}) {
+        const QString c = QLatin1String(id);
+        if (!camera::rigParamUsed(expected, c))
+            continue;
+        const anim::Value e = camera::rigParamValue(expected, c);
+        const anim::Value a = camera::rigParamValue(actual, c);
+        for (int d = 0; d < 3; ++d)
+            if (std::abs(e.v[d] - a.v[d]) > 1e-9 * std::max(1.0, std::abs(e.v[d])))
+                return QStringLiteral("%1[%2]: expected %3, got %4").arg(c).arg(d).arg(e.v[d]).arg(a.v[d]);
+    }
+    return {};
+}
+
+} // namespace
+
+class TestNativeRigs : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void rigRoundTrip_data();
+    void rigRoundTrip();
+    void keysRoundTrip();
+    void pointKeysExactWithSharedEase();
+    void steeringWritesValuesAndKeys();
+    void modeChangeKeepsPoseAndKeys();
+    void modeChangeKeepsRootTransformAndParent();
+    void renameAndTargetTags();
+    void layerJsonRoundTrip();
+    void nativeLayersAreNotRecoveryEdits();
+    void amendedGroupIsOneStep();
+    void storeAttachesToTheSameCompOnly();
+    void storeFallsBackToBackup();
+};
+
+void TestNativeRigs::rigRoundTrip_data()
+{
+    QTest::addColumn<double>("par");
+    QTest::addColumn<int>("mode");
+    QTest::addColumn<bool>("lookAt");
+    for (const double par : {1.0, 0.9091, 1.3333}) {
+        QTest::addRow("free par%g", par) << par << int(RigMode::Free) << false;
+        QTest::addRow("free look-at par%g", par) << par << int(RigMode::Free) << true;
+        QTest::addRow("orbit par%g", par) << par << int(RigMode::Orbit) << false;
+        QTest::addRow("advanced par%g", par) << par << int(RigMode::Advanced) << false;
+    }
+}
+
+void TestNativeRigs::rigRoundTrip()
+{
+    QFETCH(double, par);
+    QFETCH(int, mode);
+    QFETCH(bool, lookAt);
+    Fixture f(par);
+    CameraRig rig = testRig(static_cast<RigMode>(mode), lookAt);
+    rig.depthOfField = true;
+    const Vec3 target = rig.target.point;
+    const QString why = sync::createNativeRig(f.session, rig, target, f.comp, f.write());
+    QVERIFY2(why.isEmpty(), qPrintable(why));
+    QCOMPARE(f.session.editCount(), 0); // nothing for After Effects
+    QVERIFY(f.session.canUndo());
+
+    const std::optional<sync::NativeRig> info = f.rig();
+    QVERIFY(info);
+    QCOMPARE(info->mode, rig.mode);
+    QCOMPARE(info->lookAt, lookAt);
+    QCOMPARE(info->flyStep, 75.0);
+    const std::optional<CameraRig> back = f.read();
+    QVERIFY(back);
+    QCOMPARE(back->name, rig.name);
+    QCOMPARE(back->depthOfField, true);
+    const QString diff = compareControls(rig, *back);
+    QVERIFY2(diff.isEmpty(), qPrintable(diff));
+    // The scene shows the rig's camera.
+    const std::optional<Mat4> world = f.cameraWorld();
+    QVERIFY(world);
+    const QString poseDiff = compare(poseMatrix(camera::rigPose(rig, target)), *world);
+    QVERIFY2(poseDiff.isEmpty(), qPrintable(poseDiff));
+    // One undo step removes it all.
+    QVERIFY(f.session.undo());
+    QVERIFY(f.session.nativeLayers().isEmpty());
+}
+
+void TestNativeRigs::keysRoundTrip()
+{
+    // Keys of every kind on several controls read back unchanged and sample
+    // to the rig's own values at every frame.
+    Fixture f(0.9091);
+    CameraRig rig = testRig(RigMode::Advanced, false);
+    using I = anim::Interpolation;
+    QVERIFY(camera::setRigKeys(rig, u"azimuth", {key(0.0, -60.0), key(2.0, 45.0, I::Bezier, 30.0, 60.0),
+                                                 key(4.0, 90.0, I::Linear)})
+                .isEmpty());
+    QVERIFY(camera::setRigKeys(rig, u"distance", {key(1.0, 1200.0, I::Linear), key(3.0, 2600.0, I::Linear)}).isEmpty());
+    QVERIFY(camera::setRigKeys(rig, u"truck", {key(0.0, 0.0), key(2.0, 300.0)}).isEmpty());
+    QVERIFY(camera::setRigKeys(rig, u"zoom", {key(0.0, 1800.0, I::Hold), key(2.0, 2400.0, I::Hold)}).isEmpty());
+    QVERIFY(camera::setRigKeys(rig, u"roll", {key(0.4, 0.0), key(3.6, -20.0, I::Bezier, -5.0, 80.0)}).isEmpty());
+    const QString why = sync::createNativeRig(f.session, rig, rig.target.point, f.comp, f.write());
+    QVERIFY2(why.isEmpty(), qPrintable(why));
+    QVERIFY2(f.notes.isEmpty(), qPrintable(f.notes.join(QStringLiteral("; "))));
+    const std::optional<CameraRig> back = f.read();
+    QVERIFY(back);
+    for (const char *id : {"azimuth", "distance", "truck", "zoom", "roll"}) {
+        const QString c = QLatin1String(id);
+        const QList<anim::Keyframe> e = camera::rigKeys(rig, c);
+        const QList<anim::Keyframe> a = camera::rigKeys(*back, c);
+        QVERIFY2(e.size() == a.size(), id);
+        for (qsizetype i = 0; i < e.size(); ++i) {
+            QVERIFY2(std::abs(e[i].time - a[i].time) < 1e-9, id);
+            QVERIFY2(std::abs(e[i].value.v[0] - a[i].value.v[0]) < 1e-9 * std::max(1.0, std::abs(e[i].value.v[0])),
+                     id);
+            QCOMPARE(a[i].inInterpolation, e[i].inInterpolation);
+            QCOMPARE(a[i].outInterpolation, e[i].outInterpolation);
+            QCOMPARE(a[i].outEase.size(), e[i].outEase.size());
+            for (qsizetype k = 0; k < e[i].outEase.size(); ++k) {
+                QVERIFY2(std::abs(a[i].outEase[k].speed - e[i].outEase[k].speed) < 1e-9, id);
+                QVERIFY2(std::abs(a[i].outEase[k].influence - e[i].outEase[k].influence) < 1e-9, id);
+            }
+        }
+    }
+    // Sampled through the layers at every frame: the rig's own values and pose.
+    for (int frame = 0; frame <= 100; frame += 3) {
+        const double t = frame / 25.0;
+        const std::optional<CameraRig> at = f.read(t);
+        QVERIFY(at);
+        const CameraRig expected = camera::rigAtTime(rig, t);
+        const QString diff = compareControls(expected, *at);
+        QVERIFY2(diff.isEmpty(), qPrintable(QStringLiteral("t=%1: %2").arg(t).arg(diff)));
+        const std::optional<Mat4> world = f.cameraWorld(t);
+        QVERIFY(world);
+        const QString poseDiff = compare(poseMatrix(camera::rigPose(expected, rig.target.point)), *world, 1e-5);
+        QVERIFY2(poseDiff.isEmpty(), qPrintable(QStringLiteral("t=%1: %2").arg(t).arg(poseDiff)));
+    }
+}
+
+void TestNativeRigs::pointKeysExactWithSharedEase()
+{
+    // Position keys whose axes share one ease become a straight AE path with
+    // that ease: the same positions at every frame. Different eases per axis
+    // are reported as approximate.
+    Fixture f(1.0);
+    CameraRig rig = testRig(RigMode::Free, false);
+    anim::Keyframe a, b;
+    a.time = 0.0;
+    a.value = anim::Value::vec3({0.0, 0.0, 2000.0});
+    b.time = 3.0;
+    b.value = anim::Value::vec3({600.0, -300.0, 900.0});
+    for (anim::Keyframe *k : {&a, &b}) {
+        k->inInterpolation = k->outInterpolation = anim::Interpolation::Bezier;
+        k->inEase = k->outEase = {{0.0, 50.0}, {0.0, 50.0}, {0.0, 50.0}};
+    }
+    QVERIFY(camera::setRigKeys(rig, u"position", {a, b}).isEmpty());
+    QVERIFY(sync::createNativeRig(f.session, rig, {}, f.comp, f.write()).isEmpty());
+    QVERIFY2(f.notes.isEmpty(), qPrintable(f.notes.join(QStringLiteral("; "))));
+    for (int frame = 0; frame <= 75; frame += 5) {
+        const double t = frame / 25.0;
+        const std::optional<CameraRig> at = f.read(t);
+        QVERIFY(at);
+        const Vec3 e = camera::rigAtTime(rig, t).position;
+        QVERIFY2((at->position - e).length() < 1e-6,
+                 qPrintable(QStringLiteral("t=%1: %2 px off").arg(t).arg((at->position - e).length())));
+    }
+
+    Fixture g(1.0);
+    b.inEase = {{0.0, 20.0}, {0.0, 80.0}, {0.0, 50.0}};
+    QVERIFY(camera::setRigKeys(rig, u"position", {a, b}).isEmpty());
+    QVERIFY(sync::createNativeRig(g.session, rig, {}, g.comp, g.write()).isEmpty());
+    QCOMPARE(g.notes.size(), 1);
+}
+
+void TestNativeRigs::steeringWritesValuesAndKeys()
+{
+    Fixture f(1.0);
+    CameraRig rig = testRig(RigMode::Orbit, false);
+    QVERIFY(camera::setRigKeys(rig, u"elevation", {key(0.0, 10.0), key(4.0, 40.0)}).isEmpty());
+    QVERIFY(sync::createNativeRig(f.session, rig, rig.target.point, f.comp, f.write()).isEmpty());
+    const quint64 created = f.session.lastUndoSerial();
+
+    // Unkeyed controls take values; a keyed one takes a key at the playhead.
+    const std::optional<CameraRig> before = f.read(2.0);
+    QVERIFY(before);
+    CameraRig after = *before;
+    after.azimuth += 25.0;
+    after.distance = 2100.0;
+    after.elevation = 55.0;
+    after.target.point = {10.0, 20.0, 30.0};
+    const QString why = sync::writeNativeRig(f.session, *f.rig(), *before, after, after.target.point, f.comp,
+                                             f.write(sync::AeTime{50, 25}));
+    QVERIFY2(why.isEmpty(), qPrintable(why));
+    QVERIFY(f.session.lastUndoSerial() != created);
+    const std::optional<CameraRig> back = f.read(2.0);
+    QVERIFY(back);
+    const QString diff = compareControls(after, *back);
+    QVERIFY2(diff.isEmpty(), qPrintable(diff));
+    QCOMPARE(camera::rigKeys(*back, u"elevation").size(), 3);
+    QVERIFY(!camera::isRigParamAnimated(*back, u"azimuth"));
+
+    // One undo step for the whole write.
+    QVERIFY(f.session.undo());
+    const std::optional<CameraRig> undone = f.read(2.0);
+    QVERIFY(undone);
+    const QString diff2 = compareControls(*before, *undone);
+    QVERIFY2(diff2.isEmpty(), qPrintable(diff2));
+    QCOMPARE(f.session.lastUndoSerial(), created);
+    // And redo.
+    QVERIFY(f.session.redo());
+    QVERIFY(compareControls(after, *f.read(2.0)).isEmpty());
+
+    // Keys from the rig's key lists (the Inspector's stopwatch, presets).
+    CameraRig keyed = *f.read(0.0);
+    QVERIFY(camera::setRigKeys(keyed, u"azimuth", {key(1.0, 0.0), key(2.0, 180.0)}).isEmpty());
+    QVERIFY(sync::writeNativeRig(f.session, *f.rig(), *f.read(0.0), keyed, keyed.target.point, f.comp, f.write())
+                .isEmpty());
+    QCOMPARE(camera::rigKeys(*f.read(), u"azimuth").size(), 2);
+    QVERIFY(std::abs(f.read(1.5)->azimuth - camera::rigAtTime(keyed, 1.5).azimuth) < 1e-9);
+    // Removing every key leaves the value as it is now.
+    CameraRig unkeyed = *f.read(0.0);
+    QVERIFY(camera::setRigKeys(unkeyed, u"azimuth", {}).isEmpty());
+    QVERIFY(sync::writeNativeRig(f.session, *f.rig(), *f.read(0.0), unkeyed, unkeyed.target.point, f.comp, f.write())
+                .isEmpty());
+    QVERIFY(!camera::isRigParamAnimated(*f.read(), u"azimuth"));
+    QVERIFY(std::abs(f.read()->azimuth - unkeyed.azimuth) < 1e-9);
+}
+
+void TestNativeRigs::modeChangeKeepsPoseAndKeys()
+{
+    Fixture f(1.0);
+    CameraRig rig = testRig(RigMode::Orbit, false);
+    QVERIFY(camera::setRigKeys(rig, u"azimuth", {key(0.0, -60.0), key(2.0, 30.0)}).isEmpty());
+    QVERIFY(camera::setRigKeys(rig, u"zoom", {key(0.0, 1800.0), key(2.0, 2400.0)}).isEmpty());
+    QVERIFY(sync::createNativeRig(f.session, rig, rig.target.point, f.comp, f.write()).isEmpty());
+    const std::optional<CameraRig> orbit = f.read(1.0);
+    QVERIFY(orbit);
+    const std::optional<Mat4> poseBefore = f.cameraWorld(1.0);
+
+    CameraRig free = camera::withMode(*orbit, RigMode::Free, orbit->target.point);
+    free.animation = orbit->animation;
+    QVERIFY(sync::writeNativeRig(f.session, *f.rig(), *orbit, free, orbit->target.point, f.comp, f.write())
+                .isEmpty());
+    const std::optional<sync::NativeRig> info = f.rig();
+    QVERIFY(info);
+    QCOMPARE(info->mode, RigMode::Free);
+    QCOMPARE(info->layers.size(), 3);
+    const std::optional<CameraRig> back = f.read(1.0);
+    QVERIFY(back);
+    // Zoom stays keyed; azimuth keys wait for Orbit.
+    QCOMPARE(camera::rigKeys(*back, u"zoom").size(), 2);
+    QCOMPARE(camera::rigKeys(*back, u"azimuth").size(), 2);
+    QVERIFY(info->stash.contains(QStringLiteral("azimuth")));
+    // Same camera now (the Free rig is placed where the Orbit camera was).
+    const std::optional<Mat4> poseAfter = f.cameraWorld(1.0);
+    QVERIFY(poseBefore && poseAfter);
+    QVERIFY2(compare(*poseBefore, *poseAfter, 1e-6).isEmpty(), qPrintable(compare(*poseBefore, *poseAfter, 1e-6)));
+
+    // Back to Orbit: the azimuth keys are keys of the Azimuth null again.
+    CameraRig orbitAgain = camera::withMode(*back, RigMode::Orbit, back->target.point);
+    orbitAgain.animation = back->animation;
+    QVERIFY(sync::writeNativeRig(f.session, *f.rig(), *back, orbitAgain, back->target.point, f.comp, f.write())
+                .isEmpty());
+    const std::optional<sync::NativeRig> info2 = f.rig();
+    QVERIFY(info2 && info2->mode == RigMode::Orbit);
+    QVERIFY(!info2->stash.contains(QStringLiteral("azimuth")));
+    const sync::AeTarget az{info2->layer(sync::RigPart::Azimuth), sync::AeEditProperty::RotationY, -1};
+    QCOMPARE(f.session.keyframes(az).size(), 2);
+}
+
+void TestNativeRigs::modeChangeKeepsRootTransformAndParent()
+{
+    // A rotated Root keeps its rotation and the camera keeps its pose.
+    Fixture f(1.0);
+    const CameraRig rig = testRig(RigMode::Orbit, false);
+    QVERIFY(sync::createNativeRig(f.session, rig, rig.target.point, f.comp, f.write()).isEmpty());
+    const qint64 root = f.rig()->layer(sync::RigPart::Root);
+    QVERIFY(f.session.setValue({root, sync::AeEditProperty::RotationY, -1}, {30.0}).isEmpty());
+    QVERIFY(f.session.setValue({root, sync::AeEditProperty::Scale, -1}, {120.0, 120.0, 120.0}).isEmpty());
+    const std::optional<Mat4> poseBefore = f.cameraWorld();
+    const std::optional<CameraRig> before = f.read();
+    CameraRig advanced = camera::withMode(*before, RigMode::Advanced, before->target.point);
+    QVERIFY(sync::writeNativeRig(f.session, *f.rig(), *before, advanced, before->target.point, f.comp, f.write())
+                .isEmpty());
+    const qint64 root2 = f.rig()->layer(sync::RigPart::Root);
+    QVERIFY(root2 != root);
+    const auto layerOf = [&](qint64 id) {
+        const sync::AeCompSnapshot snap = f.session.preview();
+        for (const sync::AeLayer &l : snap.layers)
+            if (l.id == id)
+                return l;
+        return sync::AeLayer{};
+    };
+    QVERIFY(std::abs(layerOf(root2).rotationY.scalar() - 30.0) < 1e-9);
+    QVERIFY((layerOf(root2).scale.vec3() - Vec3{120.0, 120.0, 120.0}).length() < 1e-9);
+    const std::optional<Mat4> poseAfter = f.cameraWorld();
+    QVERIFY(poseBefore && poseAfter);
+    QVERIFY2(compare(*poseBefore, *poseAfter, 1e-6).isEmpty(), qPrintable(compare(*poseBefore, *poseAfter, 1e-6)));
+
+    // A parented rig does not change mode (its target is in its parent's
+    // space, which a new chain would not keep).
+    QVERIFY(f.session.setParent(root2, 1, sync::AeParentMode::KeepPosition).isEmpty());
+    QCOMPARE(f.rig()->parentLayer, qint64(1));
+    const std::optional<CameraRig> adv = f.read();
+    CameraRig orbit = camera::withMode(*adv, RigMode::Orbit, adv->target.point);
+    const quint64 serial = f.session.lastUndoSerial();
+    QVERIFY(!sync::writeNativeRig(f.session, *f.rig(), *adv, orbit, adv->target.point, f.comp, f.write()).isEmpty());
+    QCOMPARE(f.session.lastUndoSerial(), serial);
+    QCOMPARE(f.rig()->mode, RigMode::Advanced);
+}
+
+void TestNativeRigs::renameAndTargetTags()
+{
+    Fixture f(1.0);
+    const CameraRig rig = testRig(RigMode::Orbit, false);
+    QVERIFY(sync::createNativeRig(f.session, rig, rig.target.point, f.comp, f.write()).isEmpty());
+    CameraRig after = *f.read();
+    after.name = QStringLiteral("Hero Orbit");
+    after.flyStep = 250.0;
+    after.target.layerId = 1;
+    const Vec3 layerPoint = aeCompPointToRaf(f.comp, {960, 540, 0});
+    QVERIFY(sync::writeNativeRig(f.session, *f.rig(), *f.read(), after, layerPoint, f.comp, f.write()).isEmpty());
+    const std::optional<sync::NativeRig> info = f.rig();
+    QCOMPARE(info->targetLayer, qint64(1));
+    QCOMPARE(info->flyStep, 250.0);
+    const std::optional<CameraRig> back = f.read();
+    QCOMPARE(back->name, QStringLiteral("Hero Orbit"));
+    QVERIFY((back->target.point - layerPoint).length() < 1e-9); // placed where the layer is
+    QCOMPARE(f.session.nameAfterEdits(info->layer(sync::RigPart::Azimuth)), QStringLiteral("Hero Orbit Azimuth"));
+    // One undo step.
+    QVERIFY(f.session.undo());
+    QCOMPARE(f.read()->name, QStringLiteral("Rig 1"));
+}
+
+void TestNativeRigs::layerJsonRoundTrip()
+{
+    Fixture f(0.9091);
+    CameraRig rig = testRig(RigMode::Advanced, false);
+    QVERIFY(camera::setRigKeys(rig, u"azimuth", {key(0.0, -60.0), key(2.0, 45.0, anim::Interpolation::Bezier, 12.0)})
+                .isEmpty());
+    QVERIFY(camera::setRigKeys(rig, u"truck", {key(0.0, 0.0), key(2.0, 300.0)}).isEmpty());
+    QVERIFY(sync::createNativeRig(f.session, rig, rig.target.point, f.comp, f.write()).isEmpty());
+
+    sync::NativeCompData data;
+    data.uuid = sync::NativeStore::newUuid();
+    data.fingerprint = sync::NativeCompFingerprint::of(f.session.base().comp);
+    data.layers = f.session.nativeLayers();
+    data.nextId = f.nextId;
+    data.savedAt = QDateTime::currentDateTimeUtc();
+    QString error;
+    const std::optional<sync::NativeCompData> back =
+        sync::nativeCompDataFromJson(sync::nativeCompDataToJson(data), &error);
+    QVERIFY2(back, qPrintable(error));
+    QCOMPARE(back->uuid, data.uuid);
+    QCOMPARE(back->nextId, data.nextId);
+    QCOMPARE(back->layers.size(), data.layers.size());
+    QCOMPARE(back->fingerprint.compId, qint64(7));
+    QCOMPARE(back->fingerprint.projectPath, QStringLiteral("D:/p/a.aep"));
+
+    // Loaded into another session, the rig is the same at every time.
+    Fixture g(0.9091);
+    g.session.setNativeLayers(back->layers);
+    for (const double t : {0.0, 0.8, 1.6, 2.4}) {
+        const QString diff = compareControls(*f.read(t), *g.read(t));
+        QVERIFY2(diff.isEmpty(), qPrintable(diff));
+        QVERIFY(compare(*f.cameraWorld(t), *g.cameraWorld(t), 1e-9).isEmpty());
+    }
+    QCOMPARE(camera::rigKeys(*g.read(), u"azimuth"), camera::rigKeys(*f.read(), u"azimuth"));
+
+    // A broken layer fails the whole file.
+    QJsonObject json = sync::nativeCompDataToJson(data);
+    QJsonArray layers = json.value(QStringLiteral("layers")).toArray();
+    QJsonObject first = layers[0].toObject();
+    first.insert(QStringLiteral("id"), 5); // not a native id
+    layers[0] = first;
+    json.insert(QStringLiteral("layers"), layers);
+    QVERIFY(!sync::nativeCompDataFromJson(json, &error));
+    QVERIFY(!error.isEmpty());
+}
+
+void TestNativeRigs::nativeLayersAreNotRecoveryEdits()
+{
+    Fixture f(1.0);
+    const CameraRig rig = testRig(RigMode::Orbit, false);
+    QVERIFY(sync::createNativeRig(f.session, rig, rig.target.point, f.comp, f.write()).isEmpty());
+    QVERIFY(f.session.setValue({1, sync::AeEditProperty::RotationZ, -1}, {12.0}).isEmpty());
+    const QJsonObject json = f.session.exportEdits();
+    QVERIFY(json.value(QStringLiteral("created")).toArray().isEmpty());
+    QCOMPARE(json.value(QStringLiteral("values")).toArray().size(), 1);
+}
+
+void TestNativeRigs::amendedGroupIsOneStep()
+{
+    Fixture f(1.0);
+    QVERIFY(f.session.setValue({1, sync::AeEditProperty::RotationZ, -1}, {10.0}).isEmpty());
+    const quint64 first = f.session.lastUndoSerial();
+    f.session.beginGroup(true);
+    QVERIFY(f.session.setValue({1, sync::AeEditProperty::RotationZ, -1}, {20.0}).isEmpty());
+    f.session.endGroup();
+    QVERIFY(f.session.lastUndoSerial() > first); // the latest change again
+    QVERIFY(f.session.undo());
+    QVERIFY(!f.session.canUndo());
+    QVERIFY(!f.session.hasEdits());
+}
+
+void TestNativeRigs::storeAttachesToTheSameCompOnly()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    sync::NativeStore store(dir.path());
+    const sync::AeComp comp = compSnapshot(7, 1.0).comp;
+    QVERIFY(store.find(comp).isEmpty());
+    sync::NativeCompData data;
+    data.uuid = sync::NativeStore::newUuid();
+    data.fingerprint = sync::NativeCompFingerprint::of(comp);
+    data.savedAt = QDateTime::currentDateTimeUtc();
+    QVERIFY(store.save(data).isEmpty());
+    QCOMPARE(store.find(comp), data.uuid);
+
+    sync::AeComp renamed = comp;
+    renamed.name = QStringLiteral("Renamed");
+    QCOMPARE(store.find(renamed), data.uuid);
+    sync::AeComp project = compSnapshot(7, 1.0, QStringLiteral("D:/p/other.aep")).comp; // Save As, another project
+    QVERIFY(store.find(project).isEmpty());
+    sync::AeComp duplicate = compSnapshot(8, 1.0).comp; // a duplicated comp gets a new item id
+    QVERIFY(store.find(duplicate).isEmpty());
+    sync::AeComp resized = comp;
+    resized.width = 1280;
+    QVERIFY(store.find(resized).isEmpty());
+    QCOMPARE(store.list().size(), 1);
+
+    // Attach: the duplicate takes the data (the user chose it).
+    QVERIFY(store.attach(data.uuid, duplicate).isEmpty());
+    QCOMPARE(store.find(duplicate), data.uuid);
+    QVERIFY(store.find(comp).isEmpty());
+    QVERIFY(!store.attach(data.uuid, resized).isEmpty()); // other size: refused
+
+    // Unsaved projects: this session only.
+    const sync::AeComp unsaved = compSnapshot(3, 1.0, QString()).comp;
+    sync::NativeCompData u;
+    u.uuid = sync::NativeStore::newUuid();
+    u.fingerprint = sync::NativeCompFingerprint::of(unsaved);
+    QVERIFY(store.save(u).isEmpty());
+    QCOMPARE(store.find(unsaved), u.uuid);
+    sync::NativeStore later(dir.path());
+    QVERIFY(later.find(unsaved).isEmpty());
+    QCOMPARE(later.list().size(), 2); // still stored: listed, never guessed
+}
+
+void TestNativeRigs::storeFallsBackToBackup()
+{
+    QTemporaryDir dir;
+    sync::NativeStore store(dir.path());
+    const sync::AeComp comp = compSnapshot(7, 1.0).comp;
+    sync::NativeCompData data;
+    data.uuid = sync::NativeStore::newUuid();
+    data.fingerprint = sync::NativeCompFingerprint::of(comp);
+    data.nextId = sync::kAeNativeIdMax - 5;
+    QVERIFY(store.save(data).isEmpty());
+    data.nextId = sync::kAeNativeIdMax - 9;
+    QVERIFY(store.save(data).isEmpty()); // the first version becomes the backup
+    {
+        QFile f(dir.filePath(data.uuid + QStringLiteral(".json")));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("{ broken");
+    }
+    QString note;
+    const std::optional<sync::NativeCompData> d = store.load(data.uuid, &note);
+    QVERIFY(d);
+    QCOMPARE(d->nextId, sync::kAeNativeIdMax - 5);
+    QVERIFY(note.contains(QStringLiteral("backup")));
+}
+
+QTEST_APPLESS_MAIN(TestNativeRigs)
+#include "tst_nativerigs.moc"

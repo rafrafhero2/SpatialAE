@@ -254,6 +254,10 @@ QList<AeKeyframe> readKeyframes(Reader &r, const QJsonObject &o, const QString &
         key.outEase = readEases(r, k, QStringLiteral("outEase"), kp);
         for (const QJsonValue &f : k.value(QStringLiteral("flags")).toArray())
             key.flags.push_back(f.toString());
+        if (k.contains(QStringLiteral("inTangent")) || k.contains(QStringLiteral("outTangent"))) {
+            key.inTangent = r.numbers(k, QStringLiteral("inTangent"), kp, 2, 3);
+            key.outTangent = r.numbers(k, QStringLiteral("outTangent"), kp, 2, 3);
+        }
         if (!keys.isEmpty() && !(keys.back().t < key.t))
             r.fail(kp, QStringLiteral("keyframe times must increase"));
         keys.push_back(std::move(key));
@@ -312,17 +316,20 @@ AeProperty readProperty(Reader &r, const QJsonObject &group, const QString &key,
     return p;
 }
 
-AeLayer readLayer(Reader &r, const QJsonObject &o, const QString &path)
+AeLayer readLayer(Reader &r, const QJsonObject &o, const QString &path, bool native = false)
 {
     AeLayer l;
     l.record = o;
     l.index = static_cast<int>(r.integer(o, QStringLiteral("index"), path, 0, true, 0, 1000000));
-    l.id = r.integer(o, QStringLiteral("id"), path, 0, true, 1);
+    constexpr qint64 kMinId = -(qint64(1) << 53);
+    l.id = native ? r.integer(o, QStringLiteral("id"), path, 0, true, kMinId, kAeNativeIdMax)
+                  : r.integer(o, QStringLiteral("id"), path, 0, true, 1);
     l.name = r.string(o, QStringLiteral("name"), path);
     l.sourceName = r.string(o, QStringLiteral("sourceName"), path);
     l.objectType = r.string(o, QStringLiteral("objectType"), path, true);
     l.kind = kindFromName(l.objectType);
-    l.parentId = r.integer(o, QStringLiteral("parentId"), path, 0);
+    l.parentId = native ? r.integer(o, QStringLiteral("parentId"), path, 0, false, kMinId)
+                        : r.integer(o, QStringLiteral("parentId"), path, 0);
 
     const QJsonValue flags = o.value(QStringLiteral("flags"));
     if (!flags.isArray()) {
@@ -487,6 +494,129 @@ AeParseResult parseAeComp(const QJsonObject &json)
     else
         result.snapshot = std::move(snap);
     return result;
+}
+
+namespace {
+
+QJsonArray numbersJson(const QList<double> &v)
+{
+    QJsonArray a;
+    for (const double d : v)
+        a.push_back(d);
+    return a;
+}
+
+QJsonArray easesJson(const QList<AeEase> &eases)
+{
+    QJsonArray a;
+    for (const AeEase &e : eases)
+        a.push_back(QJsonObject{{QStringLiteral("speed"), e.speed}, {QStringLiteral("influence"), e.influence}});
+    return a;
+}
+
+QJsonArray keyframesJson(const QList<AeKeyframe> &keys)
+{
+    QJsonArray a;
+    for (const AeKeyframe &k : keys) {
+        QJsonObject o{{QStringLiteral("t"), QJsonArray{static_cast<double>(k.t.value), static_cast<double>(k.t.scale)}},
+                      {QStringLiteral("value"), numbersJson(k.value)},
+                      {QStringLiteral("in"), k.in},
+                      {QStringLiteral("out"), k.out},
+                      {QStringLiteral("inEase"), easesJson(k.inEase)},
+                      {QStringLiteral("outEase"), easesJson(k.outEase)},
+                      {QStringLiteral("flags"), QJsonArray::fromStringList(k.flags)}};
+        if (!k.inTangent.isEmpty() || !k.outTangent.isEmpty()) {
+            o.insert(QStringLiteral("inTangent"), numbersJson(k.inTangent));
+            o.insert(QStringLiteral("outTangent"), numbersJson(k.outTangent));
+        }
+        a.push_back(o);
+    }
+    return a;
+}
+
+void putProperty(QJsonObject &group, const QString &key, const AeProperty &p)
+{
+    if (!p.present)
+        return;
+    QJsonObject o{{QStringLiteral("streamType"), p.streamType},
+                  {QStringLiteral("value"), numbersJson(p.value)},
+                  {QStringLiteral("keys"), p.keys},
+                  {QStringLiteral("varying"), p.varying},
+                  {QStringLiteral("separated"), p.separated}};
+    if (!p.preExpressionValue.isEmpty())
+        o.insert(QStringLiteral("preExpressionValue"), numbersJson(p.preExpressionValue));
+    if (p.hasExpression)
+        o.insert(QStringLiteral("expression"), QJsonObject{{QStringLiteral("text"), p.expression},
+                                                           {QStringLiteral("enabled"), p.expressionEnabled},
+                                                           {QStringLiteral("truncated"), p.expressionTruncated}});
+    if (p.keyframesListed || !p.keyframes.isEmpty())
+        o.insert(QStringLiteral("keyframes"), keyframesJson(p.keyframes));
+    if (p.keyframesTruncated)
+        o.insert(QStringLiteral("keyframesTruncated"), true);
+    if (!p.dimensions.isEmpty()) {
+        QJsonArray dims;
+        for (const AeDimension &d : p.dimensions) {
+            QJsonObject dj{{QStringLiteral("value"), numbersJson(d.value)}, {QStringLiteral("keys"), d.keys},
+                           {QStringLiteral("keyframes"), keyframesJson(d.keyframes)}};
+            dims.push_back(dj);
+        }
+        o.insert(QStringLiteral("dimensions"), dims);
+    }
+    group.insert(key, o);
+}
+
+} // namespace
+
+QJsonObject aeLayerToJson(const AeLayer &l)
+{
+    QJsonObject o{{QStringLiteral("index"), l.index},
+                  {QStringLiteral("id"), static_cast<double>(l.id)},
+                  {QStringLiteral("name"), l.name},
+                  {QStringLiteral("sourceName"), l.sourceName},
+                  {QStringLiteral("objectType"), l.objectType},
+                  {QStringLiteral("parentId"), static_cast<double>(l.parentId)},
+                  {QStringLiteral("flags"), QJsonArray::fromStringList(l.flags)},
+                  {QStringLiteral("inPoint"), l.inPoint},
+                  {QStringLiteral("duration"), l.duration},
+                  {QStringLiteral("startTime"), l.startTime},
+                  {QStringLiteral("stretch"), l.stretch}};
+    QJsonObject t;
+    putProperty(t, QStringLiteral("anchorPoint"), l.anchorPoint);
+    putProperty(t, QStringLiteral("position"), l.position);
+    putProperty(t, QStringLiteral("scale"), l.scale);
+    putProperty(t, QStringLiteral("orientation"), l.orientation);
+    putProperty(t, QStringLiteral("rotationX"), l.rotationX);
+    putProperty(t, QStringLiteral("rotationY"), l.rotationY);
+    putProperty(t, QStringLiteral("rotationZ"), l.rotationZ);
+    putProperty(t, QStringLiteral("opacity"), l.opacity);
+    o.insert(QStringLiteral("transform"), t);
+    if (l.kind == AeLayerKind::Camera) {
+        QJsonObject c{{QStringLiteral("cameraType"), l.cameraType}};
+        putProperty(c, QStringLiteral("zoom"), l.zoom);
+        putProperty(c, QStringLiteral("depthOfField"), l.depthOfField);
+        putProperty(c, QStringLiteral("focusDistance"), l.focusDistance);
+        putProperty(c, QStringLiteral("aperture"), l.aperture);
+        putProperty(c, QStringLiteral("blurLevel"), l.blurLevel);
+        o.insert(QStringLiteral("camera"), c);
+    }
+    return o;
+}
+
+std::optional<AeLayer> parseNativeLayer(const QJsonObject &json, QString *error)
+{
+    Reader r;
+    AeLayer l = readLayer(r, json, QStringLiteral("layer"), true);
+    if (r.failed()) {
+        if (error)
+            *error = r.error();
+        return std::nullopt;
+    }
+    if (!l.isNative()) {
+        if (error)
+            *error = QStringLiteral("layer: not a RAF 3D layer");
+        return std::nullopt;
+    }
+    return l;
 }
 
 } // namespace raf3d::sync

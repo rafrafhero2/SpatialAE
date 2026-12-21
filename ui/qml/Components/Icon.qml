@@ -11,14 +11,18 @@ Item {
     property real size: Theme.iconSize
     property real strokeWidth: 1.35
     // Filled icons (keyframe diamond, dot) fill instead of stroking.
-    readonly property bool filled: root.name === "key" || root.name === "dot"
+    readonly property bool filled: root.name === "key" || root.name === "dot" || root.name === "play"
+                                   || root.name === "pause"
 
     implicitWidth: size
     implicitHeight: size
 
     readonly property var paths: ({
+        "stopwatch": "M8 4.4a4.7 4.7 0 1 1 0 9.4 4.7 4.7 0 1 1 0-9.4z M6.4 1.8h3.2 M8 1.8v2.6 M8 9.1V6.6 M12.1 4.1l1.1-1.1",
+        "graph": "M2.2 2.2v11.6h11.6 M3.6 11.6C6.4 11.6 6.2 4.4 9 4.4s2.6 3.4 4.2 3.4",
         "refresh": "M13.5 2.8v3.4h-3.4 M13.1 6.1A5.5 5.5 0 1 0 13.5 9.6",
         "undo": "M5.2 3.2L2.4 6l2.8 2.8 M2.6 6h7.1a3.8 3.8 0 0 1 0 7.6H7",
+        "redo": "M10.8 3.2L13.6 6l-2.8 2.8 M13.4 6H6.3a3.8 3.8 0 0 0 0 7.6H9",
         "commit": "M8 10.8V2.6 M4.8 5.8L8 2.6l3.2 3.2 M2.6 9.6v3.8h10.8V9.6",
         "discard": "M3 4.2h10 M6.2 4.2V2.6h3.6v1.6 M4.3 4.2l.7 9.2h6l.7-9.2",
         "close": "M4 4l8 8 M12 4l-8 8",
@@ -58,7 +62,12 @@ Item {
         "bookmark": "M4.2 2.2h7.6v11.6L8 10.8l-3.8 3z",
         "plus": "M8 3v10 M3 8h10",
         "target": "M8 3.4a4.6 4.6 0 1 1 0 9.2 4.6 4.6 0 1 1 0-9.2z M8 1v3.2 M8 11.8V15 M1 8h3.2 M11.8 8H15",
-        "duplicate": "M5.6 5.6h7.8v7.8H5.6z M2.6 10.4V2.6h7.8"
+        "duplicate": "M5.6 5.6h7.8v7.8H5.6z M2.6 10.4V2.6h7.8",
+        "play": "M4.6 2.8l8.4 5.2-8.4 5.2z",
+        "path": "M2 13c3 0 2.6-9.6 6-9.6S11 13 14 13 M2 13h.01 M14 13h.01",
+        "pause": "M4 3h2.8v10H4z M9.2 3H12v10H9.2z",
+        "stepForward": "M3.6 3.4l6 4.6-6 4.6 M12.4 3.4v9.2",
+        "stepBack": "M12.4 3.4l-6 4.6 6 4.6 M3.6 3.4v9.2"
     })
 
     Shape {

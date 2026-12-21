@@ -39,6 +39,7 @@ void AppSettings::load()
     };
     m_liveSync = flag("general/liveSync", true);
     m_parentKeepsPosition = flag("general/parentKeepsPosition", true);
+    m_offsetNulls = flag("animation/offsetNulls", true);
     m_showGrid = flag("viewport/showGrid", true);
     m_showLabels = flag("viewport/showLabels", true);
     m_showParentLinks = flag("viewport/showParentLinks", true);
@@ -67,6 +68,7 @@ template<typename T> void AppSettings::assign(T &field, T value, const char *key
 
 void AppSettings::setLiveSync(bool on) { assign(m_liveSync, on, "general/liveSync"); }
 void AppSettings::setParentKeepsPosition(bool on) { assign(m_parentKeepsPosition, on, "general/parentKeepsPosition"); }
+void AppSettings::setOffsetNulls(bool on) { assign(m_offsetNulls, on, "animation/offsetNulls"); }
 void AppSettings::setShowGrid(bool on) { assign(m_showGrid, on, "viewport/showGrid"); }
 void AppSettings::setShowLabels(bool on) { assign(m_showLabels, on, "viewport/showLabels"); }
 void AppSettings::setShowParentLinks(bool on) { assign(m_showParentLinks, on, "viewport/showParentLinks"); }
@@ -91,6 +93,7 @@ void AppSettings::resetAll()
 {
     setLiveSync(true);
     setParentKeepsPosition(true);
+    setOffsetNulls(true);
     setShowGrid(true);
     setShowLabels(true);
     setShowParentLinks(true);

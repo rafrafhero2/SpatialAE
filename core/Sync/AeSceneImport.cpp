@@ -329,7 +329,8 @@ AeImportResult importAeComp(const AeCompSnapshot &snap)
     }
 
     for (const AeLayer &l : snap.layers) {
-        if (l.isCamera() && l.videoActive && l.spans(comp.currentTime)) {
+        // RAF 3D's own (native) cameras are not in After Effects: never AE's active camera.
+        if (l.isCamera() && l.videoActive && l.spans(comp.currentTime) && !l.isNative()) {
             result.activeCamera = result.objectForLayer.value(l.id);
             break;
         }

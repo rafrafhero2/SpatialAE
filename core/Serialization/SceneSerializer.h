@@ -3,8 +3,11 @@
 #include "Scene/SceneData.h"
 
 #include <QtCore/QByteArray>
+#include <QtCore/QJsonArray>
 #include <QtCore/QJsonObject>
 #include <QtCore/QString>
+
+#include <optional>
 
 namespace raf3d::scene {
 
@@ -27,6 +30,13 @@ public:
 
     static bool fromJson(const QJsonObject &json, SceneData *target, QString *error = nullptr);
     static bool fromBytes(const QByteArray &bytes, SceneData *target, QString *error = nullptr);
+
+    // One object's animation in the same JSON as scene files (also used for
+    // RAF 3D camera rigs). Reading validates every channel; on error
+    // nothing is returned and `error` says why.
+    static QJsonArray animationToJson(const anim::AnimationContainer &animation);
+    static std::optional<anim::AnimationContainer> animationFromJson(const QJsonArray &json,
+                                                                     QString *error = nullptr);
 };
 
 } // namespace raf3d::scene

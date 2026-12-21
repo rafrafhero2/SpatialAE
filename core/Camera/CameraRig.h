@@ -20,6 +20,16 @@
 //   Advanced  a crane: the Orbit boom (azimuth, elevation, distance), then
 //             truck and pedestal offsets of the camera across the boom's end,
 //             and a head that pans and tilts away from the target.
+//   Path      a motion path (camera::CameraPath, `path`): a spline the camera
+//             travels along over time, with its own aim, timing and lens.
+//             Its pose depends on the time and the comp
+//             (Camera/RigAnimation.h, rigPoseAt); the other values are kept,
+//             unused, for switching back.
+//
+// Any number of a rig's values can be keyframed (`animation`, one channel
+// per value of Camera/RigAnimation.h): rigAtTime() gives the rig as it is at
+// a time. Keys use the same representation and interpolation rules as After
+// Effects keys (anim::Keyframe).
 //
 // RAF world conventions (docs/coordinate-systems.md): +Y up, units are AE
 // pixels, a camera looks down its local -Z with +Y up. Angles are degrees.
@@ -33,6 +43,8 @@
 //              down at it (tilt = -elevation).
 // Rotation: Ry(pan) * Rx(tilt) * Rz(roll), applied to camera-local vectors.
 
+#include "Animation/Animation.h"
+#include "Camera/CameraPath.h"
 #include "Math/Quat.h"
 #include "Math/Vec3.h"
 #include "Scene/SceneData.h"
@@ -43,9 +55,9 @@
 
 namespace raf3d::camera {
 
-enum class RigMode { Free, Orbit, Advanced };
+enum class RigMode { Free, Orbit, Advanced, Path };
 
-QString rigModeName(RigMode mode); // "free", "orbit", "advanced"
+QString rigModeName(RigMode mode); // "free", "orbit", "advanced", "path"
 bool rigModeFromName(QStringView name, RigMode *out);
 
 // What a rig aims at: a fixed world point, or an After Effects layer
@@ -90,6 +102,19 @@ struct CameraRig
     double roll = 0.0;
     double zoom = 2666.7;    // AE Camera Options > Zoom, in pixels
     double flyStep = 100.0;  // Free: how far one wheel step or key press moves
+
+    // Depth of field (AE Camera Options), written to an AE camera only when
+    // `depthOfField` is on.
+    bool depthOfField = false;
+    double focusDistance = 2666.7; // pixels
+    double aperture = 25.3;        // pixels, as AE's Aperture
+    // Path: how far along the path, 0-100 %. Used only while keyframed:
+    // then the camera is where the path is at that share of its duration,
+    // instead of where it is at the comp time.
+    double progress = 0.0;
+
+    CameraPath path; // Path mode (id and name follow the rig's)
+    anim::AnimationContainer animation; // keyed values, by RigAnimation id
 
     bool operator==(const CameraRig &) const = default;
 };

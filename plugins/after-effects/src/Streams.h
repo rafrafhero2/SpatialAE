@@ -57,7 +57,8 @@ std::optional<AEGP_KeyframeInterpolationType> interpolationFromName(std::string_
 std::optional<A_long> keyIndexAt(AEGP_StreamRefH s, const A_Time &t);
 
 // One keyframe: {"t": [v, s], "time": seconds, "value", "in", "out",
-// "inEase": [{"speed", "influence"}], "outEase", "flags": [...]}.
+// "inEase": [{"speed", "influence"}], "outEase", "flags": [...], and for
+// spatial streams "inTangent" and "outTangent" (relative to the value)}.
 // Influence is in percent (0.1-100) as AE's UI shows it; the SDK uses a
 // fraction 0-1. Throws HostFailure.
 ipc::Json readKeyframe(AEGP_StreamRefH s, AEGP_StreamType type, A_long index);

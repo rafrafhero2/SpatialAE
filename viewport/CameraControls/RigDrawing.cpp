@@ -7,7 +7,7 @@ namespace raf3d::viewport {
 using math::Vec3;
 
 void drawCameraRig(VertexList &lines, const camera::RigPose &pose, const math::CompFrame &frame, bool targetFound,
-                   double frustumFraction)
+                   double frustumFraction, const Rgba &color, const Rgba &targetColor)
 {
     if (!pose.position.isFinite() || !pose.rotation.isFinite() || !frame.isValid())
         return;
@@ -23,27 +23,27 @@ void drawCameraRig(VertexList &lines, const camera::RigPose &pose, const math::C
     const double hh = frame.height * 0.5 * frustumFraction;
     const Vec3 c[4] = {{-hw, -hh, -depth}, {hw, -hh, -depth}, {hw, hh, -depth}, {-hw, hh, -depth}};
     for (int i = 0; i < 4; ++i) {
-        segment(at({}), at(c[i]), kRigColor);
-        segment(at(c[i]), at(c[(i + 1) % 4]), kRigColor);
+        segment(at({}), at(c[i]), color);
+        segment(at(c[i]), at(c[(i + 1) % 4]), color);
     }
     // Up marker, filled-looking: a triangle with a middle line.
-    segment(at({-hw * 0.4, hh * 1.1, -depth}), at({0, hh * 1.5, -depth}), kRigColor);
-    segment(at({0, hh * 1.5, -depth}), at({hw * 0.4, hh * 1.1, -depth}), kRigColor);
-    segment(at({hw * 0.4, hh * 1.1, -depth}), at({-hw * 0.4, hh * 1.1, -depth}), kRigColor);
-    segment(at({0, hh * 1.1, -depth}), at({0, hh * 1.5, -depth}), kRigColor);
+    segment(at({-hw * 0.4, hh * 1.1, -depth}), at({0, hh * 1.5, -depth}), color);
+    segment(at({0, hh * 1.5, -depth}), at({hw * 0.4, hh * 1.1, -depth}), color);
+    segment(at({hw * 0.4, hh * 1.1, -depth}), at({-hw * 0.4, hh * 1.1, -depth}), color);
+    segment(at({0, hh * 1.1, -depth}), at({0, hh * 1.5, -depth}), color);
     // A box at the camera.
     const double b = std::max(4.0, hh * 0.25);
     const Vec3 v[8] = {{-b, -b, -b}, {b, -b, -b}, {b, b, -b}, {-b, b, -b}, {-b, -b, b}, {b, -b, b}, {b, b, b}, {-b, b, b}};
     for (int i = 0; i < 4; ++i) {
-        segment(at(v[i]), at(v[(i + 1) % 4]), kRigColor);
-        segment(at(v[i + 4]), at(v[(i + 1) % 4 + 4]), kRigColor);
-        segment(at(v[i]), at(v[i + 4]), kRigColor);
+        segment(at(v[i]), at(v[(i + 1) % 4]), color);
+        segment(at(v[i + 4]), at(v[(i + 1) % 4 + 4]), color);
+        segment(at(v[i]), at(v[i + 4]), color);
     }
 
     // The target: a cross, and a line from the camera.
     if (!pose.target.isFinite())
         return;
-    const Rgba tc = targetFound ? kRigTargetColor : kRigMissingTargetColor;
+    const Rgba tc = targetFound ? targetColor : kRigMissingTargetColor;
     const double s = std::max(6.0, b * 1.5);
     segment(pose.target - Vec3{s, 0, 0}, pose.target + Vec3{s, 0, 0}, tc);
     segment(pose.target - Vec3{0, s, 0}, pose.target + Vec3{0, s, 0}, tc);

@@ -56,13 +56,14 @@ QString rigModeName(RigMode mode)
     case RigMode::Free: return QStringLiteral("free");
     case RigMode::Orbit: return QStringLiteral("orbit");
     case RigMode::Advanced: return QStringLiteral("advanced");
+    case RigMode::Path: return QStringLiteral("path");
     }
     return QStringLiteral("orbit");
 }
 
 bool rigModeFromName(QStringView name, RigMode *out)
 {
-    for (const RigMode m : {RigMode::Free, RigMode::Orbit, RigMode::Advanced}) {
+    for (const RigMode m : {RigMode::Free, RigMode::Orbit, RigMode::Advanced, RigMode::Path}) {
         if (name == rigModeName(m)) {
             if (out)
                 *out = m;
@@ -91,6 +92,9 @@ void clampRig(CameraRig &rig)
     rig.roll = wrapDegrees(rig.roll);
     rig.zoom = std::clamp(finiteOr(rig.zoom, d.zoom), kRigMinZoom, kRigMaxZoom);
     rig.flyStep = std::clamp(finiteOr(rig.flyStep, d.flyStep), 0.01, kRigMaxDistance);
+    rig.focusDistance = std::clamp(finiteOr(rig.focusDistance, d.focusDistance), 1.0, kRigMaxDistance);
+    rig.aperture = std::clamp(finiteOr(rig.aperture, d.aperture), 0.0, 1e5);
+    rig.progress = std::clamp(finiteOr(rig.progress, 0.0), 0.0, 100.0);
 }
 
 ResolvedTarget resolveTarget(const RigTarget &target, const scene::SceneData *scene)
@@ -160,6 +164,7 @@ RigPose rigPose(const CameraRig &rig, const Vec3 &targetWorld)
     pose.zoom = rig.zoom;
     pose.target = targetWorld;
     switch (rig.mode) {
+    case RigMode::Path: // timeless: as Free (rigPoseAt gives the path's pose)
     case RigMode::Free: {
         double pan = rig.pan, tilt = rig.tilt;
         if (rig.lookAt) {
@@ -205,6 +210,7 @@ void placeRig(CameraRig &rig, const Vec3 &position, const Quat &rotation, double
         rig.zoom = zoom;
     rig.roll = a.roll;
     switch (rig.mode) {
+    case RigMode::Path:
     case RigMode::Free:
         rig.position = position;
         rig.pan = a.pan;
@@ -262,6 +268,8 @@ CameraRig withMode(const CameraRig &rig, RigMode mode, const Vec3 &targetWorld)
 
 void orbitRig(CameraRig &rig, double panDegrees, double tiltDegrees, const Vec3 &targetWorld)
 {
+    if (rig.mode == RigMode::Path)
+        return; // a path is shaped by its points, not steered
     if (!std::isfinite(panDegrees) || !std::isfinite(tiltDegrees))
         return;
     switch (rig.mode) {
@@ -305,6 +313,8 @@ void turnHead(CameraRig &rig, double panDegrees, double tiltDegrees, const Vec3 
 
 void panRig(CameraRig &rig, double right, double up, const Vec3 &targetWorld)
 {
+    if (rig.mode == RigMode::Path)
+        return; // a path is shaped by its points, not steered
     if (!std::isfinite(right) || !std::isfinite(up))
         return;
     const Quat r = rigPose(rig, targetWorld).rotation;
@@ -328,6 +338,8 @@ void panRig(CameraRig &rig, double right, double up, const Vec3 &targetWorld)
 
 void dollyRig(CameraRig &rig, double steps, const Vec3 &targetWorld)
 {
+    if (rig.mode == RigMode::Path)
+        return; // a path is shaped by its points, not steered
     if (!std::isfinite(steps))
         return;
     switch (rig.mode) {
@@ -354,6 +366,8 @@ void dollyRig(CameraRig &rig, double steps, const Vec3 &targetWorld)
 
 void flyRig(CameraRig &rig, double forward, double right, double up, const Vec3 &targetWorld)
 {
+    if (rig.mode == RigMode::Path)
+        return; // a path is shaped by its points, not steered
     if (!std::isfinite(forward) || !std::isfinite(right) || !std::isfinite(up))
         return;
     const Quat r = rigPose(rig, targetWorld).rotation;

@@ -2,17 +2,22 @@
 
 // The camera rigs and viewport bookmarks of one composition, and their JSON.
 //
-// Both are RAF 3D's own: they are saved by RAF 3D (per comp, outside the AE
-// project) and never sent to After Effects.
+// All are RAF 3D's own: they are saved by RAF 3D (per comp, outside the AE
+// project). A rig reaches After Effects only through Apply or Write Keys and
+// Commit. A camera path is a rig in Path mode (CameraRig::path).
 //
-// JSON (version 1):
+// JSON (version 2; version 1 kept paths in a "paths" list of their own,
+// which is read as Path rigs):
 //   { "version": 1,
 //     "rigs": [ { "id", "name", "mode": "free"|"orbit"|"advanced",
 //                 "position": [x, y, z], "pan", "tilt", "lookAt",
 //                 "target": { "layerId", "point": [x, y, z] },
 //                 "azimuth", "elevation", "distance",
 //                 "truck", "pedestal", "headPan", "headTilt",
-//                 "roll", "zoom", "flyStep" } ],
+//                 "roll", "zoom", "flyStep", "depthOfField",
+//                 "focusDistance", "aperture", "progress",
+//                 "path": { see cameraPathToJson() },  (Path rigs)
+//                 "animation": [ channels, as scene files ] } ],
 //     "bookmarks": [ { "id", "name", "position": [x, y, z],
 //                      "rotation": [w, x, y, z], "pivotDistance", "zoom",
 //                      "orthographic" } ] }
@@ -20,6 +25,7 @@
 // are clamped, and an entry that cannot be used (no id, unknown mode, a
 // rotation that is not a rotation) is skipped and reported.
 
+#include "Camera/CameraPath.h"
 #include "Camera/CameraRig.h"
 
 #include <QtCore/QJsonObject>
@@ -47,13 +53,16 @@ struct CameraSetup
     QList<CameraRig> rigs;
     QList<CameraBookmark> bookmarks;
 
+    // The path of rig `id` when it is in Path mode.
+    [[nodiscard]] const CameraPath *path(const QString &id) const;
+    [[nodiscard]] CameraPath *path(const QString &id);
     [[nodiscard]] const CameraRig *rig(const QString &id) const;
     [[nodiscard]] CameraRig *rig(const QString &id);
     [[nodiscard]] int bookmarkIndex(const QString &id) const;
     bool operator==(const CameraSetup &) const = default;
 };
 
-inline constexpr int kCameraSetupVersion = 1;
+inline constexpr int kCameraSetupVersion = 2;
 
 QJsonObject cameraSetupToJson(const CameraSetup &setup);
 

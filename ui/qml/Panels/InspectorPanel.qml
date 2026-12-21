@@ -20,9 +20,24 @@ PanelFrame {
         root.editError = error
     }
 
+    // The camera rig selected in the Scene panel (or looked through) is shown
+    // instead of the layer selection until a layer is selected.
+    readonly property bool showsRig: root.sceneModel.view.rigs.selectedRig.length > 0
+
+    // The scene re-sends its selection after every rebuild (a rig change
+    // rebuilds it too): only a different selection leaves the rig.
+    property string lastSelection: ""
     Connections {
         target: root.sceneModel
-        function onSelectionChanged() { root.editError = "" }
+        function onSelectionChanged() {
+            const now = JSON.stringify(root.sceneModel.selectedIds)
+            if (now === root.lastSelection)
+                return
+            root.lastSelection = now
+            root.editError = ""
+            if (root.sceneModel.selectionCount > 0)
+                root.sceneModel.view.rigs.selectedRig = ""
+        }
     }
 
     title: qsTr("Inspector")
@@ -47,6 +62,7 @@ PanelFrame {
 
             Column {
                 width: parent.width
+                visible: !root.showsRig
                 spacing: 2
                 Text {
                     width: parent.width
@@ -70,6 +86,17 @@ PanelFrame {
             SyncNotices {
                 width: parent.width
                 sceneModel: root.sceneModel
+            }
+
+            // A camera rig: its values, keys, motion path and the way to AE.
+            Loader {
+                width: parent.width
+                active: root.showsRig
+                visible: active
+                sourceComponent: RigInspector {
+                    width: content.width
+                    sceneModel: root.sceneModel
+                }
             }
 
             // The last commit's result, and refused edits.
@@ -137,7 +164,7 @@ PanelFrame {
             // re-creation was most of a selection's cost), and a field being
             // scrubbed survives the preview updates.
             Repeater {
-                model: root.sceneModel.inspectorSections.length
+                model: root.showsRig ? 0 : root.sceneModel.inspectorSections.length
 
                 delegate: Column {
                     id: sectionItem

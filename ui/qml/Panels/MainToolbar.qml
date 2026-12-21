@@ -148,6 +148,13 @@ Rectangle {
         }
         ToolbarButton {
             visible: root.sceneModel.hasScene
+            iconName: "redo"
+            enabled: root.sceneModel.canRedoEdit
+            toolTipText: qsTr("Redo the last undone edit in RAF 3D (Ctrl+Shift+Z). After Effects is not affected.")
+            onClicked: root.sceneModel.redoEdit()
+        }
+        ToolbarButton {
+            visible: root.sceneModel.hasScene
             iconName: "discard"
             enabled: root.sceneModel.editCount > 0 && !root.sceneModel.committing
             toolTipText: qsTr("Discard every pending edit. After Effects is not affected.")

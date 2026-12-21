@@ -6,17 +6,25 @@
 // No QML and no After Effects connection.
 #include "SceneViewModel.h"
 #include "ViewportController.h"
+#include "Math/AeCoordinates.h"
+#include "CameraRigs.h"
+#include "Camera/CameraSetup.h"
 
+#include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QTemporaryDir>
+#include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
 
 #include <algorithm>
 
 using raf3d::ui::SceneViewModel;
+using raf3d::ui::CameraRigs;
+using raf3d::ui::KeyframeEditor;
+using raf3d::ui::ViewportController;
 
 namespace {
 
@@ -141,12 +149,14 @@ QVariantMap inspectorRow(const SceneViewModel &model, const QString &title, cons
 }
 
 // Every object's world matrix, by AE layer id.
+// Every After Effects layer's world matrix (layers not in AE yet, such as
+// RAF 3D's own camera rig layers, left out).
 QHash<qint64, raf3d::math::Mat4> worldMatrices(const SceneViewModel &model)
 {
     QHash<qint64, raf3d::math::Mat4> out;
     const raf3d::scene::SceneData &s = model.scene();
     for (const raf3d::scene::ObjectId id : s.depthFirstOrder())
-        if (const auto m = s.worldMatrix(id))
+        if (const auto m = s.worldMatrix(id); m && s.object(id)->sync.hostLayerId > 0)
             out.insert(s.object(id)->sync.hostLayerId, *m);
     return out;
 }
@@ -235,6 +245,439 @@ private slots:
         QCOMPARE(trackOf(model, kCardB).value(QStringLiteral("edited")).toBool(), false);
         model.undoEdit();
         QCOMPARE(keysOf(model, kFlyer)[0].toMap().value(QStringLiteral("edited")).toBool(), false);
+    }
+
+    void playheadSamplesKeysAndKeysEditsThere()
+    {
+        SceneViewModel model(nullptr);
+        QVERIFY(model.loadAeComp(withKeyframes()));
+        const qint64 flyer = objectOf(model, kFlyer);
+        const auto worldX = [&] {
+            const auto m = model.scene().worldMatrix(
+                raf3d::scene::ObjectId(static_cast<quint64>(objectOf(model, kFlyer))));
+            return m ? m->mapPoint({0, 0, 0}).x : qQNaN();
+        };
+        const double x0 = worldX();
+        QSignalSpy timeSpy(&model, &SceneViewModel::timeChanged);
+        // Flyer: Position x 200 -> 1700 over 100 frames, linear. Half way:
+        // 750 px to the right (RAF +X is AE +X).
+        model.setTime(2.0);
+        QCOMPARE(model.time(), 2.0);
+        QVERIFY(timeSpy.count() >= 1);
+        QVERIFY2(std::abs(worldX() - x0 - 750.0) < 1e-6, qPrintable(QString::number(worldX() - x0)));
+        QCOMPARE(model.timeline().value(QStringLiteral("tracks")).toList().size(), 17);
+        // Snapped to frames, clamped to the comp.
+        model.setTime(2.013);
+        QCOMPARE(model.time(), 2.0);
+        model.setTime(-5);
+        QCOMPARE(model.time(), 0.0);
+        model.stepFrames(3);
+        QCOMPARE(model.time(), 0.12);
+        model.setTime(1e9);
+        QCOMPARE(model.time(), 10.0 - 0.04);
+
+        // An edit at the playhead puts a key there, between AE's two.
+        model.setTime(2.0);
+        QCOMPARE(model.setComponent(flyer, QStringLiteral("position"), -1, 1, 100.0), QString());
+        const QVariantList keys = keysOf(model, kFlyer);
+        QCOMPARE(keys.size(), 3);
+        QCOMPARE(keys[1].toMap().value(QStringLiteral("time")).toDouble(), 2.0);
+        QCOMPARE(keys[1].toMap().value(QStringLiteral("edited")).toBool(), true);
+        QCOMPARE(model.time(), 2.0); // the edit does not move the playhead
+        model.undoEdit();
+        QCOMPARE(keysOf(model, kFlyer).size(), 2);
+
+        // Back to AE's time: as read.
+        model.goToReadTime();
+        QCOMPARE(model.time(), 0.0);
+        QVERIFY(std::abs(worldX() - x0) < 1e-9);
+        QCOMPARE(model.timeNote(), QString());
+    }
+
+    void offsetNullForMovesBetweenKeys()
+    {
+        SceneViewModel model(nullptr);
+        QVERIFY(model.loadAeComp(withKeyframes()));
+        constexpr qint64 kCamera = 42; // Camera Two-Node
+        const qint64 cam = objectOf(model, kCamera);
+        const auto camX = [&] {
+            const auto m = model.scene().worldMatrix(raf3d::scene::ObjectId(static_cast<quint64>(objectOf(model, kCamera))));
+            return m ? m->mapPoint({0, 0, 0}).x : qQNaN();
+        };
+        // Keys at 0 s and 4 s (the second is not between two keys: a plain key).
+        QCOMPARE(model.toggleKeyAtCurrentTime(cam, QStringLiteral("position"), -1), QString());
+        model.setTime(4.0);
+        QCOMPARE(model.setComponent(cam, QStringLiteral("position"), -1, 0, 1500.0), QString());
+        QCOMPARE(keysOf(model, kCamera).size(), 2);
+        QCOMPARE(model.timeline().value(QStringLiteral("tracks")).toList().size(), 17);
+
+        // Between them: the move goes to a new null, the camera keeps its keys.
+        model.setTime(2.0);
+        const double before = camX();
+        const QVariantList tracksBefore = model.timeline().value(QStringLiteral("tracks")).toList();
+        QVariantMap camTrack;
+        for (const QVariant &t : tracksBefore)
+            if (t.toMap().value(QStringLiteral("layerId")).toLongLong() == kCamera)
+                camTrack = t.toMap();
+        QVERIFY(!camTrack.isEmpty());
+        const int editsBefore = model.editCount();
+        double xAt2 = qQNaN();
+        for (const raf3d::sync::AeLayer &l : model.shownComp().layers)
+            if (l.id == kCamera)
+                xAt2 = l.position.value.value(0);
+        QCOMPARE(model.setComponent(cam, QStringLiteral("position"), -1, 0, xAt2 + 100.0), QString());
+        QCOMPARE(keysOf(model, kCamera).size(), 2);
+        QCOMPARE(model.timeline().value(QStringLiteral("tracks")).toList().size(), 18);
+        const QVariantList nullKeys = keysOf(model, -1);
+        QCOMPARE(nullKeys.size(), 3);
+        QCOMPARE(nullKeys[0].toMap().value(QStringLiteral("time")).toDouble(), 0.0);
+        QCOMPARE(nullKeys[1].toMap().value(QStringLiteral("time")).toDouble(), 2.0);
+        QCOMPARE(nullKeys[2].toMap().value(QStringLiteral("time")).toDouble(), 4.0);
+        // The camera moved by the edit at the playhead, and not at the keys.
+        QVERIFY2(std::abs(camX() - before - 100.0) < 1e-6, qPrintable(QString::number(camX() - before)));
+        model.setTime(4.0);
+        const double at4 = camX();
+        model.setTime(2.0);
+        model.undoEdit(); // one undo step
+        QCOMPARE(model.editCount(), editsBefore);
+        QCOMPARE(model.timeline().value(QStringLiteral("tracks")).toList().size(), 17);
+        model.setTime(4.0);
+        QVERIFY(std::abs(camX() - at4) < 1e-6);
+    }
+
+    void cameraPathToNewAndExistingCamera()
+    {
+        SceneViewModel model(nullptr);
+        QVERIFY(model.loadAeComp(withKeyframes()));
+        ViewportController *view = model.view();
+        CameraRigs *rigs = view->rigs();
+        view->setViewportSize(1600, 900);
+        model.setTime(1.0);
+        const QString id = view->newPath(QStringLiteral("dollyIn"), qQNaN(), 4.0);
+        QVERIFY(!id.isEmpty());
+        const raf3d::camera::CameraPath *path = rigs->findPath(id);
+        QVERIFY(path);
+        const raf3d::camera::PathKeys keys = rigs->keysOf(*path);
+
+        // A new camera: created at the commit, keyed like the preview.
+        QVariantMap r = view->applyPathToAeCamera(id, 0, QStringLiteral("Path Cam"), false);
+        QVERIFY2(r.value(QStringLiteral("ok")).toBool(), qPrintable(r.value(QStringLiteral("message")).toString()));
+        const qint64 newCam = r.value(QStringLiteral("cameraId")).toLongLong();
+        QVERIFY(newCam < 0);
+        QCOMPARE(keysOf(model, newCam).size(), keys.position.size());
+        const double mid = (keys.start() + keys.end()) / 2.0;
+        model.setTime(mid);
+        const auto pose = raf3d::camera::samplePath(keys, mid);
+        QList<double> pos;
+        for (const raf3d::sync::AeLayer &l : model.shownComp().layers)
+            if (l.id == newCam)
+                pos = l.position.value;
+        QCOMPARE(pos.size(), 3);
+        const std::array<double, 3> want{pose.position.x, pose.position.y, pose.position.z};
+        for (int i = 0; i < 3; ++i)
+            QVERIFY2(std::abs(pos[i] - want[i]) < 0.05, qPrintable(QStringLiteral("%1: %2 vs %3").arg(i).arg(pos[i]).arg(want[i])));
+        const QJsonArray ops = model.edits().plan(QStringLiteral("test")).params.value(QStringLiteral("ops")).toArray();
+        QCOMPARE(ops.first().toObject().value(QStringLiteral("op")).toString(), QStringLiteral("createLayer"));
+        bool tangents = false;
+        for (const QJsonValue &op : ops)
+            tangents = tangents || op.toObject().contains(QStringLiteral("inTangent"));
+        QVERIFY(tangents);
+        model.undoEdit();
+        QCOMPARE(model.timeline().value(QStringLiteral("tracks")).toList().size(), 17);
+
+        // An existing camera with a key in the path's range: refused unless
+        // replacing is chosen; then that key goes and the path's keys come.
+        constexpr qint64 kCamera = 42;
+        const qint64 cam = objectOf(model, kCamera);
+        model.setTime(2.0);
+        QCOMPARE(model.toggleKeyAtCurrentTime(cam, QStringLiteral("position"), -1), QString());
+        r = view->applyPathToAeCamera(id, kCamera, QString(), false);
+        QVERIFY(!r.value(QStringLiteral("ok")).toBool());
+        QVERIFY2(r.value(QStringLiteral("message")).toString().contains(QStringLiteral("already has keys")),
+                 qPrintable(r.value(QStringLiteral("message")).toString()));
+        r = view->applyPathToAeCamera(id, kCamera, QString(), true);
+        QVERIFY2(r.value(QStringLiteral("ok")).toBool(), qPrintable(r.value(QStringLiteral("message")).toString()));
+        QCOMPARE(keysOf(model, kCamera).size(), keys.position.size());
+
+        // A one-node camera is refused.
+        r = view->applyPathToAeCamera(id, 41, QString(), true);
+        QVERIFY(!r.value(QStringLiteral("ok")).toBool());
+        QVERIFY(r.value(QStringLiteral("message")).toString().contains(QStringLiteral("one-node")));
+    }
+
+    void cameraPathPreviewAndEditing()
+    {
+        SceneViewModel model(nullptr);
+        QVERIFY(model.loadAeComp(withKeyframes()));
+        ViewportController *view = model.view();
+        CameraRigs *rigs = view->rigs();
+        view->setViewportSize(1600, 900);
+        model.setTime(1.0);
+        const QString id = view->newPath(QStringLiteral("orbit"), 90.0, 4.0);
+        QVERIFY(!id.isEmpty());
+        // A path is a rig in Path mode.
+        QCOMPARE(view->camera(), QStringLiteral("rig:") + id);
+        QCOMPARE(view->activePath(), id);
+        QCOMPARE(rigs->editedPath(), id);
+        QCOMPARE(rigs->selectedRig(), id); // the Inspector shows it
+        QCOMPARE(view->cameraChoices().last().toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("rig"));
+        QCOMPARE(view->cameraChoices().last().toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("path"));
+        QCOMPARE(rigs->rigs().size(), 1);
+        const QVariantMap path = rigs->path(id);
+        QCOMPARE(path.value(QStringLiteral("start")).toDouble(), 1.0);
+        QVERIFY(std::abs(path.value(QStringLiteral("end")).toDouble() - 5.0) < 1e-9);
+        QCOMPARE(path.value(QStringLiteral("points")).toList().size(), 3);
+
+        // Scrubbing moves the camera looked through along the path.
+        const auto eye = [&] {
+            const QVector3D p = view->position();
+            return raf3d::math::Vec3{p.x(), p.y(), p.z()};
+        };
+        const auto onPath = [&](double t) { return rigs->pathPose(*rigs->findPath(id), t).position; };
+        QVERIFY((eye() - onPath(1.0)).length() < 0.05);
+        model.setTime(3.0);
+        QVERIFY((eye() - onPath(3.0)).length() < 0.05);
+        QVERIFY((onPath(3.0) - onPath(1.0)).length() > 100.0);
+        QCOMPARE(model.editCount(), 0); // a preview changes nothing in After Effects
+
+        // A point's value, then Ctrl+Z.
+        QCOMPARE(rigs->setPointValue(id, 1, QStringLiteral("positionY"), 123.0), QString());
+        QCOMPARE(rigs->path(id).value(QStringLiteral("points")).toList()[1].toMap()
+                     .value(QStringLiteral("position")).toList()[1].toDouble(), 123.0);
+        QVERIFY(model.canUndoEdit());
+        model.undoEdit();
+        QVERIFY(rigs->path(id).value(QStringLiteral("points")).toList()[1].toMap()
+                    .value(QStringLiteral("position")).toList()[1].toDouble() != 123.0);
+        // A time makes the timing manual.
+        QCOMPARE(rigs->setPointValue(id, 1, QStringLiteral("time"), 1.0), QString());
+        QCOMPARE(rigs->path(id).value(QStringLiteral("timing")).toString(), QStringLiteral("manual"));
+        QVERIFY(std::abs(rigs->path(id).value(QStringLiteral("points")).toList()[1].toMap()
+                             .value(QStringLiteral("absoluteTime")).toDouble() - 2.0) < 1e-9);
+        // Rebuild from another preset.
+        QCOMPARE(rigs->applyPreset(id, QStringLiteral("dollyIn"), 500.0), QString());
+        QCOMPARE(rigs->path(id).value(QStringLiteral("points")).toList().size(), 2);
+        QCOMPARE(rigs->path(id).value(QStringLiteral("preset")).toString(), QStringLiteral("dollyIn"));
+
+        // Dragging the end point (from the free view: a path's handles are
+        // not offered while looking through it).
+        view->freeView();
+        QCOMPARE(view->activePath(), QString());
+        const raf3d::camera::CameraPath before = *rigs->findPath(id);
+        const auto frame = rigs->compFrame();
+        const auto screen = view->projection().project(
+            raf3d::math::aeCompPointToRaf(frame, before.points[1].position));
+        QVERIFY(screen.has_value());
+        const QVariantMap hit = view->pathHandleAt(screen->x, screen->y);
+        QCOMPARE(hit.value(QStringLiteral("part")).toString(), QStringLiteral("point"));
+        QVERIFY(view->beginPathDrag(screen->x, screen->y));
+        view->dragPath(screen->x + 40, screen->y, false);
+        view->dragPath(screen->x + 80, screen->y, false);
+        view->endPathDrag();
+        QVERIFY((rigs->findPath(id)->points[1].position - before.points[1].position).length() > 1.0);
+        model.undoEdit(); // the whole drag is one step
+        QCOMPARE(*rigs->findPath(id), before);
+
+        // The selected rig's path is the edited one: leaving Path mode stops
+        // editing it, an animation preset (Path again) edits it again.
+        QCOMPARE(rigs->setRigMode(id, QStringLiteral("orbit")), QString());
+        QCOMPARE(rigs->selectedRig(), id);
+        QVERIFY(rigs->editedPath().isEmpty());
+        QCOMPARE(rigs->applyRigPreset(id, QStringLiteral("dollyIn"), 400.0, 3.0), QString());
+        QCOMPARE(rigs->rig(id).value(QStringLiteral("mode")).toString(), QStringLiteral("path"));
+        QCOMPARE(rigs->editedPath(), id);
+        rigs->setSelectedRig(QStringLiteral("no such rig"));
+        QVERIFY(rigs->selectedRig().isEmpty());
+        QVERIFY(rigs->editedPath().isEmpty());
+        rigs->setSelectedRig(id);
+        QCOMPARE(rigs->editedPath(), id);
+
+        QVERIFY(rigs->deleteRig(id));
+        QVERIFY(rigs->rigs().isEmpty());
+        QVERIFY(!rigs->findPath(id));
+        QVERIFY(rigs->selectedRig().isEmpty());
+        QVERIFY(rigs->editedPath().isEmpty());
+    }
+
+    void rigKeyframesAndKeyEditor()
+    {
+        SceneViewModel model(nullptr);
+        QVERIFY(model.loadAeComp(withKeyframes()));
+        ViewportController *view = model.view();
+        CameraRigs *rigs = view->rigs();
+        KeyframeEditor *keys = model.keys();
+        view->setViewportSize(1600, 900);
+        const QString id = view->newRig(QStringLiteral("orbit"));
+        QVERIFY(!id.isEmpty());
+        const QString track = QStringLiteral("R|") + id;
+        const QString azimuth = track + QStringLiteral("|azimuth");
+        const auto keyTimes = [&](const QString &param) {
+            QList<double> t;
+            for (const auto &k : rigs->rigKeys(id, param))
+                t << k.time;
+            return t;
+        };
+
+        // Stopwatch at 0 s, a value at 2 s keys it there.
+        const double a0 = rigs->rig(id).value(QStringLiteral("azimuth")).toDouble();
+        QCOMPARE(rigs->setRigAnimated(id, QStringLiteral("azimuth"), true), QString());
+        model.setTime(2.0);
+        QCOMPARE(rigs->setRigValue(id, QStringLiteral("azimuth"), a0 + 90.0), QString());
+        QCOMPARE(keyTimes(QStringLiteral("azimuth")), (QList<double>{0.0, 2.0}));
+        model.setTime(1.0);
+        QVERIFY(std::abs(rigs->rig(id).value(QStringLiteral("azimuth")).toDouble() - (a0 + 45.0)) < 1e-9);
+        // Looking through it, the view follows the playhead.
+        const QVector3D at1 = view->position();
+        model.setTime(2.0);
+        QVERIFY((view->position() - at1).length() > 1.0);
+        // Steering a keyed value keys it at the playhead (no new key at 2 s).
+        view->orbit(50, 0);
+        QCOMPARE(keyTimes(QStringLiteral("azimuth")).size(), 2);
+        QVERIFY(std::abs(rigs->rigKeys(id, QStringLiteral("azimuth"))[1].value.v[0] - (a0 + 90.0)) > 1.0);
+        QCOMPARE(model.editCount(), 0); // rigs are RAF 3D's own
+
+        // The Timeline row and its keys.
+        const QVariantList rows = keys->rows(track);
+        QCOMPARE(rows.size(), 1);
+        QCOMPARE(rows[0].toMap().value(QStringLiteral("label")).toString(), QStringLiteral("Azimuth"));
+        QCOMPARE(rows[0].toMap().value(QStringLiteral("keys")).toList().size(), 2);
+        QCOMPARE(keys->trackKeys(track).size(), 2);
+
+        // F9 on the key at 2 s, then undo.
+        keys->selectAt(track, 2.0, QStringLiteral("replace"));
+        QCOMPARE(keys->selectionCount(), 1);
+        QCOMPARE(keys->applyEase(QStringLiteral("easyEase")), QString());
+        QCOMPARE(rigs->rigKeys(id, QStringLiteral("azimuth"))[1].inInterpolation, raf3d::anim::Interpolation::Bezier);
+        model.undoEdit();
+        QCOMPARE(rigs->rigKeys(id, QStringLiteral("azimuth"))[1].inInterpolation, raf3d::anim::Interpolation::Linear);
+
+        // Retime by whole frames; it stays selected.
+        keys->selectAt(track, 2.0, QStringLiteral("replace"));
+        QCOMPARE(keys->moveSelected(0.41), QString());
+        QCOMPARE(keyTimes(QStringLiteral("azimuth")), (QList<double>{0.0, 2.4}));
+        QCOMPARE(keys->selectionCount(), 1);
+        // Not onto another key.
+        QVERIFY(!keys->moveSelected(-2.4).isEmpty());
+        // Copy the first key, paste at 3 s.
+        keys->selectAt(azimuth, 0.0, QStringLiteral("replace"));
+        QCOMPARE(keys->copySelected(), QString());
+        model.setTime(3.0);
+        QCOMPARE(keys->paste(), QString());
+        QCOMPARE(keyTimes(QStringLiteral("azimuth")), (QList<double>{0.0, 2.4, 3.0}));
+        // Delete it again.
+        keys->selectAt(azimuth, 3.0, QStringLiteral("replace"));
+        QCOMPARE(keys->deleteSelected(), QString());
+        QCOMPARE(keyTimes(QStringLiteral("azimuth")).size(), 2);
+
+        // Graph: one value curve, a handle drag with a readout, one undo step.
+        keys->selectAt(azimuth, 2.4, QStringLiteral("replace"));
+        QVariantMap g = keys->graph(QStringLiteral("value"), qQNaN(), qQNaN(), 100);
+        QCOMPARE(g.value(QStringLiteral("curves")).toList().size(), 1);
+        const QString k2 = keys->selection().front();
+        const auto before = rigs->rigKeys(id, QStringLiteral("azimuth"));
+        QVERIFY(keys->beginHandleDrag(k2));
+        QVariantMap readout = keys->dragHandle(k2, QStringLiteral("in"), 0, QStringLiteral("value"), 1.8, 0.0,
+                                               QStringLiteral("none"), false);
+        QVERIFY2(readout.value(QStringLiteral("ok")).toBool(), qPrintable(readout.value(QStringLiteral("why")).toString()));
+        readout = keys->dragHandle(k2, QStringLiteral("in"), 0, QStringLiteral("value"), 1.2, 0.0,
+                                   QStringLiteral("influence"), false);
+        QVERIFY(std::abs(readout.value(QStringLiteral("influence")).toDouble() - 50.0) < 1e-6);
+        keys->endHandleDrag();
+        QVERIFY(rigs->rigKeys(id, QStringLiteral("azimuth")) != before);
+        model.undoEdit();
+        QCOMPARE(rigs->rigKeys(id, QStringLiteral("azimuth")), before);
+
+        // Writing the keyed rig to After Effects needs consent to bake.
+        QVariantMap w = view->writeRigToAeCamera(id, 0, QStringLiteral("Baked"), false, false);
+        QVERIFY(!w.value(QStringLiteral("ok")).toBool());
+        QVERIFY(w.value(QStringLiteral("needsBake")).toBool());
+        w = view->writeRigToAeCamera(id, 0, QStringLiteral("Baked"), false, true);
+        QVERIFY2(w.value(QStringLiteral("ok")).toBool(), qPrintable(w.value(QStringLiteral("message")).toString()));
+        QCOMPARE(keysOf(model, w.value(QStringLiteral("cameraId")).toLongLong()).size(), 61); // 0 to 2.4 s at 25 fps
+        model.undoEdit();
+        QCOMPARE(model.editCount(), 0);
+
+        // Stopwatch off: the keys go, the value at the playhead stays.
+        model.setTime(1.0);
+        const double here = rigs->rig(id).value(QStringLiteral("azimuth")).toDouble();
+        QCOMPARE(rigs->setRigAnimated(id, QStringLiteral("azimuth"), false), QString());
+        QVERIFY(keyTimes(QStringLiteral("azimuth")).isEmpty());
+        QCOMPARE(rigs->rig(id).value(QStringLiteral("azimuth")).toDouble(), here);
+    }
+
+    void keyEditorOnAfterEffectsKeys()
+    {
+        SceneViewModel model(nullptr);
+        QVERIFY(model.loadAeComp(withKeyframes()));
+        KeyframeEditor *keys = model.keys();
+        const QString track = QStringLiteral("L|%1").arg(kFlyer);
+        const QVariantList rows = keys->rows(track);
+        QCOMPARE(rows.size(), 1);
+        const QString position = rows[0].toMap().value(QStringLiteral("channel")).toString();
+        QCOMPARE(rows[0].toMap().value(QStringLiteral("label")).toString(), QStringLiteral("Position"));
+        QVERIFY(rows[0].toMap().value(QStringLiteral("editable")).toBool());
+        // Separated dimensions are rows of their own.
+        const QVariantList card = keys->rows(QStringLiteral("L|%1").arg(kCardB));
+        QCOMPARE(card.size(), 1);
+        QCOMPARE(card[0].toMap().value(QStringLiteral("label")).toString(), QStringLiteral("X Position"));
+
+        // Easy Ease on both keys: pending interpolation edits.
+        keys->selectAt(track, 0.0, QStringLiteral("replace"));
+        keys->selectAt(track, 4.0, QStringLiteral("add"));
+        QCOMPARE(keys->selectionCount(), 2);
+        QCOMPARE(keys->applyEase(QStringLiteral("easyEase")), QString());
+        QVERIFY(model.editCount() > 0);
+        for (const QVariant &k : keysOf(model, kFlyer))
+            QCOMPARE(k.toMap().value(QStringLiteral("interpolation")).toString(), QStringLiteral("bezier"));
+        // A path cannot overshoot.
+        QVERIFY(!keys->applyEase(QStringLiteral("overshoot")).isEmpty());
+        model.undoEdit();
+        QCOMPARE(model.editCount(), 0);
+
+        // Retime the last key one second earlier, then undo.
+        keys->selectAt(position, 4.0, QStringLiteral("replace"));
+        QCOMPARE(keys->moveSelected(-1.0), QString());
+        QVariantList now = keysOf(model, kFlyer);
+        QCOMPARE(now.size(), 2);
+        QCOMPARE(now[1].toMap().value(QStringLiteral("time")).toDouble(), 3.0);
+        // The plan deletes the old key and sets the new one with its ease.
+        const QJsonArray ops = model.edits().plan(QStringLiteral("test")).params.value(QStringLiteral("ops")).toArray();
+        QStringList kinds;
+        for (const QJsonValue &op : ops)
+            kinds << op.toObject().value(QStringLiteral("op")).toString();
+        QVERIFY2(kinds.contains(QStringLiteral("deleteKey")) && kinds.contains(QStringLiteral("setKey")),
+                 qPrintable(kinds.join(QLatin1Char(','))));
+        model.undoEdit();
+        QCOMPARE(keysOf(model, kFlyer)[1].toMap().value(QStringLiteral("time")).toDouble(), 4.0);
+
+        // Delete, then undo.
+        keys->selectAt(position, 0.0, QStringLiteral("replace"));
+        QCOMPARE(keys->deleteSelected(), QString());
+        QCOMPARE(keysOf(model, kFlyer).size(), 1);
+        model.undoEdit();
+        QCOMPARE(keysOf(model, kFlyer).size(), 2);
+
+        // Graph: Position's values (X, Y, Z) have no handles; its speed is one curve that has.
+        keys->setGraphChannels({position});
+        const QVariantList value = keys->graph(QStringLiteral("value"), qQNaN(), qQNaN(), 50)
+                                       .value(QStringLiteral("curves")).toList();
+        QCOMPARE(value.size(), 3);
+        QVERIFY(!value[0].toMap().value(QStringLiteral("handlesNote")).toString().isEmpty());
+        const QVariantList speed = keys->graph(QStringLiteral("speed"), qQNaN(), qQNaN(), 50)
+                                       .value(QStringLiteral("curves")).toList();
+        QCOMPARE(speed.size(), 1);
+        const QVariantMap firstKey = speed[0].toMap().value(QStringLiteral("keys")).toList()[0].toMap();
+        QVERIFY(firstKey.value(QStringLiteral("out")).toMap().value(QStringLiteral("valid")).toBool());
+        // Dragging the speed handle: one pending undo step.
+        const QString k0 = firstKey.value(QStringLiteral("id")).toString();
+        QVERIFY(keys->beginHandleDrag(k0));
+        QVERIFY(keys->dragHandle(k0, QStringLiteral("out"), 0, QStringLiteral("speed"), 1.0, 100.0,
+                                 QStringLiteral("none"), false).value(QStringLiteral("ok")).toBool());
+        QVERIFY(keys->dragHandle(k0, QStringLiteral("out"), 0, QStringLiteral("speed"), 1.2, 50.0,
+                                 QStringLiteral("none"), false).value(QStringLiteral("ok")).toBool());
+        keys->endHandleDrag();
+        QVERIFY(model.editCount() > 0);
+        model.undoEdit();
+        QCOMPARE(model.editCount(), 0);
     }
 
     void renameAndSwitches()
@@ -475,8 +918,10 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString file = dir.filePath(QStringLiteral("cameras.json"));
+        const QString native = dir.filePath(QStringLiteral("native"));
         SceneViewModel model(nullptr);
         raf3d::ui::ViewportController &view = *model.view();
+        model.setNativeStore(native);
         view.setCameraStorage(file);
         QVERIFY(model.loadAeComp(withKeyframes()));
         const auto before = worldMatrices(model);
@@ -541,17 +986,30 @@ private slots:
         QVERIFY(!view.rigs()->setRigValue(orbitRig, QStringLiteral("nonsense"), 1).isEmpty());
         QVERIFY(!view.rigs()->setRigValue(orbitRig, QStringLiteral("zoom"), QStringLiteral("abc")).isEmpty());
 
-        // Aimed at a layer, the rig follows it when the layer moves (here
-        // by a pending edit, which is the only thing that adds an edit).
+        // Aimed at a layer, the rig is placed where the layer is: a rig made
+        // of layers does not follow it (docs/decisions/0002); aiming again
+        // does. Moving the layer is a pending edit, the only one here.
         model.select(objectOf(model, kCardA));
         QCOMPARE(view.aimRigAtSelection(), QString());
         QCOMPARE(view.rigs()->rig(orbitRig).value(QStringLiteral("targetLayerId")).toLongLong(), kCardA);
         const QVector3D aimed = view.position();
+        const QQuaternion aimedTurn = view.rotation();
+        const auto sameTurn = [](const QQuaternion &a, const QQuaternion &b) {
+            return std::abs(QQuaternion::dotProduct(a, b)) > 1.0f - 1e-5f;
+        };
         QCOMPARE(model.setComponents({objectOf(model, kCardA)}, QStringLiteral("position"), -1, 0, 1500.0), QString());
         QCOMPARE(model.editCount(), 1);
         QCOMPARE(view.camera(), QStringLiteral("rig:") + orbitRig);
-        QVERIFY(!near(view.position(), aimed));
-        model.undoEdit();
+        QVERIFY(near(view.position(), aimed));
+        QVERIFY(sameTurn(view.rotation(), aimedTurn));
+        // Aimed again: the camera stays and turns to where the layer is now.
+        model.select(objectOf(model, kCardA));
+        QCOMPARE(view.aimRigAtSelection(), QString());
+        QVERIFY(near(view.position(), aimed));
+        QVERIFY(!sameTurn(view.rotation(), aimedTurn));
+        model.undoEdit(); // the aim
+        QVERIFY(sameTurn(view.rotation(), aimedTurn));
+        model.undoEdit(); // the move
         QCOMPARE(model.editCount(), 0);
         QVERIFY(near(view.position(), aimed));
         QCOMPARE(worldMatrices(model), before);
@@ -603,9 +1061,11 @@ private slots:
         QCOMPARE(model.editCount(), 0);
         QCOMPARE(worldMatrices(model), before);
 
-        // Kept for this comp: another session finds them.
+        // Kept for this comp (as RAF 3D layers): another session finds them.
         view.rigs()->flush();
+        model.flushNative();
         SceneViewModel again(nullptr);
+        again.setNativeStore(native);
         again.view()->setCameraStorage(file);
         QVERIFY(again.loadAeComp(withKeyframes()));
         QCOMPARE(again.view()->rigs()->setup().rigs.size(), 2);
@@ -706,6 +1166,121 @@ private slots:
         model.undoEdit(); // the creation: the empty drag was no step
         QVERIFY(!rigs.find(again));
         QVERIFY(!model.canUndoEdit());
+    }
+
+    // Rigs kept by an older RAF 3D (cameras.json) become RAF 3D layers once,
+    // with a copy of cameras.json kept and no undo step; Path rigs stay
+    // where they are. Redo, and a rig's layer opening its rig.
+    void nativeRigsMigrateRedoAndOpen()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("cameras.json"));
+        const QString native = dir.filePath(QStringLiteral("native"));
+        QString key;
+        {
+            SceneViewModel probe(nullptr);
+            probe.view()->setCameraStorage(file);
+            QVERIFY(probe.loadAeComp(withKeyframes()));
+            key = probe.view()->rigs()->comp();
+        }
+        QVERIFY(!key.isEmpty());
+        raf3d::camera::CameraSetup old;
+        raf3d::camera::CameraRig orbit;
+        orbit.id = QStringLiteral("{aaaaaaaa-0000-4000-8000-000000000001}");
+        orbit.name = QStringLiteral("Old Orbit");
+        orbit.mode = raf3d::camera::RigMode::Orbit;
+        orbit.target = {0, {960.0, 540.0, 0.0}};
+        orbit.azimuth = 30.0;
+        orbit.elevation = 12.0;
+        orbit.distance = 1800.0;
+        orbit.zoom = 1500.0;
+        old.rigs << orbit;
+        raf3d::camera::CameraRig path = orbit;
+        path.id = QStringLiteral("{aaaaaaaa-0000-4000-8000-000000000002}");
+        path.name = QStringLiteral("Old Path");
+        path.mode = raf3d::camera::RigMode::Path;
+        path.path.id = path.id;
+        path.path.name = path.name;
+        for (const double x : {200.0, 1700.0}) {
+            raf3d::camera::PathPoint p;
+            p.position = {x, 540.0, -1500.0};
+            p.time = x / 1000.0;
+            path.path.points << p;
+        }
+        old.rigs << path;
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            const QJsonObject comps{{key, raf3d::camera::cameraSetupToJson(old)}};
+            f.write(QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("comps"), comps}}).toJson());
+        }
+
+        SceneViewModel model(nullptr);
+        raf3d::ui::ViewportController &view = *model.view();
+        raf3d::ui::CameraRigs &rigs = *view.rigs();
+        model.setNativeStore(native);
+        view.setCameraStorage(file);
+        QVERIFY(model.loadAeComp(withKeyframes()));
+        QTRY_VERIFY(rigs.isNative(orbit.id)); // moved after the read was shown
+        QVERIFY(!rigs.isNative(path.id));
+        QCOMPARE(rigs.setup().rigs.size(), 2);
+        const QVariantMap moved = rigs.rig(orbit.id);
+        QCOMPARE(moved.value(QStringLiteral("name")).toString(), orbit.name);
+        QVERIFY(std::abs(moved.value(QStringLiteral("azimuth")).toDouble() - 30.0) < 1e-6);
+        QVERIFY(std::abs(moved.value(QStringLiteral("distance")).toDouble() - 1800.0) < 1e-6);
+        QVERIFY(std::abs(moved.value(QStringLiteral("zoom")).toDouble() - 1500.0) < 1e-6);
+        QCOMPARE(model.editCount(), 0);
+        QVERIFY(!model.canUndoEdit()); // a one-time move, not an undo step
+        QVERIFY(QFile::exists(dir.filePath(QStringLiteral("cameras.v2-backup.json"))));
+        // cameras.json keeps only the Path rig; the store has the layers.
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QJsonObject comp =
+                QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("comps")).toObject().value(key).toObject();
+            const raf3d::camera::CameraSetupParse kept = raf3d::camera::cameraSetupFromJson(comp);
+            QCOMPARE(kept.setup.rigs.size(), 1);
+            QCOMPARE(kept.setup.rigs[0].id, path.id);
+        }
+        QCOMPARE(QDir(native).entryList({QStringLiteral("*.json")}, QDir::Files).size(), 1);
+
+        // The camera layer opens its rig (Scene panel double-click).
+        const raf3d::sync::NativeRig *n = rigs.nativeRig(orbit.id);
+        QVERIFY(n);
+        const qint64 camObject = static_cast<qint64>(model.objectForLayer(n->cameraLayer()).value);
+        QCOMPARE(model.rigOfObject(camObject), orbit.id);
+        QVERIFY(model.rigOfObject(objectOf(model, kCardA)).isEmpty());
+
+        // Undo and redo of a rig change.
+        QCOMPARE(rigs.setRigValue(orbit.id, QStringLiteral("azimuth"), 75.0), QString());
+        QVERIFY(model.canUndoEdit());
+        QVERIFY(!model.canRedoEdit());
+        model.undoEdit();
+        QVERIFY(std::abs(rigs.rig(orbit.id).value(QStringLiteral("azimuth")).toDouble() - 30.0) < 1e-6);
+        QVERIFY(model.canRedoEdit());
+        model.redoEdit();
+        QVERIFY(std::abs(rigs.rig(orbit.id).value(QStringLiteral("azimuth")).toDouble() - 75.0) < 1e-6);
+        QVERIFY(!model.canRedoEdit());
+        QCOMPARE(model.editCount(), 0); // RAF 3D's own layers are no AE edits
+
+        // A stopwatch on a native rig keys its layer.
+        QCOMPARE(rigs.toggleRigKey(orbit.id, QStringLiteral("azimuth")), QString());
+        QCOMPARE(rigs.rigKeys(orbit.id, QStringLiteral("azimuth")).size(), 1);
+        model.undoEdit();
+        QCOMPARE(rigs.rigKeys(orbit.id, QStringLiteral("azimuth")).size(), 0);
+
+        // Another session finds the moved rig, and cameras.json is not moved again.
+        model.flushNative();
+        rigs.flush();
+        SceneViewModel again(nullptr);
+        again.setNativeStore(native);
+        again.view()->setCameraStorage(file);
+        QVERIFY(again.loadAeComp(withKeyframes()));
+        QCoreApplication::processEvents();
+        QVERIFY(again.view()->rigs()->isNative(orbit.id));
+        QCOMPARE(again.view()->rigs()->setup().rigs.size(), 2);
+        QVERIFY(std::abs(again.view()->rigs()->rig(orbit.id).value(QStringLiteral("azimuth")).toDouble() - 75.0) < 1e-6);
     }
 
     void projectAndTimecode()
