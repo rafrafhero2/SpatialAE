@@ -24,6 +24,8 @@
 #include <QtCore/QHash>
 #include <QtCore/QJsonObject>
 #include <QtCore/QList>
+#include <QtCore/QMap>
+#include <QtCore/QStringList>
 #include <QtCore/QString>
 
 #include <optional>
@@ -54,6 +56,9 @@ struct NativeCompData
     NativeCompFingerprint fingerprint;
     QList<AeLayer> layers;  // native ids, parents first
     qint64 nextId = kAeNativeIdMax; // the next id to give out (ids are never reused)
+    // RAF 3D's tags of After Effects layers: rigs committed to AE (their
+    // layers are AE layers now; the tags say which rig and part each is).
+    QMap<qint64, QStringList> aeTags;
     QDateTime savedAt;
 };
 

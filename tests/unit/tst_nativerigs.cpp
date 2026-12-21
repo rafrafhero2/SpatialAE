@@ -221,6 +221,9 @@ private slots:
     void amendedGroupIsOneStep();
     void storeAttachesToTheSameCompOnly();
     void storeFallsBackToBackup();
+    void commitMakesRigLayersAeLayers();
+    void deleteLayersIsPendingAndSafe();
+    void deleteKeepsChildrenAndTargets();
 };
 
 void TestNativeRigs::rigRoundTrip_data()
@@ -658,4 +661,191 @@ void TestNativeRigs::storeFallsBackToBackup()
 }
 
 QTEST_APPLESS_MAIN(TestNativeRigs)
+namespace {
+
+// What After Effects would hold after a commit that did exactly what was
+// asked: the view's preview, new layers under positive ids, without RAF 3D's
+// own flags.
+sync::AeCompSnapshot simulatedAe(const sync::AeEditSession &view, QHash<qint64, qint64> *created)
+{
+    sync::AeCompSnapshot after = view.preview();
+    qint64 next = 100;
+    for (const sync::AeLayer &l : after.layers)
+        if (l.id < 0)
+            created->insert(l.id, next++);
+    for (sync::AeLayer &l : after.layers) {
+        l.id = created->value(l.id, l.id);
+        l.parentId = created->value(l.parentId, l.parentId);
+        l.flags.removeIf([](const QString &f) { return f == QLatin1String("native") || f.startsWith(QLatin1String("raf:")); });
+    }
+    return after;
+}
+
+QStringList opNames(const sync::AeCommitPlan &plan)
+{
+    QStringList out;
+    for (const QJsonValue &op : plan.params.value(QStringLiteral("ops")).toArray())
+        out << op.toObject().value(QStringLiteral("op")).toString();
+    return out;
+}
+
+} // namespace
+
+void TestNativeRigs::commitMakesRigLayersAeLayers()
+{
+    // Commit sends a rig's layers as new layers with every value and key
+    // (docs/decisions/0002, D1); once AE has them, the rig reads back from
+    // the AE layers, and later edits are ordinary pending AE edits.
+    Fixture f(1.0);
+    CameraRig rig = testRig(RigMode::Advanced, false);
+    using I = anim::Interpolation;
+    QVERIFY(camera::setRigKeys(rig, u"azimuth", {key(0.0, -60.0), key(2.0, 45.0, I::Bezier, 30.0, 60.0)}).isEmpty());
+    QVERIFY(camera::setRigKeys(rig, u"zoom", {key(0.0, 1800.0, I::Hold), key(2.0, 2400.0, I::Linear)}).isEmpty());
+    QVERIFY(sync::createNativeRig(f.session, rig, rig.target.point, f.comp, f.write()).isEmpty());
+    const int nativeCount = f.session.nativeLayerCount();
+    QVERIFY(nativeCount > 1);
+    QVERIFY(!f.session.hasEdits()); // native layers are not AE edits
+
+    const sync::AeEditSession view = f.session.withNativeAsNew();
+    QCOMPARE(view.nativeLayerCount(), 0);
+    const sync::AeCommitPlan plan = view.plan(QStringLiteral("RAF 3D Edit"));
+    const QStringList ops = opNames(plan);
+    QCOMPARE(ops.count(QStringLiteral("createLayer")), nativeCount);
+    QVERIFY(ops.contains(QStringLiteral("setKey")));
+    QVERIFY(ops.contains(QStringLiteral("setInterpolation")));
+    QVERIFY(ops.contains(QStringLiteral("setParent")));
+    // A one-node camera is asked for as one.
+    for (const QJsonValue &op : plan.params.value(QStringLiteral("ops")).toArray()) {
+        const QJsonObject o = op.toObject();
+        if (o.value(QStringLiteral("op")).toString() == QLatin1String("createLayer") &&
+            o.value(QStringLiteral("kind")).toString() == QLatin1String("camera"))
+            QCOMPARE(o.value(QStringLiteral("twoNode")).toBool(true), false);
+    }
+
+    QHash<qint64, qint64> created;
+    const sync::AeCompSnapshot after = simulatedAe(view, &created);
+    const sync::AeVerification v = view.verify(after, created);
+    QVERIFY2(v.notApplied.isEmpty(), qPrintable(v.notApplied.join(QStringLiteral("; "))));
+    QVERIFY2(v.unexpected.isEmpty(), qPrintable(v.unexpected.join(QStringLiteral("; "))));
+    QVERIFY(v.ok);
+
+    // As SceneViewModel::finishVerification: tags move to the AE layers.
+    QList<sync::AeLayer> stillNative;
+    const QMap<qint64, QStringList> tags =
+        sync::committedLayerTags(f.session.nativeLayers(), created, after, {}, &stillNative);
+    QVERIFY(stillNative.isEmpty());
+    QCOMPARE(tags.size(), nativeCount);
+    f.session.setBase(after);
+    f.session.setNativeLayers(stillNative);
+    f.session.setAeLayerTags(tags);
+    QCOMPARE(f.session.nativeLayerCount(), 0);
+    const std::optional<sync::NativeRig> info = f.rig();
+    QVERIFY(info);
+    QVERIFY(info->cameraLayer() > 0);
+    const std::optional<CameraRig> back = f.read();
+    QVERIFY(back);
+    QVERIFY2(compareControls(camera::rigAtTime(rig, 0.0), *back).isEmpty(),
+             qPrintable(compareControls(camera::rigAtTime(rig, 0.0), *back)));
+    QCOMPARE(camera::rigKeys(*back, QStringLiteral("azimuth")).size(), 2);
+    for (int frame = 0; frame <= 60; frame += 5) {
+        const std::optional<CameraRig> at = f.read(frame / 25.0);
+        QVERIFY(at);
+        const QString diff = compareControls(camera::rigAtTime(rig, frame / 25.0), *at);
+        QVERIFY2(diff.isEmpty(), qPrintable(diff));
+    }
+
+    // A later change is a pending AE edit on those layers.
+    CameraRig edited = *back;
+    edited.truck += 120.0;
+    QVERIFY(sync::writeNativeRig(f.session, *info, *back, edited, rig.target.point, f.comp, f.write()).isEmpty());
+    QVERIFY(f.session.hasEdits());
+    QVERIFY(f.session.editCount() > 0);
+    // The tags stay through Discard and a new read of the same comp.
+    f.session.discard();
+    QVERIFY(f.rig());
+    f.session.setBase(after);
+    QVERIFY(f.rig());
+}
+
+void TestNativeRigs::deleteLayersIsPendingAndSafe()
+{
+    // Deleting: native layers go at once; AE layers are deleted by the
+    // commit (pending, undoable); a parent of a layer that stays, or a
+    // locked layer, is refused.
+    Fixture f(1.0);
+    CameraRig rig = testRig(RigMode::Orbit, false);
+    QVERIFY(sync::createNativeRig(f.session, rig, rig.target.point, f.comp, f.write()).isEmpty());
+    std::optional<sync::NativeRig> info = f.rig();
+    QVERIFY(info);
+    QVERIFY(!f.session.deleteLayers({info->topLayer()}).isEmpty()); // its children stay
+    QVERIFY(sync::removeNativeRig(f.session, *info).isEmpty());
+    QCOMPARE(f.session.nativeLayerCount(), 0);
+    QVERIFY(!f.rig());
+    QVERIFY(f.session.undo());
+    QVERIFY(f.rig());
+
+    // An After Effects layer: pending until Commit.
+    QVERIFY(f.session.deleteLayers({1}).isEmpty());
+    QVERIFY(f.session.isDeleted(1));
+    QVERIFY(f.session.hasEdits());
+    QCOMPARE(f.session.editCount(), 1);
+    const sync::AeCompSnapshot preview = f.session.preview();
+    QVERIFY(std::none_of(preview.layers.cbegin(), preview.layers.cend(), [](const sync::AeLayer &l) { return l.id == 1; }));
+    const sync::AeEditSession view = f.session.withNativeAsNew();
+    QVERIFY(opNames(view.plan(QStringLiteral("x"))).contains(QStringLiteral("deleteLayer")));
+    QHash<qint64, qint64> created;
+    const sync::AeCompSnapshot after = simulatedAe(view, &created);
+    const sync::AeVerification v = view.verify(after, created);
+    QVERIFY2(v.ok, qPrintable((v.notApplied + v.unexpected).join(QStringLiteral("; "))));
+    QVERIFY(f.session.undo());
+    QVERIFY(!f.session.isDeleted(1));
+
+    // Locked in AE: refused.
+    QVERIFY(f.session.setSwitch(1, sync::AeLayerSwitch::Locked, true).isEmpty());
+    QVERIFY(!f.session.deleteLayers({1}).isEmpty());
+}
+
+void TestNativeRigs::deleteKeepsChildrenAndTargets()
+{
+    // The Delete key: a rig part takes its rig; a deleted parent leaves its
+    // children where they are, unparented; a rig aimed at a deleted layer
+    // keeps aiming at the same point.
+    Fixture f(1.0);
+    CameraRig a = testRig(RigMode::Orbit, false);
+    QVERIFY(sync::createNativeRig(f.session, a, a.target.point, f.comp, f.write()).isEmpty());
+    CameraRig b = testRig(RigMode::Orbit, false);
+    b.id = QStringLiteral("rig-2");
+    b.name = QStringLiteral("Rig 2");
+    b.target.layerId = 1;
+    QVERIFY(sync::createNativeRig(f.session, b, a.target.point, f.comp, f.write()).isEmpty());
+    std::optional<sync::NativeRig> ra = f.rig(), rb = f.rig(QStringLiteral("rig-2"));
+    QVERIFY(ra && rb);
+    QCOMPARE(rb->targetLayer, 1);
+    // Rig 1 under the AE null.
+    QVERIFY(f.session.setParent(ra->topLayer(), 1, sync::AeParentMode::KeepPosition).isEmpty());
+    const std::optional<Mat4> before = f.cameraWorld();
+    QVERIFY(before);
+
+    QList<qint64> deleted;
+    QVERIFY(sync::deleteLayersWithRigs(f.session, {1}, &deleted).isEmpty());
+    QCOMPARE(deleted, QList<qint64>{1});
+    QVERIFY(f.session.isDeleted(1));
+    ra = f.rig();
+    QVERIFY(ra);
+    QCOMPARE(ra->parentLayer, 0);
+    const std::optional<Mat4> after = f.cameraWorld();
+    QVERIFY(after);
+    QVERIFY2(compare(*before, *after, 1e-6).isEmpty(), qPrintable(compare(*before, *after, 1e-6)));
+    rb = f.rig(QStringLiteral("rig-2"));
+    QVERIFY(rb);
+    QCOMPARE(rb->targetLayer, 0);
+
+    // One part of rig 2 deletes all of it.
+    const qsizetype layersOfB = rb->layerIds().size();
+    QVERIFY(sync::deleteLayersWithRigs(f.session, {rb->cameraLayer()}, &deleted).isEmpty());
+    QCOMPARE(deleted.size(), layersOfB);
+    QVERIFY(!f.rig(QStringLiteral("rig-2")));
+    QVERIFY(f.rig());
+}
+
 #include "tst_nativerigs.moc"

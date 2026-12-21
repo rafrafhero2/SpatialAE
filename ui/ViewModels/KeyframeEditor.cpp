@@ -1020,7 +1020,8 @@ bool KeyframeEditor::beginHandleDrag(const QString &keyId)
 }
 
 QVariantMap KeyframeEditor::dragHandle(const QString &keyId, const QString &side, int dimension,
-                                       const QString &modeName, double t, double v, const QString &lock, bool smooth)
+                                       const QString &modeName, double t, double v, const QString &lock, bool smooth,
+                                       double snap)
 {
     const auto fail = [&](const QString &why) {
         return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("why"), why}};
@@ -1049,7 +1050,7 @@ QVariantMap KeyframeEditor::dragHandle(const QString &keyId, const QString &side
         e.aeTimes << (c->rig ? AeTime{} : c->ae.value(i).t);
     }
     const anim::GraphHandle h =
-        anim::dragGraphHandle(e.keys, index, s, c->kind, c->dimensions, dimension, mode, {t, v}, l, smooth);
+        anim::dragGraphHandle(e.keys, index, s, c->kind, c->dimensions, dimension, mode, {t, v}, l, smooth, snap);
     if (!h.valid)
         return fail(tr("This side of the key has no ease to drag."));
     if (const QString why = write(*c, e, m_handleMerge); !why.isEmpty()) {
@@ -1063,6 +1064,7 @@ QVariantMap KeyframeEditor::dragHandle(const QString &keyId, const QString &side
     return {{QStringLiteral("ok"), true},
             {QStringLiteral("influence"), h.influence},
             {QStringLiteral("speed"), h.speed},
+            {QStringLiteral("snapped"), h.snapped},
             {QStringLiteral("unit"), c->unit + QStringLiteral("/s")}};
 }
 

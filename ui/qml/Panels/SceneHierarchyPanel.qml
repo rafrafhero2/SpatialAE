@@ -161,6 +161,18 @@ PanelFrame {
         }
     }
 
+    // The objects as the tree shows them, top to bottom (collapsed
+    // children left out): the order of a Shift+click range.
+    function visibleOrder() {
+        const out = []
+        for (let r = 0; r < tree.rows; ++r) {
+            const id = tree.model.data(tree.index(r, 0), SceneTreeModel.ObjectIdRole)
+            if (id !== undefined && id !== null)
+                out.push(id)
+        }
+        return out
+    }
+
     TreeView {
         id: tree
         anchors.left: parent.left
@@ -224,9 +236,15 @@ PanelFrame {
                         rowMenu.popup()
                         return
                     }
-                    root.sceneModel.selectObject(rowItem.objectId,
-                        (mouse.modifiers & Qt.ShiftModifier) ? SceneViewModel.Range
-                        : (mouse.modifiers & Qt.ControlModifier) ? SceneViewModel.Toggle : SceneViewModel.Replace)
+                    // Selecting layers deselects keyframes (After Effects):
+                    // Delete then deletes the layers.
+                    root.sceneModel.keys.clearSelection()
+                    if (mouse.modifiers & Qt.ShiftModifier)
+                        root.sceneModel.selectRange(rowItem.objectId, root.visibleOrder(),
+                                                    (mouse.modifiers & Qt.ControlModifier) !== 0)
+                    else
+                        root.sceneModel.selectObject(rowItem.objectId, (mouse.modifiers & Qt.ControlModifier)
+                                                     ? SceneViewModel.Toggle : SceneViewModel.Replace)
                 }
                 // A camera rig's layer: open the rig. Otherwise on the name:
                 // rename; elsewhere: frame the object in the viewport.

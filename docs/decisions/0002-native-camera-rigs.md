@@ -452,7 +452,9 @@ the docs before the next.
 | v2 migration: non-Path rigs in `cameras.json` become native layers once, after a copy `cameras.v2-backup.json`, as no undo step; postponed while AE edits are pending; Path rigs stay in `cameras.json` (Phase C) | done; unit-tested |
 | UI: Edit > Redo Edit (Ctrl+Shift+Z) and a toolbar Redo; double-click on a rig's layer opens the rig; `--data-dir` keeps rigs in test runs | done; checked in the app |
 | Known limits of Phase B: a layer target is placed where the layer is (aim again to follow it); a parented rig cannot change mode or be steered by position / target (its gizmo moves it); point keys convert exactly only when all axes share one ease; the "Camera Rigs" list, `RigInspector` and Write Keys are still there (Phase C / D replace them) | documented |
-| Phases C–F | not started |
+| Unified commit (Phase F, first part): the main Commit copies every rig layer to AE as new layers with all values, keys and parents (`AeEditSession::withNativeAsNew`, one plan and verify with the other edits); afterwards the rig lives on the AE layers, its `raf:` tags kept beside them (`AeEditSession::aeLayerTags`, saved per comp as `aeTags`, `sync::committedLayerTags`); edits to a committed rig are ordinary pending AE edits; Write Keys and Apply removed from the rig Inspector for layer rigs (kept for Path rigs, which are not layers yet). Bridge: `createLayer` `twoNode` / `separatePosition`, `deleteLayer` | done; unit-tested against a simulated AE (`tst_nativerigs`); Bridge built, **not tested in AE**. Not built: rollback of a partly applied commit (AE's own Undo reverts it), the plan confirmation dialog, the comment tag |
+| Delete (layers, rigs, keys): `AeEditSession::deleteLayers` (pending AE deletion, undoable; native layers removed), `sync::deleteLayersWithRigs` (a rig part takes its rig; children unparented keeping their place; a rig aimed at a deleted layer keeps its point) | done; unit-tested; checked in the app |
+| Phases C, D, E and the rest of F | not started |
 
 ## Consequences
 

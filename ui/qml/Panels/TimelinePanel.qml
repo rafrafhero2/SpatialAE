@@ -46,6 +46,33 @@ PanelFrame {
     property bool graphOpen: false
     // Seconds the selected keys are being dragged by (0: not dragging).
     property real keyDragOffset: 0
+    // U, as in After Effects: twirls open the selected layers and rigs (all
+    // of them when nothing is selected) to show their keyframed properties;
+    // again, when they are all open, closes them.
+    function revealAnimated() {
+        const selected = root.sceneModel.selectedIds || []
+        const rig = root.rigs.selectedRig
+        const all = selected.length === 0 && rig.length === 0
+        const targets = []
+        for (const t of root.tracks)
+            if ((t.keys || []).length > 0 && (all || selected.indexOf(t.objectId) >= 0))
+                targets.push("L|" + t.layerId)
+        for (const rt of root.keys.rigTracks())
+            if (rt.keyCount > 0 && (all || rt.rigId === rig))
+                targets.push(rt.track)
+        if (targets.length === 0)
+            return false
+        const open = !targets.every(t => !!root.expanded[t])
+        const next = Object.assign({}, root.expanded)
+        for (const t of targets)
+            next[t] = open
+        root.expanded = next
+        return true
+    }
+    // The layers' objects in the Timeline's order (a Shift+click range).
+    function layerOrder() {
+        return root.rows.filter(r => r.type === "layer").map(r => r.data.objectId)
+    }
     function toggleExpanded(track) {
         const next = Object.assign({}, root.expanded)
         next[track] = !next[track]
@@ -616,7 +643,7 @@ PanelFrame {
                 readonly property string type: modelData.type
                 readonly property var info: modelData.data
                 readonly property bool isProp: type === "prop"
-                readonly property bool selected: type === "layer" ? root.sceneModel.selectedId === info.objectId
+                readonly property bool selected: type === "layer" ? (root.sceneModel.selectedIds || []).indexOf(info.objectId) >= 0
                                                : type === "rig" ? root.rigs.selectedRig === info.rigId
                                                : root.keys.graphChannels.indexOf(info.channel) >= 0
                 readonly property color tint: type === "rig" ? Theme.cameraRig
@@ -647,7 +674,16 @@ PanelFrame {
                     hoverEnabled: true
                     onClicked: mouse => {
                         if (track.type === "layer") {
-                            root.sceneModel.select(track.info.objectId)
+                            // As in the Scene panel: Shift selects the range in
+                            // the Timeline's order, Ctrl toggles; keyframes are
+                            // deselected.
+                            root.keys.clearSelection()
+                            if (mouse.modifiers & Qt.ShiftModifier)
+                                root.sceneModel.selectRange(track.info.objectId, root.layerOrder(),
+                                                            (mouse.modifiers & Qt.ControlModifier) !== 0)
+                            else
+                                root.sceneModel.selectObject(track.info.objectId, (mouse.modifiers & Qt.ControlModifier)
+                                                             ? SceneViewModel.Toggle : SceneViewModel.Replace)
                         } else if (track.type === "rig") {
                             root.rigs.selectedRig = track.info.rigId
                         } else if (mouse.x < Theme.timelineNameWidth) {

@@ -92,6 +92,9 @@ QtObject {
     readonly property int spacingLg: 16
     readonly property int spacingXl: 24
 
+    // Graph Editor: a dragged handle this close (px) to zero speed snaps to it.
+    readonly property int graphSnapPx: 6
+
     // --- Shape ----------------------------------------------------------
     readonly property int radiusSm: 4
     readonly property int radiusMd: 6

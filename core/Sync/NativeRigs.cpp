@@ -346,7 +346,9 @@ QList<qint64> NativeRig::layerIds() const
 
 QString nativeRigOf(const AeLayer &layer)
 {
-    return layer.isNative() ? tagValue(layer, kRig) : QString();
+    // A native layer, or an After Effects layer of a committed rig (its tags
+    // are RAF 3D's, kept beside it: AeEditSession::setNativeTags).
+    return tagValue(layer, kRig);
 }
 
 QList<NativeRig> nativeRigs(const AeCompSnapshot &snapshot)
@@ -591,7 +593,87 @@ QString createNativeRig(AeEditSession &session, const CameraRig &rig, const Vec3
 
 QString removeNativeRig(AeEditSession &session, const NativeRig &info)
 {
-    return session.removeNativeLayers(info.layerIds());
+    // Native layers go; After Effects layers are deleted by the next commit.
+    return session.deleteLayers(info.layerIds());
+}
+
+QMap<qint64, QStringList> committedLayerTags(const QList<AeLayer> &native, const QHash<qint64, qint64> &created,
+                                             const AeCompSnapshot &after, QMap<qint64, QStringList> tags,
+                                             QList<AeLayer> *stillNative)
+{
+    for (const AeLayer &l : native) {
+        const qint64 aeId = created.value(l.id, 0);
+        if (aeId <= 0 || !layerById(after, aeId)) {
+            // A partly applied commit: a parent AE did create is AE's now.
+            AeLayer kept = l;
+            if (kept.parentId < 0 && created.value(kept.parentId, 0) > 0)
+                kept.parentId = created.value(kept.parentId);
+            if (stillNative)
+                stillNative->append(kept);
+            continue;
+        }
+        QStringList own;
+        for (const QString &f : l.flags) {
+            if (!f.startsWith(QLatin1String(AeEditSession::kNativeTagPrefix)))
+                continue;
+            QString t = f;
+            if (t.startsWith(QLatin1String(kTarget))) {
+                const qint64 target = t.mid(static_cast<qsizetype>(qstrlen(kTarget))).toLongLong();
+                if (target < 0 && created.value(target, 0) > 0)
+                    t = QLatin1String(kTarget) + QString::number(created.value(target));
+            }
+            own << t;
+        }
+        if (!own.isEmpty())
+            tags.insert(aeId, own);
+    }
+    for (auto it = tags.begin(); it != tags.end();)
+        it = layerById(after, it.key()) ? std::next(it) : tags.erase(it);
+    return tags;
+}
+
+QString deleteLayersWithRigs(AeEditSession &s, const QList<qint64> &layerIds, QList<qint64> *deleted)
+{
+    const AeCompSnapshot snap = s.preview();
+    QSet<qint64> gone(layerIds.cbegin(), layerIds.cend());
+    // A rig goes whole: every layer tagged with a rig one of these belongs to.
+    QSet<QString> rigs;
+    for (const AeLayer &l : snap.layers)
+        if (gone.contains(l.id))
+            if (const QString rig = nativeRigOf(l); !rig.isEmpty())
+                rigs.insert(rig);
+    for (const AeLayer &l : snap.layers)
+        if (rigs.contains(nativeRigOf(l)))
+            gone.insert(l.id);
+    if (gone.isEmpty())
+        return {};
+    // Rigs that stay but aim at a deleted layer: aimed at the point instead.
+    for (const NativeRig &r : nativeRigs(snap)) {
+        if (rigs.contains(r.id) || r.targetLayer == 0 || !gone.contains(r.targetLayer))
+            continue;
+        const AeLayer *cam = layerById(snap, r.cameraLayer());
+        if (!cam)
+            continue;
+        QStringList tags;
+        for (const QString &f : cam->flags)
+            if (f.startsWith(QLatin1String(AeEditSession::kNativeTagPrefix)) && !f.startsWith(QLatin1String(kTarget)))
+                tags << f;
+        if (const QString why = s.setNativeTags(cam->id, tags); !why.isEmpty())
+            return why;
+    }
+    // Children keep their place, unparented (After Effects' own behaviour).
+    for (const AeLayer &l : snap.layers) {
+        if (gone.contains(l.id) || l.parentId == 0 || !gone.contains(l.parentId))
+            continue;
+        if (const QString why = s.setParent(l.id, 0, AeParentMode::KeepPosition); !why.isEmpty())
+            return QStringLiteral("\"%1\" could not be unparented: %2").arg(l.displayName(), why);
+    }
+    const QList<qint64> ids(gone.cbegin(), gone.cend());
+    if (const QString why = s.deleteLayers(ids); !why.isEmpty())
+        return why;
+    if (deleted)
+        *deleted = ids;
+    return {};
 }
 
 QString writeNativeRig(AeEditSession &s, const NativeRig &info, const CameraRig &before, const CameraRig &after,

@@ -273,8 +273,27 @@ public:
     // keyed on its own, as AE's "Separate Dimensions").
     QString createNativeLayer(AeNewLayerKind kind, const QString &name, qint64 id, bool twoNodeCamera = true,
                               const QStringList &tags = {}, bool separatePosition = false);
-    // Replaces a native layer's tags, as one undo step.
+    // Replaces a layer's tags, as one undo step: a native layer's, or an
+    // After Effects layer's (a rig committed to AE: the tags are RAF 3D's
+    // own, shown in preview() flags, never sent to AE).
     QString setNativeTags(qint64 id, const QStringList &tags);
+    // The tags of After Effects layers, and setting them all (loading a
+    // comp's saved data, or after a commit made rig layers AE layers). Not
+    // an undo step. Kept by setBase() of the same comp and by discard().
+    [[nodiscard]] QMap<qint64, QStringList> aeLayerTags() const { return m_state.tags; }
+    void setAeLayerTags(const QMap<qint64, QStringList> &tags);
+    // Deletes layers as one undo step: native and new layers are removed,
+    // After Effects layers are deleted by the commit (deleteLayer). Their
+    // edits go with them. Refused for a layer locked in After Effects, and
+    // when a layer that stays is parented to one of them (unparent it first).
+    QString deleteLayers(const QList<qint64> &ids);
+    [[nodiscard]] bool isDeleted(qint64 layerId) const { return m_state.deleted.contains(layerId); }
+    [[nodiscard]] int nativeLayerCount() const { return static_cast<int>(m_state.native.size()); }
+    // This session as the commit sends it: every native layer becomes a new
+    // layer with all its values, keys and parent as edits (docs/decisions/
+    // 0002, D1: commit is a copy). plan() and verify() of the result send and
+    // check them.
+    [[nodiscard]] AeEditSession withNativeAsNew() const;
     // Removes native layers and every edit on them, as one undo step. Refused
     // when a layer that stays is parented to one of them.
     QString removeNativeLayers(const QList<qint64> &ids);
@@ -411,6 +430,8 @@ private:
         QList<qint64> order; // empty: AE's order
         QList<AeLayer> created; // new layers, oldest first (negative ids)
         QSet<qint64> native;    // created layers that are native (kept, never committed)
+        QSet<qint64> deleted;   // After Effects layers the commit deletes
+        QMap<qint64, QStringList> tags; // RAF 3D tags of After Effects layers
     };
     // The state without native layers and the edits on them.
     [[nodiscard]] State withoutNative() const;

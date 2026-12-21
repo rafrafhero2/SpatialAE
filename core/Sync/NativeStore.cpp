@@ -119,7 +119,11 @@ QJsonObject nativeCompDataToJson(const NativeCompData &data)
     QJsonArray layers;
     for (const AeLayer &l : data.layers)
         layers.push_back(aeLayerToJson(l));
-    return {{QStringLiteral("format"), QLatin1String(kFormat)},
+    QJsonObject aeTags;
+    for (auto it = data.aeTags.cbegin(); it != data.aeTags.cend(); ++it)
+        aeTags.insert(QString::number(it.key()), QJsonArray::fromStringList(it.value()));
+    return {{QStringLiteral("aeTags"), aeTags},
+            {QStringLiteral("format"), QLatin1String(kFormat)},
             {QStringLiteral("version"), kNativeStoreVersion},
             {QStringLiteral("uuid"), data.uuid},
             {QStringLiteral("comp"), data.fingerprint.toJson()},
@@ -165,6 +169,21 @@ std::optional<NativeCompData> nativeCompDataFromJson(const QJsonObject &json, QS
             d.nextId = l->id - 1;
         ids.insert(l->id);
         d.layers.append(std::move(*l));
+    }
+    const QJsonObject aeTags = json.value(QStringLiteral("aeTags")).toObject();
+    for (auto it = aeTags.constBegin(); it != aeTags.constEnd(); ++it) {
+        bool ok = false;
+        const qint64 id = it.key().toLongLong(&ok);
+        if (!ok || id <= 0 || !it.value().isArray())
+            return fail(QStringLiteral("invalid After Effects layer tags \"%1\"").arg(it.key()));
+        QStringList tags;
+        for (const QJsonValue &t : it.value().toArray()) {
+            if (!t.isString() || !t.toString().startsWith(QLatin1String("raf:")))
+                return fail(QStringLiteral("invalid tag of After Effects layer %1").arg(id));
+            tags << t.toString();
+        }
+        if (!tags.isEmpty())
+            d.aeTags.insert(id, tags);
     }
     // Native parents come first and exist.
     QSet<qint64> seen;

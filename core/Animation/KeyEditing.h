@@ -116,6 +116,7 @@ struct GraphHandle
     GraphPoint point;
     double influence = 0.0; // percent
     double speed = 0.0;     // units per second
+    bool snapped = false;   // dragGraphHandle: held at zero speed by snapping
 };
 GraphHandle graphHandle(const QList<Keyframe> &keys, int index, KeySide side, ChannelKind kind, int dimensions,
                         int dimension, GraphMode mode);
@@ -127,7 +128,11 @@ enum class HandleLock { None, Influence, Speed }; // Influence: only the influen
 // Bezier; with `smooth` the other side of the key gets the same speed (a
 // continuous curve). Influence is kept within 0.1-100 %. Returns the handle
 // as it is after the move (invalid when there is none).
+// `snap` (graph value units, 0: off): a handle that ends within it of zero
+// speed is set to exactly zero speed: in the Speed graph, `to` near the zero
+// line; in the Value graph, `to` near the key's value (a flat handle).
 GraphHandle dragGraphHandle(QList<Keyframe> &keys, int index, KeySide side, ChannelKind kind, int dimensions,
-                            int dimension, GraphMode mode, GraphPoint to, HandleLock lock, bool smooth);
+                            int dimension, GraphMode mode, GraphPoint to, HandleLock lock, bool smooth,
+                            double snap = 0.0);
 
 } // namespace raf3d::anim

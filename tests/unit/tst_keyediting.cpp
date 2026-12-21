@@ -196,6 +196,43 @@ private slots:
         const QList<GraphPoint> along = graphCurve(path, ChannelKind::Spatial, 3, 0, GraphMode::Speed, 0, 1, 10);
         QVERIFY(along[0].v < along[5].v);
     }
+
+    void handlesSnapToZeroSpeed()
+    {
+        // Speed graph: within `snap` of the zero line the speed is exactly 0;
+        // outside it, the drag is followed as it is.
+        QList<Keyframe> keys{key(0, 0), key(2, 100)};
+        GraphHandle h = dragGraphHandle(keys, 0, KeySide::Out, ChannelKind::Generic, 1, 0, GraphMode::Speed,
+                                        {0.5, 2.5}, HandleLock::None, false, 3.0);
+        QVERIFY(h.snapped);
+        QCOMPARE(h.speed, 0.0);
+        QCOMPARE(keys[0].outEase[0].speed, 0.0);
+        QVERIFY(std::abs(h.influence - 25.0) < 1e-9); // the influence still follows
+        h = dragGraphHandle(keys, 0, KeySide::Out, ChannelKind::Generic, 1, 0, GraphMode::Speed, {0.5, -2.0},
+                            HandleLock::None, false, 3.0);
+        QVERIFY(h.snapped);
+        QCOMPARE(h.speed, 0.0);
+        h = dragGraphHandle(keys, 0, KeySide::Out, ChannelKind::Generic, 1, 0, GraphMode::Speed, {0.5, 3.5},
+                            HandleLock::None, false, 3.0);
+        QVERIFY(!h.snapped);
+        QVERIFY(std::abs(h.speed - 3.5) < 1e-9);
+        // No snap distance: no snapping.
+        h = dragGraphHandle(keys, 0, KeySide::Out, ChannelKind::Generic, 1, 0, GraphMode::Speed, {0.5, 0.5},
+                            HandleLock::None, false);
+        QVERIFY(!h.snapped);
+        QVERIFY(std::abs(h.speed - 0.5) < 1e-9);
+        // Horizontal lock (influence only) never changes the speed.
+        h = dragGraphHandle(keys, 0, KeySide::Out, ChannelKind::Generic, 1, 0, GraphMode::Speed, {0.8, 0.0},
+                            HandleLock::Influence, false, 3.0);
+        QVERIFY(!h.snapped);
+        QVERIFY(std::abs(h.speed - 0.5) < 1e-9);
+        // Value graph: a handle near the key's value is flat (zero speed).
+        QList<Keyframe> v{key(0, 0), key(2, 100)};
+        h = dragGraphHandle(v, 1, KeySide::In, ChannelKind::Generic, 1, 0, GraphMode::Value, {1.0, 98.0},
+                            HandleLock::None, false, 3.0);
+        QVERIFY(h.snapped);
+        QCOMPARE(v[1].inEase[0].speed, 0.0);
+    }
 };
 
 QTEST_GUILESS_MAIN(TstKeyEditing)

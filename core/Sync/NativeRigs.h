@@ -95,6 +95,26 @@ QString writeNativeRig(AeEditSession &session, const NativeRig &info, const came
 
 QString removeNativeRig(AeEditSession &session, const NativeRig &info);
 
+// Deletes layers the way the Delete key does (AeEditSession::deleteLayers:
+// native layers go, After Effects layers are deleted by the next commit).
+// A layer of a camera rig takes the whole rig with it. Layers parented to
+// a deleted one are unparented first, keeping their place (as After
+// Effects does); a rig aimed at a deleted layer keeps aiming at the point
+// where it is. Refused as a whole (nothing changed is left to the caller's
+// group) when a layer cannot be deleted or a child cannot keep its place.
+// `deleted` receives the layers deleted.
+// After a commit made native layers After Effects layers (`created`: the
+// commit's temporary id, which is the native id, to AE's id; `after`: the
+// read after the commit): the tags of AE layers to keep from now on (the
+// committed layers' RAF 3D tags under their AE ids, a rig's target layer
+// mapped to AE's id too; tags of layers no longer in `after` dropped), and
+// in `stillNative` the native layers AE did not create.
+QMap<qint64, QStringList> committedLayerTags(const QList<AeLayer> &native, const QHash<qint64, qint64> &created,
+                                             const AeCompSnapshot &after, QMap<qint64, QStringList> tags,
+                                             QList<AeLayer> *stillNative);
+
+QString deleteLayersWithRigs(AeEditSession &session, const QList<qint64> &layerIds, QList<qint64> *deleted = nullptr);
+
 // One control of a rig and the layer property it is (D2): ae = a * control + b,
 // or a comp-space point.
 struct NativeControl

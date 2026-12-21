@@ -1036,8 +1036,10 @@ void CameraRigs::writeThrough()
     QStringList failed;
     const QString why = m_scene.editNative(
         [&](sync::AeEditSession &s, sync::NativeRigWrite &w) -> QString {
+            // A deleted rig: its children keep their place, unparented;
+            // its After Effects layers are deleted by the next commit.
             for (const sync::NativeRig &n : std::as_const(removes))
-                if (const QString e = sync::removeNativeRig(s, n); !e.isEmpty())
+                if (const QString e = sync::deleteLayersWithRigs(s, n.layerIds()); !e.isEmpty())
                     return e;
             for (const Write &x : std::as_const(writes))
                 if (const QString e = sync::writeNativeRig(s, x.info, x.before, x.after, targetWorldOf(x.after), comp, w);

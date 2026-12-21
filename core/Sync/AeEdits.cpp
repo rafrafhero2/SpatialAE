@@ -505,9 +505,11 @@ void AeEditSession::setBase(AeCompSnapshot snapshot)
     // them; another comp starts without (its own are loaded by the caller).
     const bool sameComp = m_hasBase && snapshot.comp.id == m_base.comp.id;
     const QList<AeLayer> native = sameComp ? nativeLayers() : QList<AeLayer>();
+    const QMap<qint64, QStringList> tags = sameComp ? m_state.tags : QMap<qint64, QStringList>();
     m_base = std::move(snapshot);
     m_hasBase = true;
     m_state = {};
+    m_state.tags = tags;
     for (const AeLayer &l : native) {
         m_state.created.append(l);
         m_state.native.insert(l.id);
@@ -706,11 +708,23 @@ QString AeEditSession::createNativeLayer(AeNewLayerKind kind, const QString &nam
 
 QString AeEditSession::setNativeTags(qint64 id, const QStringList &tags)
 {
-    if (!m_state.native.contains(id))
-        return QStringLiteral("layer %1 is not a RAF 3D layer").arg(id);
     for (const QString &t : tags)
         if (!t.startsWith(QLatin1String(kNativeTagPrefix)))
             return QStringLiteral("invalid native layer tag \"%1\"").arg(t);
+    if (!m_state.native.contains(id)) {
+        // An After Effects layer: RAF 3D's tags are kept beside it.
+        if (id <= 0 || !findLayer(m_base, id) || m_state.deleted.contains(id))
+            return QStringLiteral("layer %1 is not in this composition").arg(id);
+        if (m_state.tags.value(id) == tags)
+            return {};
+        State next = m_state;
+        if (tags.isEmpty())
+            next.tags.remove(id);
+        else
+            next.tags.insert(id, tags);
+        commit(std::move(next));
+        return {};
+    }
     State next = m_state;
     for (AeLayer &l : next.created) {
         if (l.id != id)
@@ -757,6 +771,144 @@ QString AeEditSession::removeNativeLayers(const QList<qint64> &ids)
         it = gone.contains(it.key().layerId) ? next.keys.erase(it) : std::next(it);
     commit(std::move(next));
     return {};
+}
+
+void AeEditSession::setAeLayerTags(const QMap<qint64, QStringList> &tags)
+{
+    m_state.tags.clear();
+    for (auto it = tags.cbegin(); it != tags.cend(); ++it) {
+        QStringList kept;
+        for (const QString &t : it.value())
+            if (t.startsWith(QLatin1String(kNativeTagPrefix)))
+                kept << t;
+        if (it.key() > 0 && !kept.isEmpty())
+            m_state.tags.insert(it.key(), kept);
+    }
+}
+
+QString AeEditSession::deleteLayers(const QList<qint64> &ids)
+{
+    if (!m_hasBase)
+        return QStringLiteral("no composition has been read");
+    const QSet<qint64> gone(ids.cbegin(), ids.cend());
+    if (gone.isEmpty())
+        return {};
+    const AeCompSnapshot after = preview();
+    for (const qint64 id : gone) {
+        const AeLayer *l = findLayer(after, id);
+        if (!l)
+            return QStringLiteral("layer %1 is not in this composition").arg(id);
+        if (id > 0 && switchAfterEdits(id, AeLayerSwitch::Locked))
+            return QStringLiteral("\"%1\" is locked; unlock it first").arg(l->displayName());
+    }
+    for (const AeLayer &l : after.layers)
+        if (!gone.contains(l.id) && gone.contains(l.parentId))
+            return QStringLiteral("\"%1\" is parented to a layer being deleted").arg(l.displayName());
+    State next = m_state;
+    for (qsizetype i = next.created.size() - 1; i >= 0; --i)
+        if (gone.contains(next.created[i].id))
+            next.created.removeAt(i);
+    for (const qint64 id : gone) {
+        if (id > 0)
+            next.deleted.insert(id);
+        next.native.remove(id);
+        next.parents.remove(id);
+        next.parentModes.remove(id);
+        next.names.remove(id);
+        next.video.remove(id);
+        next.locks.remove(id);
+        next.tags.remove(id);
+    }
+    next.order.removeIf([&](qint64 id) { return gone.contains(id); });
+    for (auto it = next.values.begin(); it != next.values.end();)
+        it = gone.contains(it.key().layerId) ? next.values.erase(it) : std::next(it);
+    for (auto it = next.keys.begin(); it != next.keys.end();)
+        it = gone.contains(it.key().layerId) ? next.keys.erase(it) : std::next(it);
+    commit(std::move(next));
+    return {};
+}
+
+AeEditSession AeEditSession::withNativeAsNew() const
+{
+    AeEditSession out(*this);
+    if (m_state.native.isEmpty())
+        return out;
+    const QList<AeLayer> native = nativeLayers();
+    State next = withoutNative();
+    // In creation order, so a parent is created before its children.
+    for (const AeLayer &n : native) {
+        const bool camera = n.isCamera();
+        AeLayer fresh = newLayer(camera ? AeNewLayerKind::Camera : AeNewLayerKind::Null, n.name, n.id, m_base.comp);
+        if (camera && !n.lookAtPointOfInterest) {
+            fresh.lookAtPointOfInterest = false;
+            fresh.flags.removeAll(QStringLiteral("lookAtPointOfInterest"));
+        }
+        if (n.position.separated) {
+            fresh.position.separated = true;
+            fresh.position.dimensions.clear();
+            for (const double v : std::as_const(fresh.position.value)) {
+                AeDimension d;
+                d.value = {v};
+                fresh.position.dimensions.append(d);
+            }
+        }
+        next.created.append(fresh);
+        if (n.parentId != 0) {
+            next.parents.insert(n.id, n.parentId);
+            next.parentModes.insert(n.id, AeParentMode::KeepValues);
+        }
+        // Every value and key the layer has: AE's defaults for a new layer
+        // are not assumed.
+        QList<AeEditProperty> props{AeEditProperty::Position, AeEditProperty::Orientation, AeEditProperty::RotationX,
+                                    AeEditProperty::RotationY, AeEditProperty::RotationZ};
+        if (camera) {
+            props << AeEditProperty::Zoom << AeEditProperty::DepthOfField << AeEditProperty::FocusDistance
+                  << AeEditProperty::Aperture << AeEditProperty::BlurLevel;
+            if (n.lookAtPointOfInterest)
+                props << AeEditProperty::AnchorPoint;
+        } else {
+            props << AeEditProperty::AnchorPoint << AeEditProperty::Scale << AeEditProperty::Opacity;
+        }
+        const auto copy = [&](const AeTarget &t, const QList<double> &value, const QList<AeKeyframe> &keys) {
+            if (keys.isEmpty()) {
+                if (!value.isEmpty())
+                    next.values.insert(t, value);
+                return;
+            }
+            QMap<AeTime, AeKeyEdit> edits;
+            for (const AeKeyframe &k : keys) {
+                AeKeyEdit e;
+                e.value = k.value;
+                AeKeyInterpolation i;
+                i.in = k.in;
+                i.out = k.out;
+                i.inEase = k.inEase;
+                i.outEase = k.outEase;
+                i.inTangent = k.inTangent;
+                i.outTangent = k.outTangent;
+                i.temporalContinuous = k.flags.contains(QLatin1String("temporalContinuous"));
+                i.temporalAutoBezier = k.flags.contains(QLatin1String("temporalAutoBezier"));
+                if (!k.inTangent.isEmpty())
+                    i.spatialContinuous = k.flags.contains(QLatin1String("spatialContinuous"));
+                e.interpolation = i;
+                edits.insert(k.t, e);
+            }
+            next.keys.insert(t, edits);
+        };
+        for (const AeEditProperty p : std::as_const(props)) {
+            const AeProperty &prop = aeLayerProperty(n, p);
+            if (!prop.present)
+                continue;
+            if (p == AeEditProperty::Position && prop.separated) {
+                for (int d = 0; d < prop.dimensions.size(); ++d)
+                    copy({n.id, p, d}, prop.dimensions[d].value, prop.dimensions[d].keyframes);
+            } else {
+                copy({n.id, p, -1}, prop.value, prop.keyframes);
+            }
+        }
+    }
+    out.m_state = std::move(next);
+    return out;
 }
 
 QList<AeLayer> AeEditSession::nativeLayers() const
@@ -1568,7 +1720,9 @@ void AeEditSession::discard()
     m_groupPushed = false;
     // Discard drops edits for After Effects; RAF 3D's own layers stay.
     const QList<AeLayer> native = nativeLayers();
+    const QMap<qint64, QStringList> tags = m_state.tags;
     m_state = {};
+    m_state.tags = tags;
     for (const AeLayer &l : native) {
         m_state.created.append(l);
         m_state.native.insert(l.id);
@@ -1592,7 +1746,8 @@ int AeEditSession::editCount() const
         return view.editCount();
     }
     qsizetype n = m_state.values.size() + m_state.parents.size() + m_state.names.size() + m_state.video.size() +
-                  m_state.locks.size() + (m_state.order.isEmpty() ? 0 : 1) + m_state.created.size();
+                  m_state.locks.size() + (m_state.order.isEmpty() ? 0 : 1) + m_state.created.size() +
+                  m_state.deleted.size();
     for (const auto &k : m_state.keys)
         n += k.size();
     return static_cast<int>(n);
@@ -1603,6 +1758,8 @@ bool AeEditSession::hasEdits(qint64 layerId) const
     if (m_state.native.contains(layerId))
         return false; // never sent to After Effects
     if (layerId < 0 && layer(layerId))
+        return true;
+    if (m_state.deleted.contains(layerId))
         return true;
     if (m_state.parents.contains(layerId) || m_state.names.contains(layerId) || m_state.video.contains(layerId) ||
         m_state.locks.contains(layerId) || isSettingEdited(layerId, AeLayerSetting::Order))
@@ -1646,6 +1803,8 @@ QStringList AeEditSession::describe() const
     for (const AeLayer &l : m_state.created)
         out << QStringLiteral("new %1 \"%2\"").arg(l.isCamera() ? QStringLiteral("camera") : QStringLiteral("3D null"),
                                                     l.name);
+    for (const qint64 id : m_state.deleted)
+        out << QStringLiteral("delete \"%1\"").arg(layerLabel(id));
     auto num = [](const QList<double> &v) {
         QStringList parts;
         for (double d : v)
@@ -1713,6 +1872,20 @@ AeCompSnapshot AeEditSession::preview() const
 {
     AeCompSnapshot snap = m_base;
     addCreatedTo(snap);
+    if (!m_state.deleted.isEmpty()) {
+        // Deleted layers are gone; the ones below move up.
+        for (qsizetype i = snap.layers.size() - 1; i >= 0; --i)
+            if (m_state.deleted.contains(snap.layers[i].id))
+                snap.layers.removeAt(i);
+        for (qsizetype i = 0; i < snap.layers.size(); ++i)
+            snap.layers[i].index = static_cast<int>(i);
+    }
+    // RAF 3D's tags of After Effects layers (rigs committed to AE).
+    for (auto it = m_state.tags.cbegin(); it != m_state.tags.cend(); ++it)
+        if (AeLayer *l = findLayer(snap, it.key())) {
+            l->flags.removeIf([](const QString &f) { return f.startsWith(QLatin1String(kNativeTagPrefix)); });
+            l->flags << it.value();
+        }
     QSet<qint64> changed;
     for (auto it = m_state.values.cbegin(); it != m_state.values.cend(); ++it) {
         AeLayer *l = findLayer(snap, it.key().layerId);
@@ -1843,11 +2016,20 @@ AeCommitPlan AeEditSession::plan(const QString &label) const
             {QStringLiteral("expect"), QJsonObject{{QStringLiteral("value"), l ? switchOf(*l, which) : !on}}}});
     };
     // New layers first: later ops name them by their temporary ids.
-    for (const AeLayer &l : m_state.created)
-        ops.push_back(QJsonObject{{QStringLiteral("op"), QStringLiteral("createLayer")},
-                                  {QStringLiteral("tempId"), static_cast<double>(l.id)},
-                                  {QStringLiteral("kind"), l.isCamera() ? QStringLiteral("camera") : QStringLiteral("null")},
-                                  {QStringLiteral("name"), l.name}});
+    for (const AeLayer &l : m_state.created) {
+        QJsonObject op{{QStringLiteral("op"), QStringLiteral("createLayer")},
+                       {QStringLiteral("tempId"), static_cast<double>(l.id)},
+                       {QStringLiteral("kind"), l.isCamera() ? QStringLiteral("camera") : QStringLiteral("null")},
+                       {QStringLiteral("name"), l.name}};
+        // Sent only when they differ from what older Bridges make (two-node
+        // cameras, Position not separated), so those refuse instead of
+        // making something else.
+        if (l.isCamera() && !l.lookAtPointOfInterest)
+            op.insert(QStringLiteral("twoNode"), false);
+        if (l.position.separated)
+            op.insert(QStringLiteral("separatePosition"), true);
+        ops.push_back(op);
+    }
     // 0. Unlocks first: everything after may touch those layers. A layer
     // locked in AE that was unlocked, edited and locked again in RAF 3D is
     // unlocked for the commit and locked again at its end (as in AE's UI);
@@ -1953,6 +2135,14 @@ AeCommitPlan AeEditSession::plan(const QString &label) const
                 ops.push_back(op);
             }
         }
+
+    // 3b. Deleted layers (their children were unparented before).
+    for (const qint64 id : m_state.deleted) {
+        const AeLayer *l = layer(id);
+        ops.push_back(QJsonObject{{QStringLiteral("op"), QStringLiteral("deleteLayer")},
+                                  {QStringLiteral("layerId"), static_cast<double>(id)},
+                                  {QStringLiteral("expect"), QJsonObject{{QStringLiteral("name"), l ? l->name : QString()}}}});
+    }
 
     // 4. Video switches, then locks last.
     for (auto it = m_state.video.cbegin(); it != m_state.video.cend(); ++it)
@@ -2066,24 +2256,43 @@ AeVerification AeEditSession::verify(const AeCompSnapshot &afterRead, const QHas
 
     for (const AeLayer &l : m_state.created) {
         ++v.checked;
-        if (!findLayer(after, l.id))
+        const AeLayer *a = findLayer(after, l.id);
+        if (!a)
             v.notApplied << QStringLiteral("new layer \"%1\"").arg(l.name);
+        else if ((l.isCamera() && a->lookAtPointOfInterest != l.lookAtPointOfInterest) ||
+                 a->position.separated != l.position.separated)
+            v.notApplied << QStringLiteral("new layer \"%1\" (%2)")
+                                .arg(l.name, l.isCamera() && a->lookAtPointOfInterest != l.lookAtPointOfInterest
+                                                 ? QStringLiteral("camera type")
+                                                 : QStringLiteral("separated Position"));
+    }
+    for (const qint64 id : m_state.deleted) {
+        ++v.checked;
+        if (findLayer(after, id))
+            v.notApplied << QStringLiteral("delete \"%1\"").arg(layerLabel(id));
     }
 
     // --- Everything else must be as it was.
-    if (rest.layers.size() != m_base.layers.size())
-        v.unexpected << QStringLiteral("the composition has %1 layers, it had %2")
+    const qsizetype expectedCount = m_base.layers.size() - m_state.deleted.size();
+    if (rest.layers.size() != expectedCount)
+        v.unexpected << QStringLiteral("the composition has %1 layers, it should have %2")
                             .arg(rest.layers.size())
-                            .arg(m_base.layers.size());
+                            .arg(expectedCount);
     const bool sameTime = nearly(after.comp.currentTime, m_base.comp.currentTime);
     for (const AeLayer &b : m_base.layers) {
+        if (m_state.deleted.contains(b.id))
+            continue;
         const AeLayer *a = findLayer(rest, b.id);
         const QString name = QStringLiteral("\"%1\"").arg(b.displayName());
         if (!a) {
             v.unexpected << name + QStringLiteral(" is gone");
             continue;
         }
-        if (m_state.order.isEmpty() && a->index != b.index)
+        int deletedAbove = 0;
+        for (const qint64 id : m_state.deleted)
+            if (const AeLayer *d = findLayer(m_base, id); d && d->index < b.index)
+                ++deletedAbove;
+        if (m_state.order.isEmpty() && a->index != b.index - deletedAbove)
             v.unexpected << name + QStringLiteral(" moved in the layer stack");
         QStringList flagsBefore = b.flags, flagsAfter = a->flags;
         for (const auto &[edits, flag] : {std::pair{&m_state.video, QStringLiteral("videoActive")},
@@ -2273,6 +2482,8 @@ AeRebaseResult AeEditSession::rebaseImpl(const AeCompSnapshot &newBase)
         next.parentModes.remove(id);
         r.dropped << QStringLiteral("\"%1\": the layer was deleted in After Effects").arg(layerLabel(id));
     }
+    for (auto it = next.deleted.begin(); it != next.deleted.end();)
+        it = findLayer(newBase, *it) ? std::next(it) : next.deleted.erase(it); // already gone in AE
     for (auto it = next.parents.begin(); it != next.parents.end();) {
         if (it.value() != 0 && !findLayer(newBase, it.value())) {
             r.dropped << QStringLiteral("\"%1\" parent: \"%2\" was deleted in After Effects")
@@ -2704,9 +2915,13 @@ QJsonObject AeEditSession::exportEdits() const
         created.push_back(QJsonObject{{QStringLiteral("id"), static_cast<double>(l.id)},
                                       {QStringLiteral("kind"), l.isCamera() ? QStringLiteral("camera") : QStringLiteral("null")},
                                       {QStringLiteral("name"), l.name}});
+    QJsonArray deleted;
+    for (const qint64 id : state.deleted)
+        deleted.push_back(static_cast<double>(id));
     return QJsonObject{{QStringLiteral("format"), QStringLiteral("raf3d-ae-edits")},
                        {QStringLiteral("version"), 3},
                        {QStringLiteral("created"), created},
+                       {QStringLiteral("deleted"), deleted},
                        {QStringLiteral("settings"), settings},
                        {QStringLiteral("order"), order},
                        {QStringLiteral("settingConflicts"), settingConflicts},
@@ -2843,6 +3058,14 @@ QStringList AeEditSession::importEdits(const QJsonObject &json, QString *error)
         note(QStringLiteral("layer order"), setOrder(ids));
     }
     applySettings(true, true);
+    // Deletions last: the edits above may unparent their children.
+    {
+        QList<qint64> ids;
+        for (const QJsonValue &v : json.value(QStringLiteral("deleted")).toArray())
+            ids << static_cast<qint64>(v.toDouble());
+        if (!ids.isEmpty())
+            note(QStringLiteral("deleted layers"), deleteLayers(ids));
+    }
     for (const QJsonValue &v : json.value(QStringLiteral("settingConflicts")).toArray()) {
         const QJsonObject o = v.toObject();
         const auto setting = settingFromName(o.value(QStringLiteral("setting")).toString());

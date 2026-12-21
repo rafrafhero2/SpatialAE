@@ -758,6 +758,70 @@ private slots:
         QVERIFY(!inspectorRow(model, QStringLiteral("Layers"), QStringLiteral("Locked")).isEmpty());
     }
 
+    // Shift+click: the range from the anchor in the order the panel shows;
+    // the anchor stays, the clicked object is active; Ctrl+Shift adds.
+    void shiftRangeFollowsTheListOrder()
+    {
+        SceneViewModel model(nullptr);
+        QVERIFY(model.loadAeComp(withKeyframes()));
+        QVariantList order;
+        for (const QVariant &t : model.timeline().value(QStringLiteral("tracks")).toList())
+            order << t.toMap().value(QStringLiteral("objectId"));
+        QVERIFY(order.size() >= 8);
+        model.select(order[2].toLongLong());
+        model.selectRange(order[5].toLongLong(), order, false);
+        QCOMPARE(model.selectedObjectIds().size(), 4);
+        QCOMPARE(model.selectedId(), order[5].toLongLong());
+        for (int i = 2; i <= 5; ++i)
+            QVERIFY(model.selectedObjectIds().contains(order[i]));
+        // From the same anchor upwards: replaces, not extends.
+        model.selectRange(order[0].toLongLong(), order, false);
+        QCOMPARE(model.selectedObjectIds().size(), 3);
+        QVERIFY(!model.selectedObjectIds().contains(order[5]));
+        // Another order (a panel showing the layers reversed).
+        QVariantList reversed = order;
+        std::reverse(reversed.begin(), reversed.end());
+        model.select(order[1].toLongLong());
+        model.selectRange(order[3].toLongLong(), reversed, false);
+        QCOMPARE(model.selectedObjectIds().size(), 3);
+        // Ctrl toggles; Ctrl+Shift adds a range to it.
+        model.select(order[0].toLongLong());
+        model.selectObject(order[7].toLongLong(), SceneViewModel::Toggle);
+        QCOMPARE(model.selectedObjectIds().size(), 2);
+        model.selectRange(order[5].toLongLong(), order, true);
+        QCOMPARE(model.selectedObjectIds().size(), 4); // 0, 5, 6, 7
+        QVERIFY(model.selectedObjectIds().contains(order[0]));
+        QVERIFY(model.selectedObjectIds().contains(order[6]));
+        // No anchor in the list: the object alone.
+        model.select(0);
+        model.selectRange(order[4].toLongLong(), order, false);
+        QCOMPARE(model.selectedObjectIds().size(), 1);
+    }
+
+    // Delete: an After Effects layer is deleted by the commit (pending,
+    // one undo step); its child stays, unparented in place; a locked layer
+    // is refused.
+    void deleteIsPendingAndUndoable()
+    {
+        SceneViewModel model(nullptr);
+        QVERIFY(model.loadAeComp(withKeyframes()));
+        const int before = model.editCount();
+        QVERIFY(!trackOf(model, kCardAChild).isEmpty());
+        model.select(objectOf(model, kCardA));
+        QCOMPARE(model.deleteSelected(), QString());
+        QVERIFY(trackOf(model, kCardA).isEmpty());
+        QVERIFY(!trackOf(model, kCardAChild).isEmpty()); // the child stays
+        QVERIFY(model.editCount() >= before + 2);        // delete + unparent
+        QVERIFY(model.editSummary().join(QLatin1Char('\n')).contains(QStringLiteral("delete")));
+        QVERIFY(model.canUndoEdit());
+        model.undoEdit();
+        QCOMPARE(model.editCount(), before);
+        QVERIFY(!trackOf(model, kCardA).isEmpty());
+        model.select(objectOf(model, kBackground));
+        QVERIFY(!model.deleteSelected().isEmpty());
+        QCOMPARE(model.editCount(), before);
+    }
+
     // Dragging a number in the Inspector: each step replaces the last, the
     // value stays in range, the end applies the exact final delta, and the
     // whole drag is one undo step. Cancel puts everything back.

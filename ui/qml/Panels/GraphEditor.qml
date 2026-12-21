@@ -536,14 +536,18 @@ Item {
                         handleDrag.lock = "none"
                     }
                     const t = handleDrag.target
+                    // Soft snap to zero speed within a few pixels (Alt: off).
+                    const snap = (mouse.modifiers & Qt.AltModifier) ? 0
+                        : Math.abs(root.valueOf(mouse.y) - root.valueOf(mouse.y + Theme.graphSnapPx))
                     const r = root.keys.dragHandle(t.key.id, t.side, t.curve.dimension, root.mode,
                                                    root.timeOf(mouse.x), root.valueOf(mouse.y), lock,
-                                                   (mouse.modifiers & Qt.ControlModifier) !== 0)
+                                                   (mouse.modifiers & Qt.ControlModifier) !== 0, snap)
                     root.readout = r.ok
-                        ? qsTr("Influence %1%  \u00b7  Speed %2 %3%4").arg(r.influence.toFixed(1))
+                        ? qsTr("Influence %1%  \u00b7  Speed %2 %3%4%5").arg(r.influence.toFixed(1))
                               .arg(root.format(r.speed)).arg(r.unit || "")
                               .arg(lock === "influence" ? qsTr("  \u00b7  influence only")
                                    : lock === "speed" ? qsTr("  \u00b7  speed only") : "")
+                              .arg(r.snapped ? qsTr("  \u00b7  zero speed (Alt: no snap)") : "")
                         : (r.why || "")
                     root.readoutAt = Qt.point(mouse.x + 14, mouse.y + 14)
                     return

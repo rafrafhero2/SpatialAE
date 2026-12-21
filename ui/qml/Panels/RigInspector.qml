@@ -10,8 +10,9 @@ import QtQuick.Controls
 // Effects. Values are those at the playhead (CameraRigs.rig()); every
 // change is one undo step (Ctrl+Z). A value with its stopwatch on is keyed:
 // changing it keys it at the playhead, as in After Effects; its keys show
-// in the Timeline and the Graph Editor. Write Keys and Apply are the only
-// ways a rig reaches After Effects, as pending edits that Commit writes.
+// in the Timeline and the Graph Editor. A rig made of layers reaches After
+// Effects with the main Commit, like any other edit (docs/decisions/0002,
+// D1). Only a Path rig (not made of layers yet) still uses Write Keys.
 Column {
     id: root
 
@@ -1119,9 +1120,17 @@ Column {
         minimum: 0
     }
 
-    // --- After Effects: pending edits that Commit writes -------------------------
-    SectionTitle { text: qsTr("After Effects camera") }
+    // --- After Effects ---------------------------------------------------------------
+    SectionTitle { text: qsTr("After Effects") }
+    Hint {
+        visible: !!root.rig.native
+        text: root.sceneModel.commitCount > 0
+              ? qsTr("Every change to this rig is pending: Commit writes the rig's layers, values and keys to After "
+                     + "Effects as one undo step.")
+              : qsTr("This rig is in After Effects. Changes are pending until Commit.")
+    }
     Row {
+        visible: !root.rig.native
         x: root.keyWidth
         width: root.width - root.keyWidth
         spacing: Theme.spacingXs
@@ -1166,6 +1175,7 @@ Column {
     }
     Check {
         id: replaceBox
+        visible: !root.rig.native
         text: qsTr("Replace keys in the rig's range")
         ToolTip.visible: hovered
         ToolTip.delay: 500

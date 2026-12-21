@@ -103,10 +103,12 @@ public:
     // A Bezier handle drag: begin, then moves (graph coordinates; lock
     // "none", "influence" (Shift, horizontal) or "speed" (Shift, vertical);
     // smooth keeps both sides' speeds equal), then end or cancel. One undo
-    // step. drag returns the live readout {ok, influence, speed, unit, why}.
+    // step. drag returns the live readout {ok, influence, speed, unit,
+    // snapped, why}. `snap`: graph value units within which the handle snaps
+    // to zero speed (anim::dragGraphHandle), 0 for none.
     Q_INVOKABLE bool beginHandleDrag(const QString &keyId);
     Q_INVOKABLE QVariantMap dragHandle(const QString &keyId, const QString &side, int dimension, const QString &mode,
-                                       double t, double v, const QString &lock, bool smooth);
+                                       double t, double v, const QString &lock, bool smooth, double snap = 0.0);
     Q_INVOKABLE void endHandleDrag();
     Q_INVOKABLE void cancelHandleDrag();
 

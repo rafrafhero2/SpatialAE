@@ -136,6 +136,9 @@ class SceneViewModel final : public QObject
     Q_PROPERTY(bool canCommit READ canCommit NOTIFY editsChanged)
     Q_PROPERTY(bool committing READ committing NOTIFY editsChanged)
     Q_PROPERTY(QStringList editSummary READ editSummary NOTIFY editsChanged)
+    // What Commit sends: the pending edits plus each camera rig layer not in
+    // After Effects yet (docs/decisions/0002, D1: Commit copies rigs to AE).
+    Q_PROPERTY(int commitCount READ commitCount NOTIFY editsChanged)
     // The last commit (or dropped edits): lines and whether all is well.
     Q_PROPERTY(QStringList commitReport READ commitReport NOTIFY editsChanged)
     Q_PROPERTY(bool commitReportOk READ commitReportOk NOTIFY editsChanged)
@@ -220,7 +223,8 @@ public:
     [[nodiscard]] QVariantList unattachedNative() const;
     [[nodiscard]] bool canCommit() const;
     [[nodiscard]] bool committing() const { return m_commitPhase != CommitPhase::None; }
-    [[nodiscard]] QStringList editSummary() const { return m_edits.describe(); }
+    [[nodiscard]] QStringList editSummary() const;
+    [[nodiscard]] int commitCount() const { return m_edits.editCount() + m_edits.nativeLayerCount(); }
     [[nodiscard]] QStringList commitReport() const { return m_commitReport; }
     [[nodiscard]] bool commitReportOk() const { return m_commitReportOk; }
     [[nodiscard]] QVariantList conflicts() const;
@@ -241,6 +245,12 @@ public:
     Q_ENUM(SelectMode)
     // Range: every object from the active one to `id` in hierarchy order.
     Q_INVOKABLE void selectObject(qint64 id, int mode);
+    // Shift+click in a list (Scene panel, Timeline): every object from the
+    // anchor (the last object clicked without Shift) to `id`, in `order`
+    // (the object ids as that list shows them, top to bottom). Replaces the
+    // selection, or adds to it (`add`, Ctrl+Shift). `id` becomes the active
+    // object; the anchor stays. Without an anchor in `order`: `id` alone.
+    Q_INVOKABLE void selectRange(qint64 id, const QVariantList &order, bool add);
     Q_INVOKABLE void selectAll();
     // Selects what the view ray hits (origin and a second point on the ray,
     // world space); clears the selection when nothing is hit.
@@ -316,6 +326,10 @@ public:
     Q_INVOKABLE QString attachNative(const QString &uuid);
     // The camera rig an object's layer belongs to (empty: none).
     Q_INVOKABLE QString rigOfObject(qint64 objectId) const;
+    // The Delete key on selected layers: one undo step
+    // (sync::deleteLayersWithRigs). After Effects layers are deleted by the
+    // next Commit; RAF 3D's own (rig) layers at once. Returns why not, or "".
+    Q_INVOKABLE QString deleteSelected();
     Q_INVOKABLE void discardEdits();
     // Sends the pending edits to After Effects as one undo step.
     Q_INVOKABLE void commitEdits();
@@ -483,6 +497,9 @@ private:
     CommitPhase m_commitPhase = CommitPhase::None;
     bool m_commitUncertain = false; // the transaction may or may not have run
     QString m_commitLabel;
+    // The session as committed (rig layers as new layers): verify() checks
+    // against it, and its new ids map the rig layers to AE's.
+    std::optional<sync::AeEditSession> m_commitView;
     QJsonObject m_commitResult; // the Bridge's answer
     QStringList m_commitReport;
     bool m_commitReportOk = true;
@@ -519,6 +536,7 @@ private:
     QHash<scene::ObjectId, sync::AeMatrixCheck> m_matrixChecks;
     QList<sync::AeImportIssue> m_issues;
     scene::ObjectId m_activeCamera;
+    scene::ObjectId m_selectAnchor; // where a Shift+click range starts
     double m_sampleTime = 0.0;
     // Playhead.
     sync::AeCompSnapshot m_unsampled;  // m_edits.preview() before sampling at the playhead

@@ -358,7 +358,8 @@ GraphHandle graphHandle(const QList<Keyframe> &keys, int index, KeySide side, Ch
 }
 
 GraphHandle dragGraphHandle(QList<Keyframe> &keys, int index, KeySide side, ChannelKind kind, int dimensions,
-                            int dimension, GraphMode mode, GraphPoint to, HandleLock lock, bool smooth)
+                            int dimension, GraphMode mode, GraphPoint to, HandleLock lock, bool smooth,
+                            double snap)
 {
     const GraphHandle before = graphHandle(keys, index, side, kind, dimensions, dimension, mode);
     if (!before.valid)
@@ -382,6 +383,14 @@ GraphHandle dragGraphHandle(QList<Keyframe> &keys, int index, KeySide side, Chan
         if (kind != ChannelKind::Generic)
             speed = std::max(0.0, speed);
     }
+    bool snapped = false;
+    if (lock != HandleLock::Influence && snap > 0.0 && std::isfinite(snap)) {
+        const double offZero = mode == GraphMode::Speed ? to.v : to.v - k0.value.v[d];
+        if (std::abs(offZero) <= snap) {
+            speed = 0.0;
+            snapped = true;
+        }
+    }
     if (!std::isfinite(speed) || !std::isfinite(influence))
         return before;
 
@@ -403,7 +412,9 @@ GraphHandle dragGraphHandle(QList<Keyframe> &keys, int index, KeySide side, Chan
     } else {
         k.temporalContinuous = false;
     }
-    return graphHandle(keys, index, side, kind, dimensions, dimension, mode);
+    GraphHandle after = graphHandle(keys, index, side, kind, dimensions, dimension, mode);
+    after.snapped = snapped;
+    return after;
 }
 
 } // namespace raf3d::anim

@@ -166,10 +166,10 @@ Rectangle {
             primary: true
             iconName: "commit"
             text: root.sceneModel.committing ? qsTr("Committing\u2026")
-                : root.sceneModel.editCount > 0 ? qsTr("Commit %1").arg(root.sceneModel.editCount)
+                : root.sceneModel.commitCount > 0 ? qsTr("Commit %1").arg(root.sceneModel.commitCount)
                 : qsTr("Commit")
             enabled: root.sceneModel.canCommit
-            toolTipText: root.sceneModel.editCount > 0
+            toolTipText: root.sceneModel.commitCount > 0
                          ? qsTr("Write these changes to After Effects as one undo step (Ctrl+Enter), then read the comp back to verify:\n")
                            + root.sceneModel.editSummary.join("\n")
                          : qsTr("No pending edits. Edit values in the Inspector: they are previewed here and written to After Effects only on Commit.")

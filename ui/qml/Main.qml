@@ -25,6 +25,25 @@ ApplicationWindow {
         if (error.length > 0)
             errorToast.show("warning", qsTr("Keyframes"), error)
     }
+    // The Delete key, as in After Effects: selected keyframes first, else
+    // the camera rig shown in the Inspector (selecting a layer clears it, so
+    // it was selected last), else the selected layers (a rig's layer takes
+    // its rig). A text field being edited keeps the key for itself (the
+    // shortcut does not fire there).
+    readonly property bool canDelete: sceneModel.hasScene && !sceneModel.committing
+                                      && (sceneModel.keys.selectionCount > 0 || sceneModel.selectionCount > 0
+                                          || sceneModel.view.rigs.selectedRig.length > 0)
+    function deleteSelection() {
+        if (window.sceneModel.keys.selectionCount > 0) {
+            window.keyEdit(window.sceneModel.keys.deleteSelected())
+        } else if (window.sceneModel.view.rigs.selectedRig.length > 0) {
+            window.sceneModel.view.rigs.deleteRig(window.sceneModel.view.rigs.selectedRig)
+        } else if (window.sceneModel.selectionCount > 0) {
+            const why = window.sceneModel.deleteSelected()
+            if (why.length > 0)
+                errorToast.show("warning", qsTr("Delete"), why)
+        }
+    }
 
     width: 1600
     height: 900
@@ -116,6 +135,12 @@ ApplicationWindow {
                 shortcut: window.shortcuts.keys["edit.deselectAll"] || ""
                 enabled: window.sceneModel.selectionCount > 0
                 onTriggered: window.sceneModel.select(0)
+            }
+            Action {
+                text: qsTr("&Delete")
+                shortcut: window.shortcuts.keys["keys.delete"] || ""
+                enabled: window.canDelete
+                onTriggered: window.deleteSelection()
             }
             MenuSeparator {}
             Action {
@@ -408,9 +433,14 @@ ApplicationWindow {
             }
             Action {
                 text: qsTr("&Delete Keyframes")
-                shortcut: window.shortcuts.keys["keys.delete"] || ""
                 enabled: window.sceneModel.keys.selectionCount > 0
                 onTriggered: window.keyEdit(window.sceneModel.keys.deleteSelected())
+            }
+            Action {
+                text: qsTr("&Reveal Animated Properties")
+                shortcut: window.shortcuts.keys["keys.reveal"] || ""
+                enabled: window.sceneModel.hasScene
+                onTriggered: timelinePanel.revealAnimated()
             }
             MenuSeparator {}
             Action {

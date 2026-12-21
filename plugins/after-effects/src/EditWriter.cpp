@@ -83,7 +83,18 @@ const PropertySpec kProperties[] = {
     {"shadowDiffusion", AEGP_LayerStream_SHADOW_DIFFUSION, 0.0, kMaxCoordinate, false, false, false, Owner::Light},
 };
 
-enum class Kind { SetValue, SetKey, DeleteKey, SetInterpolation, SetParent, SetName, SetSwitch, SetOrder, CreateLayer };
+enum class Kind {
+    SetValue,
+    SetKey,
+    DeleteKey,
+    SetInterpolation,
+    SetParent,
+    SetName,
+    SetSwitch,
+    SetOrder,
+    CreateLayer,
+    DeleteLayer
+};
 
 struct Op
 {
@@ -121,6 +132,8 @@ struct Op
     // CreateLayer: the client's temporary id (negative) and what to create.
     A_long tempId = 0;
     bool camera = false;
+    bool twoNode = true;           // a camera aims at its Point of Interest
+    bool separatePosition = false; // X, Y and Z Position separated
     A_FloatPoint center{};
     // An op naming a layer this request creates: parsed once it exists.
     const Json *deferred = nullptr;
@@ -131,6 +144,8 @@ struct Op
             return "the layer order";
         if (kind == Kind::CreateLayer)
             return std::string("new ") + (camera ? "camera" : "null") + " layer";
+        if (kind == Kind::DeleteLayer)
+            return "layer \"" + layerName + "\" (delete)";
         if (deferred)
             return "a new layer";
         std::string t = "layer \"" + layerName + "\"";
@@ -356,6 +371,8 @@ Kind kindFromName(const std::string &name, const std::string &path)
         return Kind::SetOrder;
     if (name == "createLayer")
         return Kind::CreateLayer;
+    if (name == "deleteLayer")
+        return Kind::DeleteLayer;
     bad(path + ".op", "unknown op \"" + name + "\"");
 }
 
@@ -481,7 +498,7 @@ void checkExpect(const Op &op, const Json &expect, const A_Time &now)
     if (!expect.isObject())
         bad(op.path + ".expect", "must be an object");
     const std::string changed = op.target() + " changed in After Effects since RAF 3D read it";
-    if (op.kind == Kind::SetName) {
+    if (op.kind == Kind::SetName || op.kind == Kind::DeleteLayer) {
         if (expect.contains("name") && (!expect["name"].isString() || ownName(op.layer) != expect["name"].asString()))
             throw Conflict{changed};
         return;
@@ -544,6 +561,7 @@ StreamKey keyOf(const Op &op)
                        : op.kind == Kind::SetName     ? "#name"
                        : op.kind == Kind::SetOrder    ? "#order"
                        : op.kind == Kind::CreateLayer ? "#create"
+                       : op.kind == Kind::DeleteLayer ? "#delete"
                        : op.kind == Kind::SetSwitch   ? (op.flag == AEGP_LayerFlag_LOCKED ? "#locked" : "#video")
                                                       : "#parent";
     return {op.layerId, what, op.dimension};
@@ -560,12 +578,23 @@ void write(Op &op)
         const auto *name = reinterpret_cast<const A_UTF16Char *>(op.name.c_str());
         if (op.camera) {
             AE_CHECK(S().comps->AEGP_CreateCameraInComp(name, op.center, op.comp, &layer));
-            // A path camera is two-node (Auto-Orient towards Point of Interest).
-            if (!flagOf(layer, AEGP_LayerFlag_LOOK_AT_POI))
-                AE_CHECK(S().layers->AEGP_SetLayerFlag(layer, AEGP_LayerFlag_LOOK_AT_POI, TRUE));
+            // Two-node: Auto-Orient towards Point of Interest; one-node: off.
+            if (flagOf(layer, AEGP_LayerFlag_LOOK_AT_POI) != op.twoNode)
+                AE_CHECK(S().layers->AEGP_SetLayerFlag(layer, AEGP_LayerFlag_LOOK_AT_POI, op.twoNode ? TRUE : FALSE));
         } else {
             AE_CHECK(S().comps->AEGP_CreateNullInComp(name, op.comp, nullptr, &layer));
             AE_CHECK(S().layers->AEGP_SetLayerFlag(layer, AEGP_LayerFlag_LAYER_IS_3D, TRUE));
+        }
+        if (op.separatePosition) {
+            // AE_GeneralPlug.h: AEGP_SetDimensionsSeparated, valid on a
+            // separation leader (Position is one).
+            Stream position;
+            AE_CHECK(S().streams->AEGP_GetNewLayerStream(S().id, layer, AEGP_LayerStream_POSITION, position.out()));
+            A_Boolean leader = FALSE;
+            AE_CHECK(S().dynamic->AEGP_IsSeparationLeader(position.get(), &leader));
+            if (!leader)
+                throw HostFailure{"After Effects cannot separate the new layer's Position"};
+            AE_CHECK(S().dynamic->AEGP_SetDimensionsSeparated(position.get(), TRUE));
         }
         AEGP_LayerIDVal id = 0;
         AE_CHECK(S().layers->AEGP_GetLayerID(layer, &id));
@@ -628,6 +657,10 @@ void write(Op &op)
     case Kind::SetParent:
         AE_CHECK(S().layers->AEGP_SetLayerParent(op.layer, op.parent));
         break;
+    case Kind::DeleteLayer:
+        AE_CHECK(S().layers->AEGP_DeleteLayer(op.layer));
+        op.layer = nullptr;
+        break;
     case Kind::SetName:
         AE_CHECK(S().layers->AEGP_SetLayerName(op.layer, reinterpret_cast<const A_UTF16Char *>(op.name.c_str())));
         break;
@@ -682,7 +715,24 @@ Json readBack(const Op &op, const A_Time &now)
         r.set("tempId", static_cast<std::int64_t>(op.tempId));
         r.set("layerId", static_cast<std::int64_t>(op.layerId));
         const AEGP_LayerH layer = layerById(op.comp, op.layerId);
-        ok = flagOf(layer, AEGP_LayerFlag_LAYER_IS_3D) && (!op.camera || flagOf(layer, AEGP_LayerFlag_LOOK_AT_POI));
+        ok = flagOf(layer, AEGP_LayerFlag_LAYER_IS_3D) &&
+             (!op.camera || flagOf(layer, AEGP_LayerFlag_LOOK_AT_POI) == op.twoNode);
+        if (ok && op.separatePosition) {
+            Stream position;
+            AE_CHECK(S().streams->AEGP_GetNewLayerStream(S().id, layer, AEGP_LayerStream_POSITION, position.out()));
+            A_Boolean separated = FALSE;
+            AE_CHECK(S().dynamic->AEGP_AreDimensionsSeparated(position.get(), &separated));
+            ok = separated != FALSE;
+            r.set("separatePosition", ok);
+        }
+        break;
+    }
+    case Kind::DeleteLayer: {
+        bool gone = true;
+        for (const A_long id : layerOrder(op.comp))
+            gone = gone && id != op.layerId;
+        r.set("deleted", gone);
+        ok = gone;
         break;
     }
     case Kind::SetValue: {
@@ -936,6 +986,17 @@ Json applyEdits(const Json &params)
             op.name = *name;
         } else if (op.kind == Kind::SetSwitch) {
             // parsed above
+        } else if (op.kind == Kind::DeleteLayer) {
+            if (op.layerId <= 0 || newLayers.count(op.layerId))
+                bad(op.path + ".layerId", "deleteLayer names a layer the comp had before this request");
+            // A child would be unparented by AE: the client unparents first.
+            auto parentOf = [&](A_long id) -> A_long {
+                const auto it = parents.find(id);
+                return it != parents.end() ? it->second : parentIdOf(layerById(comp, id));
+            };
+            for (const A_long id : layerOrder(comp))
+                if (id != op.layerId && parentOf(id) == op.layerId)
+                    throw Rejected{"layer \"" + op.layerName + "\" is a parent; unparent its children first"};
         } else if (op.kind == Kind::SetParent) {
             op.parentId = layerIdField(j, "parentId", op.path, true);
             if (op.parentId == op.layerId)
@@ -1039,6 +1100,7 @@ Json applyEdits(const Json &params)
         case Kind::SetParent:
         case Kind::SetName:
         case Kind::SetSwitch:
+        case Kind::DeleteLayer:
         case Kind::SetOrder: break;
         }
 
@@ -1077,6 +1139,20 @@ Json applyEdits(const Json &params)
                     bad(path + ".name", "must not contain control characters");
             op.name = *name;
             op.center = {compWidth / 2.0, compHeight / 2.0};
+            if (j.contains("twoNode")) {
+                if (!j["twoNode"].isBool() || !op.camera)
+                    bad(path + ".twoNode", "must be true or false, on a camera");
+                op.twoNode = j["twoNode"].asBool();
+            }
+            if (j.contains("separatePosition")) {
+                if (!j["separatePosition"].isBool())
+                    bad(path + ".separatePosition", "must be true or false");
+                op.separatePosition = j["separatePosition"].asBool();
+                if (op.separatePosition && op.camera && op.twoNode)
+                    throw Rejected{"a two-node camera's Position cannot be separated"};
+                if (op.separatePosition && !S().dynamic)
+                    throw Rejected{"this After Effects does not offer the Dynamic Stream Suite to separate Position"};
+            }
             ops.push_back(std::move(op));
             continue;
         }
