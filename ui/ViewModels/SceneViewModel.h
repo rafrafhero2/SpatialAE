@@ -3,6 +3,7 @@
 #include "SceneTreeModel.h"
 #include "KeyframeEditor.h"
 #include "ViewportController.h"
+#include "ViewportAssets.h"
 #include "Scene/SceneData.h"
 #include "Gizmos/TransformGizmo.h"
 #include "Scene/SceneDrawing.h"
@@ -109,6 +110,8 @@ class SceneViewModel final : public QObject
     Q_PROPERTY(ViewportController *view READ view CONSTANT)
     // Keyframe selection and timing edits (Timeline, Graph Editor).
     Q_PROPERTY(KeyframeEditor *keys READ keys CONSTANT)
+    // Textured view: shading mode, layer snapshots, model files.
+    Q_PROPERTY(ViewportAssets *assets READ assets CONSTANT)
     Q_PROPERTY(qint64 selectedId READ selectedId NOTIFY selectionChanged)
     Q_PROPERTY(int selectionCount READ selectionCount NOTIFY selectionChanged)
     // Scene object ids of the selection, the active one last.
@@ -174,6 +177,18 @@ public:
     [[nodiscard]] SceneTreeModel *tree() const { return m_tree.get(); }
     [[nodiscard]] ViewportController *view() const { return m_view.get(); }
     [[nodiscard]] KeyframeEditor *keys() const { return m_keys.get(); }
+    [[nodiscard]] ViewportAssets *assets() const { return m_assets.get(); }
+    // A layer's Opacity at the playhead, 0-1 (1 for objects without one).
+    [[nodiscard]] double layerOpacity(qint64 objectId) const;
+    // Adds a RAF 3D layer that shows a local model file (.glb, .gltf, .obj,
+    // .fbx) at the comp centre, as one undo step. It stays in RAF 3D: the
+    // commit does not send it to After Effects. Returns why not, or "".
+    Q_INVOKABLE QString importModel(const QUrl &file);
+    // Reads the comp again and, in the textured view, refreshes its
+    // snapshots once the read is done (the toolbar Refresh).
+    Q_INVOKABLE void refreshAll();
+    // <data>/textures for the snapshot cache ("" in test runs: a temp folder).
+    void setTextureCache(const QString &directory);
 
     // Sets AE camera layer `layerId` so it sees what `pose` sees
     // (sync::aeMatchCamera), as pending edits that are one undo step. All or
@@ -224,7 +239,7 @@ public:
     [[nodiscard]] bool canCommit() const;
     [[nodiscard]] bool committing() const { return m_commitPhase != CommitPhase::None; }
     [[nodiscard]] QStringList editSummary() const;
-    [[nodiscard]] int commitCount() const { return m_edits.editCount() + m_edits.nativeLayerCount(); }
+    [[nodiscard]] int commitCount() const { return m_edits.editCount() + m_edits.committableNativeCount(); }
     [[nodiscard]] QStringList commitReport() const { return m_commitReport; }
     [[nodiscard]] bool commitReportOk() const { return m_commitReportOk; }
     [[nodiscard]] QVariantList conflicts() const;
@@ -582,6 +597,10 @@ private:
     std::unique_ptr<SceneTreeModel> m_tree;
     std::unique_ptr<ViewportController> m_view;
     std::unique_ptr<KeyframeEditor> m_keys;
+    std::unique_ptr<ViewportAssets> m_assets;
+    bool m_refreshTexturesAfterRead = false;
+    // Puts the cached snapshots on the scene's layers (LayerData::texture).
+    void stampTextures();
     viewport::SceneDrawing m_drawing;
     viewport::VertexList m_compFrame;
     viewport::VertexList m_grid;

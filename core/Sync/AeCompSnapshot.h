@@ -113,6 +113,7 @@ struct AeLayerSource
     int height = 0;
     bool missing = false;
     std::optional<math::Vec3> solidColor; // RGB 0-1
+    QString path; // footage: its main file (empty when unknown or not a file)
 };
 
 struct AeLayer
@@ -144,6 +145,8 @@ struct AeLayer
     std::optional<AeLayerSource> source;
     // AE masked bounds at the read time: left, top, right, bottom in layer pixels.
     std::optional<std::array<double, 4>> bounds;
+    // Extrusion depth (Advanced 3D / Cinema 4D renderers), 3D layers with pixels.
+    AeProperty extrusionDepth;
 
     AeProperty anchorPoint; // cameras and lights: the Point of Interest
     AeProperty position;

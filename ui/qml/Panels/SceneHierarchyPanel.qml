@@ -208,6 +208,7 @@ PanelFrame {
             required property bool warning
             required property bool selected
             required property bool edited
+            required property bool extruded
 
             readonly property int indent: 16
 
@@ -405,6 +406,13 @@ PanelFrame {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Theme.spacingXs + 2
 
+                Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: rowItem.extruded
+                    name: "model"
+                    size: 12
+                    color: Theme.textDisabled
+                }
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: rowItem.edited
@@ -490,6 +498,7 @@ PanelFrame {
             ToolTip.delay: 700
             ToolTip.text: rowItem.detail + (rowItem.shown ? "" : qsTr(", video off")) + (rowItem.locked ? qsTr(", locked") : "")
                           + (rowItem.edited ? qsTr("; has edits not committed to After Effects") : "")
+                          + (rowItem.extruded ? qsTr("; extruded in After Effects (shown flat in RAF 3D)") : "")
                           + qsTr("\nDrag to reorder (row edges) or parent (row middle); double-click the name to rename")
         }
     }

@@ -289,10 +289,14 @@ public:
     QString deleteLayers(const QList<qint64> &ids);
     [[nodiscard]] bool isDeleted(qint64 layerId) const { return m_state.deleted.contains(layerId); }
     [[nodiscard]] int nativeLayerCount() const { return static_cast<int>(m_state.native.size()); }
+    // Native layers the commit sends: all but RAF 3D's model layers
+    // (assets::kModelTag), which stay in RAF 3D.
+    [[nodiscard]] int committableNativeCount() const;
     // This session as the commit sends it: every native layer becomes a new
     // layer with all its values, keys and parent as edits (docs/decisions/
     // 0002, D1: commit is a copy). plan() and verify() of the result send and
-    // check them.
+    // check them. Model layers (assets::kModelTag) are left out; a layer
+    // parented to one is sent without that parent.
     [[nodiscard]] AeEditSession withNativeAsNew() const;
     // Removes native layers and every edit on them, as one undo step. Refused
     // when a layer that stays is parented to one of them.

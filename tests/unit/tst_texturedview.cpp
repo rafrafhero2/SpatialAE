@@ -1,0 +1,553 @@
+// The textured view without a renderer or After Effects: the Bridge's PNG
+// writer, the snapshot cache, model files and layers, what the import takes
+// over, and where the planes and models are drawn (docs/textured-view.md).
+#include "AeLink.h"
+#include "AeRouter.h"
+#include "Assets/ModelAssets.h"
+#include "Assets/TextureCache.h"
+#include "Math/AeCoordinates.h"
+#include "PipeServer.h"
+#include "PngWriter.h"
+#include "Scene/SceneDrawing.h"
+#include "SceneViewModel.h"
+#include "Serialization/SceneSerializer.h"
+#include "ViewportAssets.h"
+
+#include <QtCore/QDir>
+#include <QtCore/QFile>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
+#include <QtCore/QTemporaryDir>
+#include <QtGui/QImage>
+#include <QtTest/QSignalSpy>
+#include <QtTest/QTest>
+
+#include <cstring>
+#include <atomic>
+#include <functional>
+#include <mutex>
+#include <thread>
+
+#include <qt_windows.h>
+
+using namespace raf3d;
+using assets::TextureCache;
+using raf3d::ui::SceneViewModel;
+using scene::LayerTexture;
+
+namespace {
+
+constexpr qint64 kCardA = 36;        // 500 x 300 solid, 3D
+constexpr qint64 kBackground2D = 16; // full-frame 2D solid
+
+QJsonObject capture()
+{
+    QFile file(QString::fromUtf8(RAF3D_AE_COMPS_DIR) + QStringLiteral("/live-ae26.3-read-test-hd.json"));
+    if (!file.open(QIODevice::ReadOnly))
+        qFatal("cannot open the HD capture");
+    return QJsonDocument::fromJson(file.readAll()).object();
+}
+
+// The capture with one layer's JSON changed.
+QJsonObject captureWith(qint64 layerId, const std::function<void(QJsonObject &)> &change)
+{
+    QJsonObject json = capture();
+    QJsonArray layers = json.value(QStringLiteral("layers")).toArray();
+    for (qsizetype i = 0; i < layers.size(); ++i) {
+        QJsonObject l = layers[i].toObject();
+        if (l.value(QStringLiteral("id")).toInteger() == layerId) {
+            change(l);
+            layers[i] = l;
+        }
+    }
+    json.insert(QStringLiteral("layers"), layers);
+    return json;
+}
+
+QString modelFile(const char *name)
+{
+    return QDir(QString::fromUtf8(RAF3D_MODELS_DIR)).filePath(QString::fromLatin1(name));
+}
+
+const scene::SceneObject *objectOfLayer(const SceneViewModel &m, qint64 layer)
+{
+    return m.scene().object(m.objectForLayer(layer));
+}
+
+LayerTexture storeImage(TextureCache &cache, const QString &comp, qint64 layer, int w = 8, int h = 4)
+{
+    LayerTexture t;
+    t.file = cache.newFilePath(comp, layer);
+    QImage image(w, h, QImage::Format_RGBA8888);
+    image.fill(Qt::red);
+    if (!image.save(t.file, "PNG"))
+        qFatal("cannot write the test image");
+    t.right = 500;
+    t.bottom = 300;
+    t.pixelWidth = w;
+    t.pixelHeight = h;
+    t.takenAt = QStringLiteral("2026-12-22T10:00:00");
+    return t;
+}
+
+// Answers ae.renderLayerFrame like the Bridge does, one layer at a time:
+// PNG files in %TEMP%/RAF3D/snapshots. kWiggler fails; kCardB names a file
+// outside that folder, which RAF 3D must neither show nor delete.
+class FakeBridge
+{
+public:
+    explicit FakeBridge(const std::wstring &pipe, const QString &outside) : m_outside(outside), m_server(config(pipe))
+    {
+        std::string error;
+        if (!m_server.start(error))
+            qFatal("fake Bridge: %s", error.c_str());
+        m_thread = std::thread([this] {
+            while (!m_quit) {
+                for (const auto &r : m_server.takeHostRequests())
+                    answer(r);
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+        });
+    }
+    ~FakeBridge()
+    {
+        m_quit = true;
+        m_thread.join();
+    }
+    QList<qint64> asked()
+    {
+        std::lock_guard lock(m_mutex);
+        return m_asked;
+    }
+
+private:
+    static ipc::win::PipeServerConfig config(const std::wstring &pipe)
+    {
+        ipc::win::PipeServerConfig c;
+        c.pipeName = pipe;
+        ipc::Json server(ipc::Json::Object{});
+        server.set("name", ipc::kServerName);
+        server.set("version", "test");
+        server.set("pid", static_cast<std::int64_t>(GetCurrentProcessId()));
+        c.session.serverInfo = server;
+        ipc::Json host(ipc::Json::Object{});
+        host.set("application", "Fake Host");
+        host.set("version", "1.0");
+        c.session.hostInfo = host;
+        c.session.applicationMethods = {std::string(ipc::method::kRenderLayerFrame)};
+        return c;
+    }
+    void answer(const ipc::win::HostRequest &r)
+    {
+        const qint64 layer = static_cast<qint64>(r.params["layerId"].asNumber());
+        {
+            std::lock_guard lock(m_mutex);
+            m_asked << layer;
+        }
+        if (layer == 30)
+            return m_server.respondError(r, ipc::ErrorCode::HostError, "render failed");
+        bridge::png::Image image{16, 8, std::vector<std::uint8_t>(16 * 8 * 4, 200)};
+        const auto png = bridge::png::encode(image);
+        const QDir dir(QDir(QDir::tempPath()).filePath(QStringLiteral("RAF3D/snapshots")));
+        QDir().mkpath(dir.path());
+        const QString path = layer == 34 ? m_outside
+                                         : dir.filePath(QStringLiteral("test-%1-%2.png").arg(GetCurrentProcessId()).arg(layer));
+        QFile f(path);
+        if (f.open(QIODevice::WriteOnly))
+            f.write(reinterpret_cast<const char *>(png.data()), static_cast<qint64>(png.size()));
+        f.close();
+        ipc::Json result(ipc::Json::Object{});
+        result.set("path", path.toStdString());
+        result.set("width", static_cast<std::int64_t>(16));
+        result.set("height", static_cast<std::int64_t>(8));
+        ipc::Json::Array rect;
+        for (const double v : {0.0, 0.0, 500.0, 300.0})
+            rect.push_back(ipc::Json(v));
+        result.set("rect", ipc::Json(rect));
+        m_server.respond(r, result);
+    }
+
+    QString m_outside;
+    std::mutex m_mutex;
+    QList<qint64> m_asked;
+    std::atomic<bool> m_quit{false};
+    ipc::win::PipeServer m_server;
+    std::thread m_thread;
+};
+
+} // namespace
+
+class TestTexturedView : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    // --- The Bridge's PNG writer ----------------------------------------------
+
+    void pngIsReadBackExactly()
+    {
+        bridge::png::Image image;
+        image.width = 200; // more than one stored block (65535 bytes)
+        image.height = 131;
+        for (int y = 0; y < image.height; ++y)
+            for (int x = 0; x < image.width; ++x)
+                for (const int v : {x, y, x ^ y, (x * 7 + y) & 255})
+                    image.rgba.push_back(static_cast<std::uint8_t>(v));
+        const auto bytes = bridge::png::encode(image);
+        const QImage read = QImage::fromData(bytes.data(), static_cast<int>(bytes.size()), "PNG")
+                                .convertToFormat(QImage::Format_RGBA8888);
+        QCOMPARE(read.size(), QSize(200, 131));
+        for (int y = 0; y < image.height; ++y)
+            QVERIFY(std::memcmp(read.constScanLine(y), image.rgba.data() + y * 800, 800) == 0);
+        QVERIFY(bridge::png::encode({3, 3, {1, 2, 3}}).empty()); // wrong pixel count
+    }
+
+    void pngChecksumsMatchTheStandard()
+    {
+        const auto *s = reinterpret_cast<const std::uint8_t *>("123456789");
+        QCOMPARE(bridge::png::crc32(s, 9), 0xCBF43926u);
+        QCOMPARE(bridge::png::adler32(s, 9), 0x091E01DEu);
+    }
+
+    void fitKeepsAspectAndEdgeColors()
+    {
+        // Left half opaque red, right half transparent green: averaging must
+        // not bleed green into the edge.
+        bridge::png::Image image;
+        image.width = 400;
+        image.height = 100;
+        for (int y = 0; y < 100; ++y)
+            for (int x = 0; x < 400; ++x) {
+                const bool left = x < 197;
+                for (const int v : {left ? 255 : 0, left ? 0 : 255, 0, left ? 255 : 0})
+                    image.rgba.push_back(static_cast<std::uint8_t>(v));
+            }
+        const auto small = bridge::png::fit(image, 64);
+        QCOMPARE(small.width, 64);
+        QCOMPARE(small.height, 16);
+        for (std::size_t i = 0; i < small.rgba.size(); i += 4) {
+            if (small.rgba[i + 3] > 0) {
+                QCOMPARE(int(small.rgba[i]), 255);
+                QCOMPARE(int(small.rgba[i + 1]), 0);
+            }
+        }
+        QCOMPARE(bridge::png::fit(image, 400).width, 400); // never enlarged
+    }
+
+    // --- The snapshot cache ---------------------------------------------------
+
+    void cacheSurvivesARestartAndReplacesFiles()
+    {
+        QTemporaryDir dir;
+        const QString comp = TextureCache::compKey(QStringLiteral("C:/Work/Shots.aep"), 7);
+        QCOMPARE(comp, TextureCache::compKey(QStringLiteral("c:/work/./shots.aep"), 7));
+        QVERIFY(comp != TextureCache::compKey(QStringLiteral("C:/Work/Shots.aep"), 8));
+        QString first;
+        {
+            TextureCache cache;
+            QVERIFY(cache.open(dir.filePath(QStringLiteral("t"))));
+            const LayerTexture a = storeImage(cache, comp, 5);
+            QVERIFY(cache.put(comp, 5, a));
+            first = a.file;
+            const LayerTexture b = storeImage(cache, comp, 5, 16, 8);
+            QVERIFY(cache.put(comp, 5, b));
+            QVERIFY(!QFile::exists(first)); // the replaced image is deleted
+            QVERIFY(cache.save());
+        }
+        TextureCache again;
+        QString why;
+        QVERIFY(again.open(dir.filePath(QStringLiteral("t")), &why));
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        QCOMPARE(again.entryCount(comp), 1);
+        QCOMPARE(again.entry(comp, 5)->pixelWidth, 16);
+        QCOMPARE(again.entry(comp, 5)->right, 500.0);
+        QVERIFY(!again.entry(comp, 6));
+
+        // A deleted image is dropped, not shown broken.
+        QVERIFY(QFile::remove(again.entry(comp, 5)->file));
+        QVERIFY(again.open(dir.filePath(QStringLiteral("t")), &why));
+        QVERIFY(!again.hasComp(comp));
+        QVERIFY(!why.isEmpty());
+    }
+
+    void cacheOnlyTouchesItsOwnFolder()
+    {
+        QTemporaryDir dir;
+        const QString outside = dir.filePath(QStringLiteral("keep.png"));
+        QImage(4, 4, QImage::Format_RGB32).save(outside);
+        const QString root = dir.filePath(QStringLiteral("t"));
+        TextureCache cache;
+        QVERIFY(cache.open(root));
+        const QString comp = TextureCache::compKey({}, 1);
+        LayerTexture t = storeImage(cache, comp, 1);
+        t.file = outside;
+        QVERIFY(!cache.put(comp, 1, t));
+        t.file = root + QStringLiteral("/../keep.png");
+        QVERIFY(!cache.put(comp, 1, t));
+        QVERIFY(cache.newFilePath(QStringLiteral("../x"), 1).isEmpty());
+
+        // An index that names a file outside is not believed.
+        QFile index(QDir(root).filePath(QStringLiteral("index.json")));
+        QVERIFY(index.open(QIODevice::WriteOnly));
+        index.write(QJsonDocument(QJsonObject{
+                        {QStringLiteral("version"), 1},
+                        {QStringLiteral("comps"),
+                         QJsonObject{{comp, QJsonObject{{QStringLiteral("1"),
+                                                         QJsonObject{{QStringLiteral("file"), QStringLiteral("../keep.png")},
+                                                                     {QStringLiteral("rect"), QJsonArray{0, 0, 4, 4}},
+                                                                     {QStringLiteral("pixelWidth"), 4},
+                                                                     {QStringLiteral("pixelHeight"), 4}}}}}}}})
+                        .toJson());
+        index.close();
+        QVERIFY(cache.open(root));
+        QVERIFY(!cache.hasComp(comp));
+        cache.clearAll();
+        QVERIFY(QFile::exists(outside));
+    }
+
+    // --- Models ---------------------------------------------------------------
+
+    void modelFilesAreRecognized()
+    {
+        for (const char *ok : {"a.glb", "a.GLTF", "C:/x y/a.obj", "a.fbx"})
+            QVERIFY2(assets::isSupportedModelFile(QString::fromLatin1(ok)), ok);
+        for (const char *no : {"a.blend", "a.png", "glb", ""})
+            QVERIFY2(!assets::isSupportedModelFile(QString::fromLatin1(no)), no);
+        QCOMPARE(assets::modelPathFromTags({QStringLiteral("native"), QStringLiteral("raf:model=C:\\m\\a=b.glb")}),
+                 QStringLiteral("C:\\m\\a=b.glb"));
+        QVERIFY(assets::modelPathFromTags({QStringLiteral("null")}).isEmpty());
+    }
+
+    void importedModelStaysOutOfTheCommit()
+    {
+        SceneViewModel m(nullptr);
+        QVERIFY(m.loadAeComp(capture()));
+        QVERIFY(!m.importModel(QUrl::fromLocalFile(modelFile("missing.glb"))).isEmpty());
+        QVERIFY(!m.importModel(QUrl::fromLocalFile(modelFile("make_models.py"))).isEmpty());
+        const int commits = m.commitCount();
+        const int objects = m.objectCount();
+
+        QCOMPARE(m.importModel(QUrl::fromLocalFile(modelFile("textured.glb"))), QString());
+        QCOMPARE(m.objectCount(), objects + 1);
+        const scene::SceneObject *o = m.scene().object(scene::ObjectId{static_cast<quint64>(m.selectedId())});
+        QVERIFY(o);
+        QCOMPARE(o->type, scene::ObjectType::Model);
+        QCOMPARE(o->name, QStringLiteral("textured"));
+        QCOMPARE(QDir::fromNativeSeparators(std::get<scene::ModelData>(o->data).assetPath).toLower(),
+                 QDir::cleanPath(modelFile("textured.glb")).toLower());
+        QCOMPARE(m.commitCount(), commits); // nothing for After Effects
+
+        // It moves, and undo removes the move, then the model.
+        QCOMPARE(m.setComponent(m.selectedId(), QStringLiteral("position"), -1, 0, 100.0), QString());
+        QCOMPARE(m.commitCount(), commits);
+        m.undoEdit();
+        m.undoEdit();
+        QCOMPARE(m.objectCount(), objects);
+    }
+
+    void modelIsPlacedAtItsObject()
+    {
+        scene::SceneData s;
+        const scene::ObjectId id = s.createObject(scene::ObjectType::Model, QStringLiteral("M")).id;
+        math::Transform t;
+        t.position = {10, 20, -30};
+        t.scale = {2, 2, 2};
+        s.setLocalTransform(id, t);
+        const auto p = viewport::modelPlacement(s, *s.object(id));
+        QVERIFY(p.ok && p.exact);
+        QVERIFY(math::fuzzyEqual(p.position, math::Vec3{10, 20, -30}, 1e-9));
+        QVERIFY(math::fuzzyEqual(p.scale, math::Vec3{2, 2, 2}, 1e-9));
+
+        // Its box disappears only when the file is shown and it is not selected.
+        viewport::DrawOptions options;
+        options.parentLinks = false;
+        const auto lines = [&] { return viewport::drawScene(s, options).lines.vertexCount(); };
+        const auto box = lines();
+        options.shownModels.insert(id);
+        QVERIFY(lines() < box);
+        options.selected.insert(id);
+        QVERIFY(lines() >= box);
+    }
+
+    // --- Layers ---------------------------------------------------------------
+
+    void extrusionAndFootagePathAreKept()
+    {
+        const QJsonObject json = captureWith(kCardA, [](QJsonObject &l) {
+            l.insert(QStringLiteral("geometry"),
+                     QJsonObject{{QStringLiteral("extrusionDepth"),
+                                  QJsonObject{{QStringLiteral("value"), 25.0}, {QStringLiteral("keys"), 0},
+                                              {QStringLiteral("streamType"), QStringLiteral("1d")}}}});
+        });
+        SceneViewModel m(nullptr);
+        QVERIFY(m.loadAeComp(json));
+        QCOMPARE(std::get<scene::LayerData>(objectOfLayer(m, kCardA)->data).extrusionDepth, 25.0);
+        QCOMPARE(m.assets()->layerInfo(static_cast<qint64>(m.objectForLayer(kCardA).value))
+                     .value(QStringLiteral("extrusion")).toDouble(), 25.0);
+    }
+
+    void snapshotsShowOnlyInTexturedModeAndStayWhileScrubbing()
+    {
+        QTemporaryDir dir;
+        SceneViewModel m(nullptr);
+        QVERIFY(m.loadAeComp(capture()));
+        const QString comp = m.assets()->compKey();
+        QVERIFY(!comp.isEmpty());
+        {
+            TextureCache cache;
+            QVERIFY(cache.open(dir.path()));
+            QVERIFY(cache.put(comp, kCardA, storeImage(cache, comp, kCardA)));
+            QVERIFY(cache.put(comp, kBackground2D, storeImage(cache, comp, kBackground2D)));
+            QVERIFY(cache.save());
+        }
+        m.setTextureCache(dir.path());
+
+        QVERIFY(!m.assets()->textured());
+        QVERIFY(m.assets()->layerItems()->items().isEmpty());
+        const auto cards = m.drawing().fills.vertexCount();
+
+        m.assets()->setTextured(true);
+        QCOMPARE(m.assets()->layerItems()->rowCount(), 1);
+        QCOMPARE(m.assets()->layerItems()->items()[0].objectId,
+                 static_cast<qint64>(m.objectForLayer(kCardA).value));
+        QVERIFY(m.drawing().fills.vertexCount() < cards); // the snapshot replaces the card
+        // A 2D layer keeps its card even with a snapshot in the cache.
+        QVERIFY(!objectOfLayer(m, kBackground2D)->is3D);
+        QVERIFY(m.assets()->textureFor(kBackground2D));
+        QSignalSpy added(m.assets()->layerItems(), &QAbstractItemModel::rowsInserted);
+        QSignalSpy removed(m.assets()->layerItems(), &QAbstractItemModel::rowsRemoved);
+
+        // An edit rebuilds the scene; the same planes stay (not reloaded).
+        QCOMPARE(m.setComponent(static_cast<qint64>(m.objectForLayer(kCardA).value), QStringLiteral("position"), -1, 0,
+                                10.0), QString());
+        // Neither does another layer that renumbers the scene's objects.
+        QCOMPARE(m.importModel(QUrl::fromLocalFile(modelFile("box.obj"))), QString());
+        QCOMPARE(m.assets()->modelItems()->rowCount(), 1);
+        QCOMPARE(m.assets()->layerItems()->items()[0].objectId,
+                 static_cast<qint64>(m.objectForLayer(kCardA).value));
+
+        // No After Effects: refreshing says why, and changes nothing.
+        QVERIFY(!m.assets()->canRefresh());
+        QVERIFY(!m.assets()->refreshTextures().isEmpty());
+        QCOMPARE(m.assets()->layerItems()->rowCount(), 1);
+        QCOMPARE(added.count() + removed.count(), 0);
+
+        // A file that cannot be shown leaves the list; its box is drawn.
+        m.assets()->modelFinished(m.assets()->modelItems()->items()[0].file, false, QStringLiteral("bad"));
+        QTRY_COMPARE(m.assets()->modelItems()->rowCount(), 0);
+        m.undoEdit();
+
+        m.assets()->setTextured(false);
+        QVERIFY(m.assets()->layerItems()->items().isEmpty());
+        QCOMPARE(m.drawing().fills.vertexCount(), cards);
+
+        m.assets()->setTextured(true);
+        m.assets()->clearCache();
+        QVERIFY(m.assets()->layerItems()->items().isEmpty());
+        QCOMPARE(m.drawing().fills.vertexCount(), cards);
+    }
+
+    void refreshRendersEachLayerOnceWhenAsked()
+    {
+        QTemporaryDir dir;
+        const QString outside = dir.filePath(QStringLiteral("private.png"));
+        const std::wstring pipe = L"\\\\.\\pipe\\raf3d-test-tex-" + std::to_wstring(GetCurrentProcessId());
+        FakeBridge bridge(pipe, outside);
+        ae::AeLink::Options options;
+        options.pipeName = pipe;
+        options.requireAfterEffects = false;
+        options.clientVersion = "test";
+        ae::AeLink link(options);
+        ae::AeRouter router(&link, nullptr);
+        SceneViewModel m(&router);
+        m.setTextureCache(dir.filePath(QStringLiteral("cache")));
+        QVERIFY(m.loadAeComp(capture()));
+        link.start();
+        QTRY_VERIFY(m.assets()->canRefresh());
+
+        // Cards mode asks for nothing, not even while scrubbing or editing.
+        m.setComponent(static_cast<qint64>(m.objectForLayer(kCardA).value), QStringLiteral("position"), -1, 0, 5.0);
+        QTest::qWait(60);
+        QVERIFY(bridge.asked().isEmpty());
+
+        // The first switch fetches every 3D layer with pixels, once.
+        m.assets()->setTextured(true);
+        QVERIFY(m.assets()->refreshing());
+        QTRY_VERIFY(!m.assets()->refreshing());
+        const QList<qint64> asked = bridge.asked();
+        QCOMPARE(QSet<qint64>(asked.cbegin(), asked.cend()).size(), asked.size());
+        QVERIFY(asked.contains(kCardA) && asked.contains(30) && asked.contains(34));
+        for (const qint64 no : {kBackground2D, qint64(32), qint64(41), qint64(40)}) // 2D, null, camera, light
+            QVERIFY(!asked.contains(no));
+
+        // The good ones are cached and shown; the failed keep their cards.
+        QVERIFY(m.assets()->textureFor(kCardA));
+        QCOMPARE(m.assets()->textureFor(kCardA)->pixelWidth, 16);
+        QVERIFY(m.assets()->cache().isInside(m.assets()->textureFor(kCardA)->file));
+        QVERIFY(!m.assets()->textureFor(30));
+        QVERIFY(!m.assets()->textureFor(34));
+        QVERIFY(QFile::exists(outside)); // refused, and not deleted
+        QVERIFY2(m.assets()->status().contains(QStringLiteral("2 failed")), qPrintable(m.assets()->status()));
+
+        // Edits and switching back and forth do not render again.
+        m.setComponent(static_cast<qint64>(m.objectForLayer(kCardA).value), QStringLiteral("position"), -1, 0, 9.0);
+        m.assets()->setTextured(false);
+        m.assets()->setTextured(true);
+        QTest::qWait(60);
+        QCOMPARE(bridge.asked().size(), asked.size());
+
+        // Refresh Textures does; Cancel stops it.
+        QCOMPARE(m.assets()->refreshTextures(), QString());
+        m.assets()->cancelRefresh();
+        QVERIFY(!m.assets()->refreshing());
+        QTest::qWait(100);
+        QVERIFY(bridge.asked().size() <= asked.size() + 1);
+        QVERIFY(m.assets()->textureFor(kCardA)); // the old snapshot stays
+        link.stop(QStringLiteral("test done"));
+    }
+
+    void quadCoversTheLayer()
+    {
+        scene::SceneData s;
+        const scene::ObjectId id = s.createObject(scene::ObjectType::Layer, QStringLiteral("L")).id;
+        scene::LayerData d{.left = 0, .top = 0, .width = 200, .height = 100};
+        s.setData(id, d);
+        QVERIFY(!viewport::textureQuad(s, *s.object(id)));
+        d.texture.file = QStringLiteral("x.png");
+        d.texture.right = 200;
+        d.texture.bottom = 100;
+        s.setData(id, d);
+        const auto q = viewport::textureQuad(s, *s.object(id));
+        QVERIFY(q);
+        // Left-top first: image left -> -X side, image top -> +Y side.
+        QVERIFY((*q)[1].x - (*q)[0].x > 199.999 && (*q)[1].x - (*q)[0].x < 200.001);
+        QVERIFY((*q)[0].y - (*q)[3].y > 99.999 && (*q)[0].y - (*q)[3].y < 100.001);
+    }
+
+    void serializerKeepsTexturesExtrusionAndModelFiles()
+    {
+        scene::SceneData s;
+        const scene::ObjectId layer = s.createObject(scene::ObjectType::Layer, QStringLiteral("L")).id;
+        scene::LayerData d{.left = 0, .top = 0, .width = 200, .height = 100};
+        d.extrusionDepth = 12.5;
+        d.texture = LayerTexture{QStringLiteral("C:/c/a.png"), -10, -5, 210, 105, 220, 110,
+                                 QStringLiteral("2026-12-22T10:00:00")};
+        s.setData(layer, d);
+        const scene::ObjectId model = s.createObject(scene::ObjectType::Model, QStringLiteral("M")).id;
+        scene::ModelData md = std::get<scene::ModelData>(s.object(model)->data);
+        md.assetPath = QStringLiteral("C:/m/a.glb");
+        s.setData(model, md);
+
+        scene::SceneData loaded;
+        QString error;
+        QVERIFY2(scene::SceneSerializer::fromBytes(scene::SceneSerializer::toBytes(s), &loaded, &error), qPrintable(error));
+        const auto &l = std::get<scene::LayerData>(loaded.object(layer)->data);
+        QCOMPARE(l.extrusionDepth, 12.5);
+        QVERIFY(l.texture == d.texture);
+        QCOMPARE(std::get<scene::ModelData>(loaded.object(model)->data).assetPath, QStringLiteral("C:/m/a.glb"));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestTexturedView)
+#include "tst_texturedview.moc"

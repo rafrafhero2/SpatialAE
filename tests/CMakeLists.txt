@@ -64,6 +64,16 @@ raf3d_add_unit_test(tst_keyediting unit/tst_keyediting.cpp)
 raf3d_add_unit_test(tst_viewport unit/tst_viewport.cpp)
 target_link_libraries(tst_viewport PRIVATE raf3d::viewport)
 
+# Textured view: snapshot PNGs and cache, model files, import and drawing.
+raf3d_add_unit_test(tst_texturedview unit/tst_texturedview.cpp
+    "${PROJECT_SOURCE_DIR}/plugins/after-effects/src/PngWriter.cpp")
+target_link_libraries(tst_texturedview PRIVATE raf3d_ui raf3d::viewport raf3d::pipe raf3d::ae_link)
+target_include_directories(tst_texturedview PRIVATE
+    "${PROJECT_SOURCE_DIR}/ui/ViewModels" "${PROJECT_SOURCE_DIR}/plugins/after-effects/src")
+target_compile_definitions(tst_texturedview PRIVATE
+    RAF3D_AE_COMPS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-comps"
+    RAF3D_MODELS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/models")
+
 # RAF 3D <-> After Effects protocol (no pipes) and the named-pipe transport
 # end to end inside one process (no After Effects needed).
 raf3d_add_unit_test(tst_ipcprotocol unit/tst_ipcprotocol.cpp)
@@ -112,6 +122,29 @@ set_tests_properties(app_smoke_test_ae_edits PROPERTIES
     LABELS "smoke"
     PASS_REGULAR_EXPRESSION "Smoke test edits: layer 38 pending [1-9].*Smoke test PASSED")
 
+# The textured view: every supported model format through Qt Quick 3D's
+# importer in the real renderer; a broken file falls back to its box.
+set(_models "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/models")
+add_test(NAME app_smoke_test_textured
+    COMMAND raf3d --smoke-test --log-stderr
+            --log-dir "${CMAKE_CURRENT_BINARY_DIR}/smoke-logs"
+            --ae-comp "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-comps/live-ae26.3-camera-null.json"
+            --smoke-model "${_models}/textured.glb" --smoke-model "${_models}/metal.gltf"
+            --smoke-model "${_models}/box.obj" --smoke-model "${_models}/box.fbx"
+            --smoke-model "${_models}/broken.glb")
+set_tests_properties(app_smoke_test_textured PROPERTIES
+    TIMEOUT 60
+    LABELS "smoke"
+    PASS_REGULAR_EXPRESSION "cardsEmpty=true snapshots=0 models=4 failed=1 boxesShown=1.*Smoke test PASSED")
+
+# The applications start from their own folder, as by a double-click: with
+# Qt's bin folder on PATH a DLL missing from the deployment goes unnoticed.
+if(RAF3D_DEPLOY_ON_BUILD)
+    set(_clean_path "PATH=set:$ENV{SystemRoot}\\System32")
+    set_tests_properties(app_smoke_test app_smoke_test_ae_comp app_smoke_test_ae_edits app_smoke_test_textured
+        PROPERTIES ENVIRONMENT_MODIFICATION "${_clean_path}")
+endif()
+
 # Viewport prototype: pure gizmo/camera math and an end-to-end smoke run.
 if(RAF3D_BUILD_PROTOTYPES)
     raf3d_add_unit_test(tst_gizmomath unit/tst_gizmomath.cpp)
@@ -121,6 +154,9 @@ if(RAF3D_BUILD_PROTOTYPES)
     # orthographic; exits non-zero on any failed check or QML warning.
     add_test(NAME viewport_prototype_smoke_test
         COMMAND raf3d_viewport_prototype --smoke-test --log-stderr)
+    if(RAF3D_DEPLOY_ON_BUILD)
+        set_property(TEST viewport_prototype_smoke_test PROPERTY ENVIRONMENT_MODIFICATION "${_clean_path}")
+    endif()
     set_tests_properties(viewport_prototype_smoke_test PROPERTIES
         TIMEOUT 60
         LABELS "smoke;prototype")

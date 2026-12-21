@@ -351,6 +351,12 @@ Json sourceItem(AEGP_ItemH item, Notes &notes)
                     src.set("color", color(c));
             } else if (sig == AEGP_FootageSignature_MISSING) {
                 kind = "placeholder";
+            } else {
+                // The main file (AE 3D model layers: the model file RAF 3D
+                // can show in its textured view).
+                AEGP_MemHandle path = nullptr;
+                if (NOTE_OK(notes, S().footage->AEGP_GetFootagePath(footage, 0, AEGP_FOOTAGE_MAIN_FILE_INDEX, &path)))
+                    src.set("path", takeString(path));
             }
         }
     }
@@ -470,6 +476,16 @@ Json readLayer(AEGP_CompH comp, A_long index, const A_Time &t)
                                   {"rotationZ", AEGP_LayerStream_ROTATE_Z},
                                   {"opacity", AEGP_LayerStream_OPACITY}},
                                  true));
+
+    // Extrusion (Advanced 3D / Cinema 4D renderers): RAF 3D shows such
+    // layers flat and marks them. AE reports no comp renderer through the
+    // AEGP API, so the depth is read whenever the stream is legal.
+    if ((flags & AEGP_LayerFlag_LAYER_IS_3D) &&
+        (objectType == AEGP_ObjectType_AV || objectType == AEGP_ObjectType_TEXT || objectType == AEGP_ObjectType_VECTOR)) {
+        Json geometry = readProps({{"extrusionDepth", AEGP_LayerStream_EXTRUSION_DEPTH}});
+        if (!geometry.asObject().empty())
+            L.set("geometry", std::move(geometry));
+    }
 
     if (objectType == AEGP_ObjectType_CAMERA && S().cameras) {
         Json cam = readProps({{"zoom", AEGP_LayerStream_ZOOM},

@@ -1,6 +1,7 @@
 #include "Scene/SceneDrawing.h"
 
 #include "Math/AeCoordinates.h"
+#include "Math/Transform.h"
 
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonObject>
@@ -75,7 +76,7 @@ const Rgba kGridAxisZ = srgb(0.20f, 0.36f, 0.58f);
 constexpr double kNullAxis = 50.0;
 constexpr double kLightMarker = 30.0;
 constexpr double kLightReach = 200.0;
-constexpr double kModelBox = 50.0; // half size
+constexpr double kModelBox = kModelHalfSize;
 
 void addSegment(std::vector<Vec3> &s, const Vec3 &a, const Vec3 &b)
 {
@@ -254,7 +255,11 @@ SceneDrawing drawScene(const SceneData &scene, const DrawOptions &options)
         default: break;
         }
         const bool selected = options.selected.contains(id);
-        if (o->type == ObjectType::Null && !selected) {
+        // A model whose file is shown needs no box unless it is selected.
+        const bool hideBox = o->type == ObjectType::Model && !selected && options.shownModels.contains(id);
+        if (hideBox) {
+            // drawn by the textured view
+        } else if (o->type == ObjectType::Null && !selected) {
             const Rgba axes[3] = {kAxisX, kAxisY, kAxisZ};
             for (size_t i = 0; i + 1 < shape.segments.size(); i += 2) {
                 out.lines.add(world->mapPoint(shape.segments[i]), axes[(i / 2) % 3]);
@@ -296,7 +301,7 @@ SceneDrawing drawScene(const SceneData &scene, const DrawOptions &options)
             }
         }
 
-        if (shape.hasQuad) {
+        if (shape.hasQuad && !options.textured.contains(id)) {
             Rgba fill = selected ? kSelected : kLayerFill;
             if (!selected) {
                 // Solids show their color (preserved AE record).
@@ -316,6 +321,42 @@ SceneDrawing drawScene(const SceneData &scene, const DrawOptions &options)
         }
     }
     return out;
+}
+
+std::optional<std::array<Vec3, 4>> textureQuad(const SceneData &scene, const SceneObject &o)
+{
+    const auto *d = std::get_if<LayerData>(&o.data);
+    if (!d || d->texture.isEmpty() || !isDrawn(scene, o))
+        return std::nullopt;
+    const auto world = scene.worldMatrix(o.id);
+    if (!world || !world->isFinite())
+        return std::nullopt;
+    const math::CompFrame frame = scene.settings().compFrame();
+    const LayerTexture &t = d->texture;
+    const Vec3 ae[4] = {{t.left, t.top, 0}, {t.right, t.top, 0}, {t.right, t.bottom, 0}, {t.left, t.bottom, 0}};
+    std::array<Vec3, 4> out;
+    for (int i = 0; i < 4; ++i)
+        out[static_cast<size_t>(i)] = world->mapPoint(math::aeOffsetToRaf(frame, ae[i]));
+    return out;
+}
+
+ModelPlacement modelPlacement(const SceneData &scene, const SceneObject &o)
+{
+    ModelPlacement p;
+    if (o.type != ObjectType::Model || !isDrawn(scene, o))
+        return p;
+    const auto world = scene.worldMatrix(o.id);
+    if (!world || !world->isFinite())
+        return p;
+    const math::DecomposeResult r = math::decompose(*world);
+    if (!r.ok)
+        return p;
+    p.ok = true;
+    p.exact = r.exact;
+    p.position = r.transform.position;
+    p.rotation = r.transform.rotation;
+    p.scale = r.transform.scale;
+    return p;
 }
 
 VertexList drawCompFrame(const SceneSettings &settings)

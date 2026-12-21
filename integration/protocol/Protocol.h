@@ -60,6 +60,7 @@ inline constexpr std::string_view kProjectInfo = "ae.getProjectInfo"; // request
 inline constexpr std::string_view kReadComp = "ae.readComp";  // request, AE main thread, paged
 inline constexpr std::string_view kApplyEdits = "ae.applyEdits"; // request, AE main thread, one undo group
 inline constexpr std::string_view kCompState = "ae.compState"; // request, AE main thread: fingerprints only
+inline constexpr std::string_view kRenderLayerFrame = "ae.renderLayerFrame"; // request, AE main thread: one layer to a PNG
 inline constexpr std::string_view kActiveCamera = "ae.getActiveCamera"; // request: CEP panel only (no AEGP API)
 inline constexpr std::string_view kGoodbye = "goodbye";   // event, either side, before closing
 } // namespace method

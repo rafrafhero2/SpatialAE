@@ -44,19 +44,46 @@ struct SceneSettings
 // pixels (AE layer space: +Y down, origin at the source's top-left corner).
 // Footage, solids and precomps start at (0, 0) with the source size; text
 // and shape layers can start anywhere.
+// A cached image of a layer's own pixels (its source with masks and
+// effects, without its transform) for the textured viewport: a proxy
+// snapshot rendered by After Effects on request (ae.renderLayerFrame), never
+// live video. The image covers [left, right] x [top, bottom] in the layer's
+// own pixels (AE layer space, +Y down). Empty `file`: no snapshot.
+struct LayerTexture
+{
+    QString file;        // absolute path of the cached PNG (straight alpha)
+    double left = 0.0;
+    double top = 0.0;
+    double right = 0.0;
+    double bottom = 0.0;
+    int pixelWidth = 0;  // the image's own size
+    int pixelHeight = 0;
+    QString takenAt;     // ISO 8601, when After Effects rendered it
+    [[nodiscard]] bool isEmpty() const { return file.isEmpty(); }
+    bool operator==(const LayerTexture &) const = default;
+};
+
 struct LayerData
 {
     double left = 0.0;
     double top = 0.0;
     double width = 100.0;
     double height = 100.0;
+    // AE extrusion depth in pixels (Advanced 3D / Cinema 4D renderers);
+    // 0 = flat. RAF 3D shows the layer flat and marks it.
+    double extrusionDepth = 0.0;
+    LayerTexture texture;
     bool operator==(const LayerData &) const = default;
 };
 
 struct ModelData
 {
-    // Built-in primitive ("#Cube", "#Sphere", ...) or an asset reference.
+    // Built-in primitive ("#Cube", "#Sphere", ...) or an asset reference
+    // ("ae-item:<id>" for an After Effects 3D model layer).
     QString mesh = QStringLiteral("#Cube");
+    // A local model file the textured viewport loads (.glb, .gltf, .obj,
+    // .fbx); empty when there is none (drawn as a box).
+    QString assetPath;
     bool operator==(const ModelData &) const = default;
 };
 

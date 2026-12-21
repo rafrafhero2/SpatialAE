@@ -39,3 +39,5 @@ ui_*.h
 Thumbs.db
 Desktop.ini
 .DS_Store
+# Wavefront models used by the tests, not compiler output.
+!tests/fixtures/models/*.obj

@@ -21,6 +21,7 @@
 #include "BridgeCommon.h"
 #include "CompReader.h"
 #include "EditWriter.h"
+#include "LayerSnapshot.h"
 
 #include "PipeServer.h"
 #include "raf3d/BuildInfo.h"
@@ -94,6 +95,10 @@ std::vector<SuiteEntry> suiteTable()
         {slot(s.footage), kAEGPFootageSuite, kAEGPFootageSuiteVersion5, false},
         {slot(s.effects), kAEGPEffectSuite, kAEGPEffectSuiteVersion5, false},
         {slot(s.masks), kAEGPMaskSuite, kAEGPMaskSuiteVersion6, false},
+        // Needed by ae.renderLayerFrame only.
+        {slot(s.layerRender), kAEGPLayerRenderOptionsSuite, kAEGPLayerRenderOptionsSuiteVersion2, false},
+        {slot(s.render), kAEGPRenderSuite, kAEGPRenderSuiteVersion5, false},
+        {slot(s.world), kAEGPWorldSuite, kAEGPWorldSuiteVersion3, false},
     };
 }
 
@@ -255,6 +260,8 @@ void handle(const pipe::HostRequest &request)
             if (!g_suites.streams || !g_suites.dynamic || !g_suites.keys)
                 throw HostFailure{"this After Effects does not provide the stream suites ae.applyEdits needs"};
             g_server->respond(request, applyEdits(request.params));
+        } else if (request.method == ipc::method::kRenderLayerFrame) {
+            g_server->respond(request, renderLayerFrame(request.params));
         } else {
             g_server->respondError(request, ErrorCode::UnknownMethod, "no handler for " + request.method);
         }
@@ -345,6 +352,9 @@ A_Err EntryPointFunc(struct SPBasicSuite *pica_basicP, A_long major_versionL, A_
         config.session.applicationMethods = {std::string(ipc::method::kHostEcho), std::string(ipc::method::kProjectInfo),
                                              std::string(ipc::method::kReadComp), std::string(ipc::method::kApplyEdits),
                                              std::string(ipc::method::kCompState)};
+        if (g_suites.layerRender && g_suites.render && g_suites.world)
+            config.session.applicationMethods.insert(std::string(ipc::method::kRenderLayerFrame));
+        cleanSnapshots();
         config.session.validateClient = [](const Json &hello) -> std::string {
             if (hello["client"]["name"].asString() != ipc::kClientName)
                 return "unexpected client name \"" + hello["client"]["name"].asString() + "\"";

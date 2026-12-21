@@ -124,13 +124,29 @@ QJsonArray writeAnimation(const AnimationContainer &animation)
 QJsonObject writeData(const ObjectData &data)
 {
     if (const auto *layer = std::get_if<LayerData>(&data)) {
-        return {{QStringLiteral("left"), layer->left},
-                {QStringLiteral("top"), layer->top},
-                {QStringLiteral("width"), layer->width},
-                {QStringLiteral("height"), layer->height}};
+        QJsonObject o{{QStringLiteral("left"), layer->left},
+                      {QStringLiteral("top"), layer->top},
+                      {QStringLiteral("width"), layer->width},
+                      {QStringLiteral("height"), layer->height}};
+        if (layer->extrusionDepth != 0.0)
+            o.insert(QStringLiteral("extrusionDepth"), layer->extrusionDepth);
+        if (!layer->texture.isEmpty()) {
+            const LayerTexture &t = layer->texture;
+            o.insert(QStringLiteral("texture"),
+                     QJsonObject{{QStringLiteral("file"), t.file},
+                                 {QStringLiteral("rect"), QJsonArray{t.left, t.top, t.right, t.bottom}},
+                                 {QStringLiteral("pixelWidth"), t.pixelWidth},
+                                 {QStringLiteral("pixelHeight"), t.pixelHeight},
+                                 {QStringLiteral("takenAt"), t.takenAt}});
+        }
+        return o;
     }
-    if (const auto *model = std::get_if<ModelData>(&data))
-        return {{QStringLiteral("mesh"), model->mesh}};
+    if (const auto *model = std::get_if<ModelData>(&data)) {
+        QJsonObject o{{QStringLiteral("mesh"), model->mesh}};
+        if (!model->assetPath.isEmpty())
+            o.insert(QStringLiteral("assetPath"), model->assetPath);
+        return o;
+    }
     if (const auto *camera = std::get_if<CameraData>(&data)) {
         const DepthOfField &dof = camera->depthOfField;
         return {{QStringLiteral("twoNode"), camera->twoNode},
@@ -485,11 +501,37 @@ ObjectData readData(Reader &r, ObjectType type, const QJsonObject &o, const QStr
         d.top = r.number(o, QStringLiteral("top"), path, d.top);
         d.width = r.number(o, QStringLiteral("width"), path, d.width);
         d.height = r.number(o, QStringLiteral("height"), path, d.height);
+        d.extrusionDepth = r.number(o, QStringLiteral("extrusionDepth"), path, 0.0);
+        if (o.contains(QStringLiteral("texture"))) {
+            const QString tp = Reader::join(path, QStringLiteral("texture"));
+            const QJsonValue tv = o.value(QStringLiteral("texture"));
+            if (!tv.isObject()) {
+                r.fail(tp, QStringLiteral("must be an object"));
+            } else {
+                const QJsonObject t = tv.toObject();
+                d.texture.file = r.string(t, QStringLiteral("file"), tp, QString());
+                const QJsonArray rect = t.value(QStringLiteral("rect")).toArray();
+                if (rect.size() != 4 || d.texture.file.isEmpty()) {
+                    r.fail(tp, QStringLiteral("needs a file and a rect of 4 numbers"));
+                } else {
+                    d.texture.left = rect[0].toDouble();
+                    d.texture.top = rect[1].toDouble();
+                    d.texture.right = rect[2].toDouble();
+                    d.texture.bottom = rect[3].toDouble();
+                    if (!(d.texture.right > d.texture.left && d.texture.bottom > d.texture.top))
+                        r.fail(tp, QStringLiteral("rect is empty"));
+                }
+                d.texture.pixelWidth = static_cast<int>(r.number(t, QStringLiteral("pixelWidth"), tp, 0));
+                d.texture.pixelHeight = static_cast<int>(r.number(t, QStringLiteral("pixelHeight"), tp, 0));
+                d.texture.takenAt = r.string(t, QStringLiteral("takenAt"), tp, QString());
+            }
+        }
         return d;
     }
     case ObjectType::Model: {
         ModelData d;
         d.mesh = r.string(o, QStringLiteral("mesh"), path, d.mesh);
+        d.assetPath = r.string(o, QStringLiteral("assetPath"), path, QString());
         return d;
     }
     case ObjectType::Camera: {

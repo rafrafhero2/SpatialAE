@@ -17,3 +17,11 @@ Quick3DHelpersImpl
 qquick3dplugin
 qtquick3dhelpersplugin
 qtquick3dhelpersimplplugin
+
+# Model file import (textured view). Decision D7, 2026-12-22: allowed for
+# development builds only; distribution is blocked until D2, as above.
+Quick3DAssetImport
+Quick3DAssetUtils
+AssimpImporterPlugin
+# Linked by Quick3DAssetUtils (D7, extended the same day).
+QuickTimeline

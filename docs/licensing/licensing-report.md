@@ -75,7 +75,8 @@ SPDX expressions are copied from Qt's SBOM. "LGPL" below means
 |---|---|---|
 | Qt6Quick3D, Quick3DRuntimeRender, Quick3DUtils, Quick3DHelpers, Quick3DHelpersImpl (+ QML plugins `qml/QtQuick3D/*`) | Qt Quick 3D and its Helpers | **GPL-only** |
 | `qml/QtQuick3D/{AssetUtils, Effects, ParticleEffects, Particles3D, Xr, MaterialEditor, lightmapviewer}` | windeployqt copies the whole import tree | **GPL-only** (not used by RAF 3D) |
-| `qml/QtQuick/Timeline` (QuickTimeline) | copied by windeployqt; **not used** | **GPL-only** |
+| `qml/QtQuick/Timeline` | copied by windeployqt; **not used**, removed | **GPL-only** |
+| Qt6QuickTimeline (package `QuickTimeline`) | `Qt6Quick3DAssetUtils.dll` (model import, D7) links to it; without it RAF3D.exe does not start | **GPL-only**; allowed for development builds (D7) |
 | Qt6ShaderTools | runtime shader generation for Qt Quick 3D materials | LGPL |
 | Qt6QmlMeta, QmlModels, QmlWorkerScript, QuickLayouts, QuickShapes, QuickEffects, QuickTemplates2, QuickControls2 styles and impl libraries | Qt Quick / Controls dependencies | LGPL |
 | Qt6Network, Qt6OpenGL, Qt6Svg | transitive dependencies, image and icon plugins | LGPL |
@@ -136,7 +137,7 @@ NOTICE handling.
 | Godot Fog, ProceduralSky | Quick3DRuntimeRender, Quick3DHelpers | MIT |
 | tinyexr | Quick3DRuntimeRender | BSD-3-Clause |
 | Intel Embree | listed for Qt Quick 3D (lightmap baking) | Apache-2.0. A string probe of the shipped DLLs found no Embree symbols; include the notice conservatively until confirmed |
-| Assimp | `assetimporters/assimp.dll` plugin | BSD-3-Clause. **Not deployed today**; include if mesh import ships |
+| Assimp | `assetimporters/assimp.dll` plugin | BSD-3-Clause; the Qt plugin around it is **GPL-only**. Copied to development builds since model import (D7) |
 | OpenXR SDK, jsoncpp, jnipp | Quick3DXr | Apache-2.0 / MIT. Quick3DXr is not deployed; remove `qml/QtQuick3D/Xr` |
 
 Notes on the evidence:
@@ -237,6 +238,7 @@ distribution.** This is a recommendation for review, not a decision.
 | D4 | Whether a future feature needs DXC (`dxcompiler.dll`/`dxil.dll`) | Default now: not shipped. D3D12 verified working without them (prototype smoke test) |
 | D5 | Visual Studio licensing for each developer | Build Tools alone is not enough for proprietary code (per Microsoft 2022 statement) |
 | D6 | Legal review of the commercial agreement text and of this report | This report is not legal advice |
+| D7 | **Decided 2026-12-22 by the project owner: allowed for development builds only.** Qt's model importer: `Qt6Quick3DAssetImport.dll`, `Qt6Quick3DAssetUtils.dll` and `assetimporters/assimp.dll` (packages `Quick3DAssetImport`, `Quick3DAssetUtils`, `AssimpImporterPlugin`), and `Qt6QuickTimeline.dll` (`QuickTimeline`), which they link to | GPL-only like Qt Quick 3D; **distribution stays blocked until D2**. Used by the textured view's File > Import 3D Model. Listed in `gpl-only-allowlist.txt` |
 
 ## 8. Engineering actions that need no decision
 
@@ -270,7 +272,7 @@ Implemented (December 2026):
 4. **`deployment_license_check` (CTest, label `licensing`)**, via
    `scripts/check-deployment-licenses.ps1`, fails on any of:
    - a GPL-only Qt component not listed in
-     [`gpl-only-allowlist.txt`](gpl-only-allowlist.txt) (currently Qt Quick 3D, pending D2);
+     [`gpl-only-allowlist.txt`](gpl-only-allowlist.txt) (currently Qt Quick 3D and its model importer, D7, pending D2);
    - `icuuc.dll`, DXC or `qmltooling` present;
    - a binary missing from Qt's SBOM;
    - a missing license text.

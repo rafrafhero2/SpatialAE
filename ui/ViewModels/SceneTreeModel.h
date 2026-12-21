@@ -29,6 +29,7 @@ public:
         WarningRole,  // the import reported something about this object
         SelectedRole,
         EditedRole,   // has edits not yet committed to After Effects
+        ExtrudedRole, // AE extrudes it (Advanced 3D); RAF 3D shows it flat
     };
     Q_ENUM(Role)
 

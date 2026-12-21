@@ -1,5 +1,6 @@
 #include "Sync/AeSceneImport.h"
 
+#include "Assets/ModelAssets.h"
 #include "Math/AeCoordinates.h"
 
 #include <QtCore/QStringList>
@@ -23,7 +24,11 @@ ObjectType objectTypeFor(const AeLayer &l)
     case AeLayerKind::Light: return ObjectType::Light;
     case AeLayerKind::Model3D:
     case AeLayerKind::ParametricMesh: return ObjectType::Model;
-    case AeLayerKind::Av: return l.isNull ? ObjectType::Null : ObjectType::Layer;
+    case AeLayerKind::Av:
+        // A RAF 3D layer that shows a model file (File > Import 3D Model).
+        if (l.isNull && !assets::modelPathFromTags(l.flags).isEmpty())
+            return ObjectType::Model;
+        return l.isNull ? ObjectType::Null : ObjectType::Layer;
     default: return ObjectType::Layer;
     }
 }
@@ -69,6 +74,8 @@ LayerData layerData(const AeLayer &l, const AeComp &comp, QList<AeImportIssue> &
         issues.push_back({AeImportIssue::Severity::Info, l.id,
                           QStringLiteral("%1: no content size reported; shown at the comp size").arg(layerLabel(l))});
     }
+    if (l.extrusionDepth.present && !l.extrusionDepth.value.isEmpty() && l.extrusionDepth.value[0] > 0.0)
+        d.extrusionDepth = l.extrusionDepth.value[0];
     return d;
 }
 
@@ -215,11 +222,25 @@ AeImportResult importAeComp(const AeCompSnapshot &snap)
         case ObjectType::Light: data = lightData(l, frame, parented, result.issues); break;
         case ObjectType::Model: {
             ModelData m;
-            m.mesh = l.source ? QStringLiteral("ae-item:%1").arg(l.source->id) : QStringLiteral("ae-layer:%1").arg(l.id);
+            const QString tagged = assets::modelPathFromTags(l.flags);
+            if (!tagged.isEmpty()) { // RAF 3D's own model layer
+                m.mesh = QStringLiteral("file");
+                m.assetPath = tagged;
+            } else {
+                m.mesh = l.source ? QStringLiteral("ae-item:%1").arg(l.source->id)
+                                  : QStringLiteral("ae-layer:%1").arg(l.id);
+                // AE's own 3D model layer: its footage file, when RAF 3D can load it.
+                if (l.source && assets::isSupportedModelFile(l.source->path))
+                    m.assetPath = l.source->path;
+                result.issues.push_back(
+                    {AeImportIssue::Severity::Info, l.id,
+                     m.assetPath.isEmpty()
+                         ? QStringLiteral("%1 is an AE 3D model layer; its geometry is not imported").arg(layerLabel(l))
+                         : QStringLiteral("%1 is an AE 3D model layer; the textured view shows its file at a fitted "
+                                          "size (not AE's scale or materials)")
+                               .arg(layerLabel(l))});
+            }
             data = m;
-            result.issues.push_back({AeImportIssue::Severity::Info, l.id,
-                                     QStringLiteral("%1 is an AE 3D model layer; its geometry is not imported")
-                                         .arg(layerLabel(l))});
             break;
         }
         case ObjectType::Null: break;

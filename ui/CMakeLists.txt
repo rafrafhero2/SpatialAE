@@ -67,6 +67,18 @@ qt_add_qml_module(raf3d_ui
         ViewModels/CameraRigs.h
         ViewModels/ViewportController.cpp
         ViewModels/ViewportController.h
+        ViewModels/AssetItemModel.cpp
+        ViewModels/AssetItemModel.h
+        ViewModels/ViewportAssets.cpp
+        ViewModels/ViewportAssets.h
+        Viewport/CachedTexture.cpp
+        Viewport/CachedTexture.h
+        Viewport/ModelNode.cpp
+        Viewport/ModelNode.h
+        Viewport/ObjectPlacement.cpp
+        Viewport/ObjectPlacement.h
+        Viewport/TexturedQuadGeometry.cpp
+        Viewport/TexturedQuadGeometry.h
         Viewport/DrawingGeometry.cpp
         Viewport/DrawingGeometry.h
 )
@@ -75,6 +87,9 @@ target_include_directories(raf3d_ui
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
     # Generated type registrations include view-model headers by file name.
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/ViewModels" "${CMAKE_CURRENT_SOURCE_DIR}/Viewport")
+
+# Model files are read with Qt Quick 3D's asset importer (private API, the
+# one behind its RuntimeLoader): ModelNode, docs/textured-view.md.
 
 target_link_libraries(raf3d_ui
     PUBLIC
@@ -87,4 +102,7 @@ target_link_libraries(raf3d_ui
         Qt6::Quick3D
     PRIVATE
         raf3d::compile_options
+        Qt6::Quick3DPrivate
+        Qt6::Quick3DAssetImportPrivate
+        Qt6::Quick3DAssetUtilsPrivate
 )

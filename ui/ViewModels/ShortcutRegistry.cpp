@@ -17,6 +17,7 @@ const QList<ShortcutRegistry::Definition> &ShortcutRegistry::definitions()
                       transform = tr("Transform"), time = tr("Time"), keys = tr("Keyframes"), cameraCat = tr("Camera"), sync = tr("Sync"), help = tr("Help");
         return QList<Definition>{
             {QStringLiteral("file.read"), file, tr("Read Active Comp"), QStringLiteral("Ctrl+R")},
+            {QStringLiteral("file.importModel"), file, tr("Import 3D Model"), QStringLiteral("Ctrl+I")},
             {QStringLiteral("file.exit"), file, tr("Exit"), QStringLiteral("Ctrl+Q")},
             {QStringLiteral("edit.undo"), edit, tr("Undo Edit"), QStringLiteral("Ctrl+Z")},
             {QStringLiteral("edit.redo"), edit, tr("Redo Edit"), QStringLiteral("Ctrl+Shift+Z")},
@@ -47,6 +48,8 @@ const QList<ShortcutRegistry::Definition> &ShortcutRegistry::definitions()
             {QStringLiteral("view.grid"), view, tr("Grid and Axes"), QString()},
             {QStringLiteral("view.parentLinks"), view, tr("Parent Links"), QString()},
             {QStringLiteral("view.names"), view, tr("Camera and Light Names"), QString()},
+            {QStringLiteral("view.textured"), view, tr("Textured View"), QStringLiteral("Shift+Z")},
+            {QStringLiteral("view.refreshTextures"), view, tr("Refresh Textures"), QString()},
             {QStringLiteral("transform.move"), transform, tr("Move"), QStringLiteral("V")},
             {QStringLiteral("transform.rotate"), transform, tr("Rotate"), QStringLiteral("W")},
             {QStringLiteral("transform.scale"), transform, tr("Scale"), QStringLiteral("S")},

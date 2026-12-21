@@ -169,6 +169,10 @@ QVariant SceneTreeModel::data(const QModelIndex &index, int role) const
     case WarningRole: return m_warnings.contains(o->id);
     case SelectedRole: return m_scene->isSelected(o->id);
     case EditedRole: return m_edited.contains(o->id);
+    case ExtrudedRole: {
+        const auto *d = std::get_if<LayerData>(&o->data);
+        return d && d->extrusionDepth > 0;
+    }
     default: return {};
     }
 }
@@ -178,7 +182,8 @@ QHash<int, QByteArray> SceneTreeModel::roleNames() const
     return {{Qt::DisplayRole, "display"}, {NameRole, "name"},       {ObjectIdRole, "objectId"},
             {KindRole, "kind"},           {DetailRole, "detail"},   {AeIndexRole, "aeIndex"},
             {ShownRole, "shown"},         {LockedRole, "locked"},   {Is3DRole, "is3D"},
-            {WarningRole, "warning"},     {SelectedRole, "selected"}, {EditedRole, "edited"}};
+            {WarningRole, "warning"},     {SelectedRole, "selected"}, {EditedRole, "edited"},
+            {ExtrudedRole, "extruded"}};
 }
 
 } // namespace raf3d::ui

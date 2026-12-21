@@ -6,6 +6,7 @@
 
 class QGuiApplication;
 class QQmlApplicationEngine;
+class QQuickWindow;
 
 namespace raf3d::diagnostics {
 class ErrorReporter;
@@ -47,6 +48,7 @@ private:
     bool loadUserInterface();
     bool loadAeCompFile(const QString &path);
     int runSmokeTest();
+    void smokeTestTexturedView(QQuickWindow *window);
 
     CommandLineResult m_commandLine;
     std::unique_ptr<QGuiApplication> m_qtApp;

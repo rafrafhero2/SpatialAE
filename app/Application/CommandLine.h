@@ -41,6 +41,9 @@ struct CommandLineOptions
     // With smokeTest and a composition: the AE layer id to edit (pending,
     // never committed) and leave selected; 0 = the first editable layer.
     qint64 smokeLayerId = 0;
+    // With smokeTest and a composition: show the textured view, with these
+    // model files imported side by side.
+    QStringList smokeModels;
 };
 
 struct CommandLineResult

@@ -16,17 +16,21 @@
 //   cameras        a frustum to a fixed fraction of the zoom distance, an up
 //                  marker, and a line to the point of interest (two-node)
 //   lights         a marker, spot cone or direction arrow; point of interest
-//   models         a 100 px box (their geometry is not imported)
+//   models         a 200 px box: their size in the textured view, where the
+//                  model file (if any) is fitted into it
 //   parent links   child anchor to parent anchor (DrawOptions::parentLinks)
 //   selected cameras  also their whole view: the comp frame at the zoom
 //                  distance, where the comp appears at 100 %
 // Not drawn: hidden objects (video switch off). Layer content (text glyphs,
-// footage pixels) is not rendered: layers show as their content rectangle.
+// footage pixels) is not drawn here: the textured view (ui/Viewport) puts
+// cached snapshots on textureQuad() and model files at modelPlacement().
 
 #include "Scene/SceneData.h"
 
 #include <QtCore/QSet>
 
+#include <array>
+#include <optional>
 #include <vector>
 
 namespace raf3d::viewport {
@@ -65,6 +69,10 @@ struct DrawOptions
     scene::ObjectId active;       // the selection's primary object, drawn brightest
     bool parentLinks = true;      // a line from each child's anchor to its parent's
     scene::ObjectId activeCamera; // drawn in its own color
+    // Textured view: layers showing a snapshot get no flat fill, and models
+    // whose file is shown keep their box only while selected.
+    QSet<scene::ObjectId> textured;
+    QSet<scene::ObjectId> shownModels;
     // Camera frustum depth as a fraction of the camera's zoom distance.
     double frustumFraction = 0.12;
 };
@@ -87,6 +95,30 @@ ObjectShape objectShape(const scene::SceneData &scene, const scene::SceneObject 
                         const DrawOptions &options = {});
 
 SceneDrawing drawScene(const scene::SceneData &scene, const DrawOptions &options);
+
+// Half the size of a model's box (and of the cube a model file is fitted
+// into), in pixels.
+inline constexpr double kModelHalfSize = 100.0;
+
+// A layer's snapshot (LayerData::texture) in world space: the corners of its
+// rect at the layer's left-top, right-top, right-bottom and left-bottom (AE
+// layer pixels), so image (u, v) = (0, 0), (1, 0), (1, 1), (0, 1). Nothing
+// for objects without a snapshot, hidden ones, or an unusable world matrix.
+std::optional<std::array<math::Vec3, 4>> textureQuad(const scene::SceneData &scene, const scene::SceneObject &object);
+
+// Where a model is shown: its world matrix as position, rotation and scale
+// (Qt Quick 3D nodes take no matrix). `exact` is false when the world
+// matrix has shear (a rotated model under a non-uniformly scaled parent):
+// the model is then shown at the closest position, rotation and scale.
+struct ModelPlacement
+{
+    bool ok = false;
+    bool exact = true;
+    math::Vec3 position;
+    math::Quat rotation;
+    math::Vec3 scale{1.0, 1.0, 1.0};
+};
+ModelPlacement modelPlacement(const scene::SceneData &scene, const scene::SceneObject &object);
 
 // The composition frame (the rectangle AE's default camera sees at z = 0)
 // and a ground grid through the comp centre, in RAF world space. The grid's

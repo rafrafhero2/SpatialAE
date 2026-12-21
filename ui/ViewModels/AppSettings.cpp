@@ -42,6 +42,7 @@ void AppSettings::load()
     m_offsetNulls = flag("animation/offsetNulls", true);
     m_showGrid = flag("viewport/showGrid", true);
     m_showLabels = flag("viewport/showLabels", true);
+    m_texturedView = flag("viewport/textured", false);
     m_showParentLinks = flag("viewport/showParentLinks", true);
     m_localAxes = flag("viewport/localAxes", false);
     m_snapMove = real("viewport/snapMove", 10.0, kSnapMoveMin, kSnapMoveMax);
@@ -71,6 +72,7 @@ void AppSettings::setParentKeepsPosition(bool on) { assign(m_parentKeepsPosition
 void AppSettings::setOffsetNulls(bool on) { assign(m_offsetNulls, on, "animation/offsetNulls"); }
 void AppSettings::setShowGrid(bool on) { assign(m_showGrid, on, "viewport/showGrid"); }
 void AppSettings::setShowLabels(bool on) { assign(m_showLabels, on, "viewport/showLabels"); }
+void AppSettings::setTexturedView(bool on) { assign(m_texturedView, on, "viewport/textured"); }
 void AppSettings::setShowParentLinks(bool on) { assign(m_showParentLinks, on, "viewport/showParentLinks"); }
 void AppSettings::setLocalAxes(bool on) { assign(m_localAxes, on, "viewport/localAxes"); }
 
@@ -96,6 +98,7 @@ void AppSettings::resetAll()
     setOffsetNulls(true);
     setShowGrid(true);
     setShowLabels(true);
+    setTexturedView(false);
     setShowParentLinks(true);
     setLocalAxes(false);
     setSnapMove(10.0);

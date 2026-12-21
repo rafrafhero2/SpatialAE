@@ -6,6 +6,7 @@
 #include "AeLink.h"
 #include "AeRouter.h"
 #include "Protocol.h"
+#include "Assets/ModelAssets.h"
 #include "Sync/AeSync.h"
 #include "Sync/AeTimeSampling.h"
 #include "Sync/AeTransformEdits.h"
@@ -161,6 +162,17 @@ SceneViewModel::SceneViewModel(ae::AeRouter *router, StatusSink status, QObject 
 {
     m_view = std::make_unique<ViewportController>(*this);
     m_keys = std::make_unique<KeyframeEditor>(*this, *m_view->rigs());
+    m_assets = std::make_unique<ViewportAssets>(*this, router);
+    connect(m_assets.get(), &ViewportAssets::texturesChanged, this, [this] {
+        if (!m_hasScene)
+            return;
+        stampTextures();
+        m_scene.takeChanges();
+        m_assets->sceneShown();
+        rebuildDrawing();
+    });
+    connect(m_assets.get(), &ViewportAssets::texturedChanged, this, [this] { rebuildDrawing(); });
+    connect(m_assets.get(), &ViewportAssets::itemsChanged, this, [this] { rebuildDrawing(); });
     connect(this, &SceneViewModel::editsChanged, this, &SceneViewModel::undoChanged);
     m_playTimer.setTimerType(Qt::PreciseTimer);
     connect(&m_playTimer, &QTimer::timeout, this, [this] {
@@ -258,7 +270,7 @@ bool SceneViewModel::canRead() const
 
 bool SceneViewModel::canCommit() const
 {
-    return (m_edits.hasEdits() || m_edits.nativeLayerCount() > 0) && m_writer && m_router &&
+    return (m_edits.hasEdits() || m_edits.committableNativeCount() > 0) && m_writer && m_router &&
            m_router->canRequest(QString::fromLatin1(ipc::method::kApplyEdits)) && !reading() && !committing() &&
            !m_edits.hasConflicts() && m_stale.isEmpty();
 }
@@ -358,6 +370,8 @@ void SceneViewModel::onReadFinished(const QJsonObject &data)
         emit readStatusChanged();
         return;
     }
+    if (std::exchange(m_refreshTexturesAfterRead, false) && m_assets->textured())
+        m_assets->refreshTextures();
     QString text = QStringLiteral("Read \u201c%1\u201d: %2 layers at %3 (After Effects %4 ms, total %5 ms)")
                        .arg(m_scene.settings().name)
                        .arg(m_snapshot.layers.size())
@@ -641,6 +655,10 @@ bool SceneViewModel::showPreview(bool keepView, const QList<qint64> &reselectLay
     }
     if (!reselect.isEmpty())
         m_scene.select(reselect); // in the same order: the active object stays last
+    // Snapshots go on the layers before the scene is shown (the tree reset
+    // below compares against the previous import's map).
+    const QHash<qint64, ObjectId> previousObjects = std::exchange(m_objectForLayer, imported.objectForLayer);
+    stampTextures();
     m_scene.takeChanges();
 
     QSet<ObjectId> warned, edited;
@@ -653,7 +671,7 @@ bool SceneViewModel::showPreview(bool keepView, const QList<qint64> &reselectLay
             edited.insert(imported.objectForLayer.value(l.id));
     }
     // A new playhead time over the same layers keeps the tree's rows.
-    if (!m_timeOnly || imported.objectForLayer != m_objectForLayer || warned != m_treeWarned
+    if (!m_timeOnly || imported.objectForLayer != previousObjects || warned != m_treeWarned
         || edited != m_treeEdited)
         m_tree->reset(&m_scene, warned, edited);
     m_objectForLayer = imported.objectForLayer;
@@ -661,6 +679,7 @@ bool SceneViewModel::showPreview(bool keepView, const QList<qint64> &reselectLay
     m_treeEdited = edited;
     m_compFrame = viewport::drawCompFrame(m_scene.settings());
     m_grid = viewport::drawGrid(m_scene.settings());
+    m_assets->sceneShown();
     rebuildDrawing();
     m_view->sceneReplaced(keepView);
     if (!m_timeOnly)
@@ -1793,10 +1812,14 @@ void SceneViewModel::finishVerification(const sync::AeCompSnapshot &after)
         flushNative();
         emit nativeChanged();
     }
-    if (!stillNative.isEmpty() && moved > 0)
+    // Model layers are never sent; only rig layers AE did not create count.
+    const auto notCreated = std::count_if(stillNative.cbegin(), stillNative.cend(), [](const sync::AeLayer &l) {
+        return assets::modelPathFromTags(l.flags).isEmpty();
+    });
+    if (notCreated > 0 && moved > 0)
         lines << QStringLiteral("%1 camera rig layer%2 were not created; they stay in RAF 3D.")
-                     .arg(stillNative.size())
-                     .arg(stillNative.size() == 1 ? QString() : QStringLiteral("s"));
+                     .arg(notCreated)
+                     .arg(notCreated == 1 ? QString() : QStringLiteral("s"));
     setCommitReport(lines, ok);
 }
 
@@ -1968,7 +1991,81 @@ viewport::DrawOptions SceneViewModel::drawOptions() const
     options.active = sel.isEmpty() ? ObjectId{} : sel.last();
     options.activeCamera = m_activeCamera;
     options.parentLinks = m_parentLinks;
+    if (m_assets && m_assets->textured()) {
+        options.textured = m_assets->texturedObjects();
+        options.shownModels = m_assets->shownModels();
+    }
     return options;
+}
+
+void SceneViewModel::stampTextures()
+{
+    // Runs on every rebuild, also while scrubbing in Cards mode: one key for
+    // the comp, then only lookups.
+    const QString comp = m_assets->compKey();
+    for (auto it = m_objectForLayer.cbegin(); it != m_objectForLayer.cend(); ++it) {
+        const scene::SceneObject *o = m_scene.object(it.value());
+        const auto *d = o ? std::get_if<scene::LayerData>(&o->data) : nullptr;
+        if (!d)
+            continue;
+        const std::optional<scene::LayerTexture> t = m_assets->cache().entry(comp, it.key());
+        const scene::LayerTexture want = t.value_or(scene::LayerTexture{});
+        if (d->texture == want)
+            continue;
+        scene::LayerData next = *d;
+        next.texture = want;
+        m_scene.setData(it.value(), next);
+    }
+}
+
+double SceneViewModel::layerOpacity(qint64 objectId) const
+{
+    const auto it = m_layerIndex.constFind(scene::ObjectId{static_cast<quint64>(objectId)});
+    if (it == m_layerIndex.constEnd() || *it < 0 || *it >= m_snapshot.layers.size())
+        return 1.0;
+    const sync::AeProperty &p = m_snapshot.layers[*it].opacity;
+    return p.present && !p.value.isEmpty() ? std::clamp(p.value[0] / 100.0, 0.0, 1.0) : 1.0;
+}
+
+void SceneViewModel::setTextureCache(const QString &directory)
+{
+    m_assets->setCacheDirectory(directory);
+}
+
+void SceneViewModel::refreshAll()
+{
+    m_refreshTexturesAfterRead = m_assets->textured();
+    readActiveComp();
+    if (!reading())
+        m_refreshTexturesAfterRead = false;
+}
+
+QString SceneViewModel::importModel(const QUrl &file)
+{
+    const QString path = file.isLocalFile() ? QDir::cleanPath(file.toLocalFile()) : QString();
+    if (path.isEmpty() || !QFileInfo(path).isFile())
+        return tr("choose a model file on this computer");
+    if (!assets::isSupportedModelFile(path))
+        return tr("%1 is not a supported model (%2)").arg(QFileInfo(path).fileName(), assets::modelFileFilter());
+    QString name = QFileInfo(path).completeBaseName();
+    if (name.isEmpty())
+        name = tr("Model");
+    qint64 created = 0;
+    const QString why = editNative([&](sync::AeEditSession &s, sync::NativeRigWrite &w) -> QString {
+        const qint64 id = (*w.nextId)--;
+        if (const QString e = s.createNativeLayer(sync::AeNewLayerKind::Null, name, id, true,
+                                                  {QLatin1String(assets::kModelTag) + QDir::toNativeSeparators(path)});
+            !e.isEmpty())
+            return e;
+        created = id;
+        return {};
+    });
+    if (!why.isEmpty())
+        return why;
+    qCInfo(lcScene, "model layer %lld shows %s", static_cast<long long>(created), qUtf8Printable(path));
+    if (const ObjectId id = m_objectForLayer.value(created); id.isValid())
+        select(static_cast<qint64>(id.value));
+    return {};
 }
 
 void SceneViewModel::setParentLinks(bool on)
@@ -2207,6 +2304,31 @@ void SceneViewModel::rebuildInspector()
             src += QStringLiteral(" (%1 \u00d7 %2)").arg(l->source->width).arg(l->source->height);
         layer << row(QStringLiteral("Source"), src,
                      l->source->missing ? QStringList{QStringLiteral("missing")} : QStringList{l->source->kind});
+    }
+    // Textured view: the snapshot, the model file, AE's extrusion.
+    if (const auto *d = std::get_if<scene::LayerData>(&o->data)) {
+        if (d->extrusionDepth > 0)
+            layer << row(QStringLiteral("Extrusion"),
+                         QStringLiteral("%1 px in After Effects; shown flat in RAF 3D").arg(number(d->extrusionDepth, 1)),
+                         {QStringLiteral("extruded")}, QStringLiteral("muted"));
+        if (!d->texture.isEmpty())
+            layer << row(QStringLiteral("Snapshot"),
+                         QStringLiteral("%1 \u00d7 %2, %3")
+                             .arg(d->texture.pixelWidth)
+                             .arg(d->texture.pixelHeight)
+                             .arg(QDateTime::fromString(d->texture.takenAt, Qt::ISODate)
+                                      .toString(QStringLiteral("d MMM HH:mm"))),
+                         {}, QStringLiteral("muted"));
+    } else if (const auto *m = std::get_if<scene::ModelData>(&o->data); m && !m->assetPath.isEmpty()) {
+        layer << row(QStringLiteral("Model file"), QFileInfo(m->assetPath).fileName(),
+                     {QFileInfo(m->assetPath).suffix().toLower()});
+        if (l->id < 0)
+            layer << row(QString(), QStringLiteral("A RAF 3D model layer: shown in the Textured view; it stays in "
+                                                   "RAF 3D (Commit does not send it to After Effects)."),
+                         {}, QStringLiteral("muted"));
+        if (const QString why = m_assets->layerInfo(objectId).value(QStringLiteral("modelProblem")).toString();
+            !why.isEmpty())
+            layer << row(QStringLiteral("Problem"), why, {}, QStringLiteral("warning"));
     }
     m_inspectorSections << section(QStringLiteral("Layer"), layer);
 

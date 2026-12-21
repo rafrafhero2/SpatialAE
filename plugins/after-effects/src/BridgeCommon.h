@@ -35,6 +35,10 @@ struct Suites
     const AEGP_FootageSuite5 *footage = nullptr;
     const AEGP_EffectSuite5 *effects = nullptr;
     const AEGP_MaskSuite6 *masks = nullptr;
+    // ae.renderLayerFrame (layer snapshots for the textured viewport).
+    const AEGP_LayerRenderOptionsSuite2 *layerRender = nullptr;
+    const AEGP_RenderSuite5 *render = nullptr;
+    const AEGP_WorldSuite3 *world = nullptr;
 };
 
 // Main thread only.

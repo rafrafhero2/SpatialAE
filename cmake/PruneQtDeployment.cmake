@@ -31,8 +31,8 @@ set(_prune_paths
     qml/QtQuick/Controls/Universal
     qml/QtQuick/Controls/Windows
     qml/QtQuick/NativeStyle
-    # Unused Qt Quick / QML imports. QtQuick/Timeline is GPL-only (unused).
-    qml/QtQuick/Dialogs
+    # Unused Qt Quick / QML imports. QtQuick/Timeline is GPL-only (unused as QML).
+    # QtQuick/Dialogs (LGPL) is kept: File > Import 3D Model uses FileDialog.
     qml/QtQuick/LocalStorage
     qml/QtQuick/Particles
     qml/QtQuick/Timeline
@@ -40,6 +40,8 @@ set(_prune_paths
     qml/QtQuick/tooling
     qml/QtQml/XmlListModel
     # Unused Qt Quick 3D imports (GPL-only; only QtQuick3D and Helpers are used).
+    # Qt6Quick3DAssetUtils/AssetImport and the assimp importer plugin are
+    # kept: the textured view loads model files with them (C++, not QML).
     qml/QtQuick3D/AssetUtils
     qml/QtQuick3D/Effects
     qml/QtQuick3D/MaterialEditor
@@ -56,13 +58,13 @@ set(_prune_library_globs
     Qt6QuickControls2Material*.dll
     Qt6QuickControls2Universal*.dll
     Qt6QuickControls2WindowsStyleImpl*.dll
-    Qt6QuickDialogs2*.dll
     Qt6QmlLocalStorage*.dll
     Qt6QmlXmlListModel*.dll
     Qt6QuickParticles*.dll
-    Qt6QuickTimeline*.dll
+    # Qt6QuickTimeline itself stays: Qt6Quick3DAssetUtils (model import) links
+    # to it, and RAF3D.exe does not start without it.
+    Qt6QuickTimelineBlendTrees*.dll
     Qt6QuickVectorImage*.dll
-    Qt6Quick3DAssetUtils*.dll
     Qt6Quick3DEffects*.dll
     Qt6Quick3DParticle*.dll
     Qt6Quick3DXr*.dll

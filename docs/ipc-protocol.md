@@ -111,6 +111,7 @@ bytes of UTF-8 JSON (one object).
 | `ae.readComp` | request | **AE main thread** | one page of a composition and its layers; see below |
 | `ae.applyEdits` | request | **AE main thread** | writes transform values, keyframes and parents as one undo step; see below |
 | `ae.compState` | request | **AE main thread** | fingerprints of a comp and its layers, for change detection; see below |
+| `ae.renderLayerFrame` | request | **AE main thread** | renders one layer to a PNG file for the textured view; see below |
 | `ae.getActiveCamera` | request | **AE main thread** | CEP panel only: `{"compId", "layerId", "time"}`, AE's active camera (`layerId` 0: none) |
 | `goodbye` | event, either side | — | `{"reason"}`; the sender then closes |
 
@@ -164,7 +165,8 @@ Each layer:
 | `parentId` | 0 = no parent |
 | `inPoint`, `duration`, `startTime`, `stretch` | comp seconds |
 | `quality`, `samplingQuality`, `label`, `transferMode` | kept, not used yet |
-| `source` | `{id, name, kind, width, height, missing, color?}`; `kind` is `composition`, `footage`, `solid`, `placeholder` or `other` |
+| `geometry` | 3D layers: `{"extrusionDepth": property}` when AE has it (Advanced 3D); read only |
+| `source` | `{id, name, kind, width, height, missing, color?, path?}` (`path`: the main footage file); `kind` is `composition`, `footage`, `solid`, `placeholder` or `other` |
 | `bounds` | masked content bounds `[left, top, right, bottom]` in layer pixels (not for cameras and lights) |
 | `effectCount`, `maskCount` | counts only |
 | `transform` | `anchorPoint`, `position`, `scale`, `orientation`, `rotationX/Y/Z`, `opacity` |
@@ -196,6 +198,24 @@ the layer does not have is absent; one AE reports as not legal is null.
 The application keeps every layer record whole in
 `SyncInfo::preservedHostData`, so nothing AE sent is discarded. Keyframes,
 interpolation and expressions are reported but not imported as animation yet.
+
+### `ae.renderLayerFrame`
+
+One still of one layer, for the [textured view](textured-view.md). Sent only
+when the user asked for snapshots, one layer at a time: After Effects renders
+it synchronously on its main thread. It changes nothing in the project.
+
+Params: `{"compId", "layerId", "maxSize"?, "time"?}`: `maxSize` is the longest
+side in pixels (64 to 2048, default 1024), `time` a comp time `[value, scale]`
+(default: the comp's current time).
+
+Result: `{"path", "width", "height", "downsample", "rect", "sourceWidth",
+"sourceHeight", "renderedRegion", "renderMs"}`. `path` is a PNG (8-bit RGBA,
+straight alpha) in `%TEMP%\RAF3D\snapshots`; RAF 3D reads and deletes it, and
+refuses a path anywhere else. `rect` is `[left, top, right, bottom]` in layer
+pixels. The Bridge empties the folder when it starts. It lists the method in
+`hello` only when AE has the render suites it needs. Errors: `not_found`,
+`invalid_params`, `host_error`, `host_busy`.
 
 ### `ae.compState`
 

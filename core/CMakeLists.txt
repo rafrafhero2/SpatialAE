@@ -68,6 +68,10 @@ qt_add_library(raf3d_core STATIC
     Sync/NativeRigs.h
     Sync/NativeStore.cpp
     Sync/NativeStore.h
+    Assets/ModelAssets.cpp
+    Assets/ModelAssets.h
+    Assets/TextureCache.cpp
+    Assets/TextureCache.h
 )
 add_library(raf3d::core ALIAS raf3d_core)
 

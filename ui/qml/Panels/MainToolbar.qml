@@ -134,7 +134,7 @@ Rectangle {
                             ? qsTr("Read this composition again (Ctrl+R); pending edits stay unless After Effects changed what they touch")
                             : qsTr("Read the active composition from After Effects (Ctrl+R). Reading changes nothing in AE."))
                          : qsTr("Connect After Effects first")
-            onClicked: root.sceneModel.readActiveComp()
+            onClicked: root.sceneModel.refreshAll()
         }
 
         Separator { visible: root.sceneModel.hasScene }

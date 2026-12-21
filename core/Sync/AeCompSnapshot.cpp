@@ -370,6 +370,7 @@ AeLayer readLayer(Reader &r, const QJsonObject &o, const QString &path, bool nat
         const QList<double> c = r.numbers(s, QStringLiteral("color"), sp, 3, 4);
         if (!c.isEmpty())
             src.solidColor = math::Vec3(c[0], c[1], c[2]);
+        src.path = r.string(s, QStringLiteral("path"), sp);
         l.source = src;
     }
     const QList<double> b = r.numbers(o, QStringLiteral("bounds"), path, 4, 4);
@@ -386,6 +387,10 @@ AeLayer readLayer(Reader &r, const QJsonObject &o, const QString &path, bool nat
     l.rotationY = readProperty(r, t, QStringLiteral("rotationY"), tp);
     l.rotationZ = readProperty(r, t, QStringLiteral("rotationZ"), tp);
     l.opacity = readProperty(r, t, QStringLiteral("opacity"), tp);
+    if (o.contains(QStringLiteral("geometry"))) {
+        const QJsonObject g = r.object(o, QStringLiteral("geometry"), path);
+        l.extrusionDepth = readProperty(r, g, QStringLiteral("extrusionDepth"), Reader::join(path, QStringLiteral("geometry")));
+    }
 
     if (o.contains(QStringLiteral("camera"))) {
         const QJsonObject c = r.object(o, QStringLiteral("camera"), path);

@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Shapes
 import QtQuick3D
+import QtQuick3D.Helpers
 
 // The 3D viewport. Draws what C++ computes from the scene (DrawingGeometry);
 // navigation goes through the ViewportController and never changes the
@@ -24,6 +25,10 @@ PanelFrame {
     readonly property bool onRig: root.view.activeRig.length > 0
     // A Path rig's path is being edited (its points and handles show).
     readonly property bool onPath: root.view.rigs.editedPath.length > 0
+    // Textured view: layer snapshots and model files (ViewportAssets). In
+    // Cards mode none of it exists in the scene.
+    readonly property ViewportAssets assets: sceneModel.assets
+    readonly property bool textured: assets.textured
 
     title: qsTr("Viewport")
     iconName: "views"
@@ -127,6 +132,10 @@ PanelFrame {
             clearColor: Theme.viewportBackground
             antialiasingMode: SceneEnvironment.MSAA
             antialiasingQuality: SceneEnvironment.High
+            // Something neutral for metals and glossy materials to reflect
+            // (not drawn; snapshots and overlays are unlit).
+            lightProbe: root.textured ? studioProbe : null
+            probeExposure: 0.7
         }
 
         // Both cameras take the ViewportController's values, which also
@@ -185,9 +194,102 @@ PanelFrame {
             }
         }
 
+        // --- Textured view --------------------------------------------------
+        // A neutral studio light for models: a key from above front-left, a
+        // soft fill from the other side, and ambient light from the probe. The layer
+        // snapshots are unlit and keep their After Effects colours.
+        Texture {
+            id: studioProbe
+            textureData: ProceduralSkyTextureData {
+                textureQuality: ProceduralSkyTextureData.SkyTextureQualityLow
+                skyTopColor: "#f2f3f5"
+                skyHorizonColor: "#9a9ca2"
+                groundHorizonColor: "#6c6d72"
+                groundBottomColor: "#3a3b3f"
+                sunEnergy: 0
+            }
+        }
+        DirectionalLight {
+            visible: root.textured
+            eulerRotation: Qt.vector3d(-40, -35, 0)
+            brightness: 0.85
+        }
+        DirectionalLight {
+            visible: root.textured
+            eulerRotation: Qt.vector3d(-15, 145, 0)
+            brightness: 0.3
+        }
+
+        // Layer snapshots on their layers' planes (world-space corners from
+        // C++; aspect, anchor and every transform included).
+        Repeater3D {
+            model: root.assets.layerItems
+            delegate: Model {
+                id: plane
+                required property double objectId
+                required property string file
+                pickable: false
+                visible: quad.valid && snapshot.ready
+                geometry: TexturedQuadGeometry {
+                    id: quad
+                    sceneModel: root.sceneModel
+                    objectId: plane.objectId
+                }
+                materials: PrincipledMaterial {
+                    lighting: PrincipledMaterial.NoLighting
+                    cullMode: Material.NoCulling
+                    alphaMode: PrincipledMaterial.Blend
+                    opacity: quad.layerOpacity
+                    baseColor: "white"
+                    baseColorMap: Texture {
+                        textureData: CachedTexture {
+                            id: snapshot
+                            file: plane.file
+                        }
+                        generateMipmaps: true
+                        mipFilter: Texture.Linear
+                    }
+                }
+            }
+        }
+
+        // Model files at their objects' places, fitted into the object's box.
+        Repeater3D {
+            model: root.assets.modelItems
+            delegate: Node {
+                id: placed
+                required property double objectId
+                required property string file
+                ObjectPlacement {
+                    id: placement
+                    sceneModel: root.sceneModel
+                    objectId: placed.objectId
+                }
+                visible: placement.valid
+                position: placement.position
+                rotation: placement.rotation
+                scale: placement.scale
+                ModelNode {
+                    file: placed.file
+                    fitSize: 200
+                    onFinished: (file, ok, error) => root.assets.modelFinished(file, ok, error)
+                }
+            }
+        }
+
         LineModel { part: DrawingGeometry.Links; opacityValue: 0.85 }
         LineModel { part: DrawingGeometry.CameraRigs }
         LineModel { part: DrawingGeometry.ObjectLines }
+    }
+
+    // The shading mode follows the saved preference.
+    Binding {
+        target: root.assets
+        property: "textured"
+        value: root.settings.texturedView
+    }
+    function setTextured(on) {
+        root.settings.texturedView = on
     }
 
     function updateSize() {
@@ -711,6 +813,28 @@ PanelFrame {
             }
             BarSeparator {}
             ToolbarButton {
+                iconName: "wireframe"
+                checked: !root.textured
+                toolTipText: qsTr("Cards: wireframes and flat cards, the fastest view (Shift+Z toggles)")
+                onClicked: root.setTextured(false)
+            }
+            ToolbarButton {
+                iconName: "textured"
+                checked: root.textured
+                toolTipText: qsTr("Textured: layer snapshots from After Effects and 3D models with materials and studio light (Shift+Z toggles)")
+                onClicked: root.setTextured(true)
+            }
+            ToolbarButton {
+                visible: root.textured
+                iconName: "refresh"
+                enabled: !root.assets.refreshing
+                toolTipText: root.assets.canRefresh
+                             ? qsTr("Refresh Textures: render a new snapshot of each layer in After Effects (never on scrubbing)")
+                             : qsTr("Refresh Textures needs After Effects with the current RAF 3D Bridge")
+                onClicked: root.assets.refreshTextures()
+            }
+            BarSeparator {}
+            ToolbarButton {
                 iconName: root.view.orthographic ? "orthographic" : "perspective"
                 text: root.view.orthographic ? qsTr("Ortho") : qsTr("Persp")
                 toolTipText: qsTr("Switch between perspective and orthographic projection (O)")
@@ -803,6 +927,56 @@ PanelFrame {
                 color: Theme.textPrimary
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeSm
+            }
+        }
+    }
+
+    // Textured view status: snapshot progress and problems.
+    Rectangle {
+        id: assetChip
+        visible: root.sceneModel.hasScene && root.textured && root.assets.status.length > 0
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.margins: Theme.spacingSm
+        width: assetRow.width + Theme.spacingMd * 2
+        height: 26
+        radius: 13
+        color: Theme.overlay
+        border.width: 1
+        border.color: Theme.border
+        Row {
+            id: assetRow
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.left: parent.left
+            anchors.leftMargin: Theme.spacingMd
+            spacing: Theme.spacingSm
+            Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                name: "image"
+                size: 14
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                // Limited by the panel, not the chip (which follows this row).
+                width: Math.min(implicitWidth, Math.max(80, root.width - 260))
+                elide: Text.ElideRight
+                text: root.assets.status
+                color: Theme.textSecondary
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSizeSm
+            }
+            Text {
+                visible: root.assets.refreshing
+                anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("Cancel")
+                color: Theme.accent
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSizeSm
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.assets.cancelRefresh()
+                }
             }
         }
     }

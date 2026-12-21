@@ -16,3 +16,4 @@ CMakeLists.txt text eol=crlf
 *.ico binary
 *.jpg binary
 *.aep binary
+*.glb binary

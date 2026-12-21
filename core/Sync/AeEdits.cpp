@@ -2,6 +2,8 @@
 
 #include "Undo/UndoSerial.h"
 
+#include "Assets/ModelAssets.h"
+
 #include "Math/AeCoordinates.h"
 #include "Scene/SceneData.h"
 #include "Sync/AeSceneImport.h"
@@ -828,6 +830,18 @@ QString AeEditSession::deleteLayers(const QList<qint64> &ids)
     return {};
 }
 
+int AeEditSession::committableNativeCount() const
+{
+    if (m_state.native.isEmpty())
+        return 0;
+    int n = 0;
+    for (const AeLayer &l : m_state.created) {
+        if (m_state.native.contains(l.id) && assets::modelPathFromTags(l.flags).isEmpty())
+            ++n;
+    }
+    return n;
+}
+
 AeEditSession AeEditSession::withNativeAsNew() const
 {
     AeEditSession out(*this);
@@ -835,8 +849,15 @@ AeEditSession AeEditSession::withNativeAsNew() const
         return out;
     const QList<AeLayer> native = nativeLayers();
     State next = withoutNative();
+    QSet<qint64> models;
+    for (const AeLayer &n : native) {
+        if (!assets::modelPathFromTags(n.flags).isEmpty())
+            models.insert(n.id);
+    }
     // In creation order, so a parent is created before its children.
     for (const AeLayer &n : native) {
+        if (models.contains(n.id))
+            continue; // RAF 3D's own model layers stay in RAF 3D
         const bool camera = n.isCamera();
         AeLayer fresh = newLayer(camera ? AeNewLayerKind::Camera : AeNewLayerKind::Null, n.name, n.id, m_base.comp);
         if (camera && !n.lookAtPointOfInterest) {
@@ -853,7 +874,7 @@ AeEditSession AeEditSession::withNativeAsNew() const
             }
         }
         next.created.append(fresh);
-        if (n.parentId != 0) {
+        if (n.parentId != 0 && !models.contains(n.parentId)) {
             next.parents.insert(n.id, n.parentId);
             next.parentModes.insert(n.id, AeParentMode::KeepValues);
         }

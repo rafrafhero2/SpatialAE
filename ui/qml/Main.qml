@@ -1,6 +1,7 @@
 import QtQml
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 
 // Editor shell. Owns layout only; application state comes from appModel,
@@ -100,6 +101,12 @@ ApplicationWindow {
                 shortcut: window.shortcuts.keys["file.read"] || ""
                 enabled: window.sceneModel.canRead
                 onTriggered: window.sceneModel.readActiveComp()
+            }
+            Action {
+                text: qsTr("&Import 3D Model\u2026")
+                shortcut: window.shortcuts.keys["file.importModel"] || ""
+                enabled: window.sceneModel.hasScene
+                onTriggered: modelDialog.open()
             }
             MenuSeparator {}
             Action {
@@ -290,6 +297,24 @@ ApplicationWindow {
                 checkable: true
                 checked: window.settings.showLabels
                 onTriggered: window.settings.showLabels = !window.settings.showLabels
+            }
+            MenuSeparator {}
+            Action {
+                text: qsTr("&Textured View")
+                shortcut: window.shortcuts.keys["view.textured"] || ""
+                checkable: true
+                checked: window.settings.texturedView
+                onTriggered: window.settings.texturedView = !window.settings.texturedView
+            }
+            Action {
+                text: qsTr("&Refresh Textures")
+                shortcut: window.shortcuts.keys["view.refreshTextures"] || ""
+                enabled: window.sceneModel.assets.canRefresh && !window.sceneModel.assets.refreshing
+                onTriggered: window.sceneModel.assets.refreshTextures()
+            }
+            Action {
+                text: qsTr("Clear Texture Cache")
+                onTriggered: window.sceneModel.assets.clearCache()
             }
         }
         Menu {
@@ -688,6 +713,20 @@ ApplicationWindow {
             settings: window.settings
             SplitView.preferredWidth: Theme.sidePanelWidth
             SplitView.minimumWidth: Theme.sidePanelMinWidth
+        }
+    }
+
+    // File > Import 3D Model: the system's file dialog.
+    FileDialog {
+        id: modelDialog
+        title: qsTr("Import 3D Model")
+        nameFilters: [qsTr("3D models (*.glb *.gltf *.obj *.fbx)"), qsTr("All files (*)")]
+        onAccepted: {
+            const why = window.sceneModel.importModel(selectedFile)
+            if (why.length > 0)
+                errorToast.show("warning", qsTr("Import 3D Model"), why)
+            else
+                window.settings.texturedView = true // models only show there
         }
     }
 

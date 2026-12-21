@@ -53,6 +53,11 @@ if(NOT Qt6_FOUND)
         "See README.md for full setup instructions.")
 endif()
 
+# Qt's asset importer (private API, tied to the exact Qt build): the textured
+# view's model files, ui/Viewport/ModelNode (docs/textured-view.md). Found
+# here so every target that links the static UI library sees it.
+find_package(Qt6 REQUIRED COMPONENTS Quick3DPrivate Quick3DAssetImportPrivate Quick3DAssetUtilsPrivate)
+
 qt_standard_project_setup(REQUIRES ${RAF3D_QT_MIN_VERSION})
 
 include(CompilerOptions)

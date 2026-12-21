@@ -1,4 +1,4 @@
-﻿#include "Application/Application.h"
+#include "Application/Application.h"
 
 #include "AeLink.h"
 #include "AeRouter.h"
@@ -13,6 +13,7 @@
 #include "ViewModels/AppViewModel.h"
 #include "ViewModels/ShortcutRegistry.h"
 #include "ViewModels/SceneViewModel.h"
+#include "ViewModels/ViewportAssets.h"
 #include "ViewModels/ViewportController.h"
 #include "raf3d/BuildInfo.h"
 
@@ -296,6 +297,8 @@ int Application::exec(int &argc, char **argv)
                              ? QDir(m_commandLine.options.dataDirectory).absolutePath()
                              : (testRun ? QString() : dataRoot());
     m_sceneViewModel->setNativeStore(keep.isEmpty() ? QString() : QDir(keep).filePath(QStringLiteral("native")));
+    // Layer snapshots of the textured view (docs/textured-view.md).
+    m_sceneViewModel->setTextureCache(keep.isEmpty() ? QString() : QDir(keep).filePath(QStringLiteral("textures")));
     m_sceneViewModel->view()->setCameraStorage(keep.isEmpty() ? QString()
                                                               : QDir(keep).filePath(QStringLiteral("cameras.json")));
     {
@@ -430,6 +433,58 @@ bool Application::loadAeCompFile(const QString &path)
     }
     qCInfo(lcApp).noquote() << "Showing the composition saved in" << path;
     return true;
+}
+
+// The textured view in the real renderer: nothing in Cards mode, then each
+// --smoke-model file imported (side by side) and loaded; reports what the
+// models did, for CTest to check.
+void Application::smokeTestTexturedView(QQuickWindow *window)
+{
+    ui::SceneViewModel &scene = *m_sceneViewModel;
+    ui::ViewportAssets &assets = *scene.assets();
+    const QStringList files = m_commandLine.options.smokeModels;
+    int x = 0;
+    for (const QString &file : files) {
+        if (const QString why = scene.importModel(QUrl::fromLocalFile(QFileInfo(file).absoluteFilePath())); !why.isEmpty()) {
+            qCInfo(lcApp).noquote() << "Smoke test model" << QFileInfo(file).fileName() << "not imported:" << why;
+            continue;
+        }
+        scene.setComponent(scene.selectedId(), QStringLiteral("position"), -1, 0, 300.0 + 330.0 * x++);
+    }
+    const bool cardsEmpty = assets.modelItems()->rowCount() == 0 && assets.layerItems()->rowCount() == 0;
+
+    QHash<QString, bool> shown;
+    QEventLoop loop;
+    const auto connection = QObject::connect(&assets, &ui::ViewportAssets::modelReported, &loop,
+                                             [&](const QString &file, bool ok, const QString &error) {
+                                                 shown.insert(file, ok);
+                                                 qCInfo(lcApp).noquote() << "Smoke test model" << QFileInfo(file).fileName()
+                                                                         << (ok ? "shown" : "failed:") << error;
+                                                 if (shown.size() >= files.size())
+                                                     loop.quit();
+                                             });
+    m_settings->setTexturedView(true);
+    QTimer::singleShot(20000, &loop, &QEventLoop::quit);
+    loop.exec();
+    QObject::disconnect(connection);
+    // For --smoke-screenshot: a closer view of the snapshots and models.
+    scene.select(0);
+    for (const auto *items : {assets.layerItems(), assets.modelItems()}) {
+        for (const ui::AssetItemModel::Item &i : items->items())
+            scene.selectObject(i.objectId, ui::SceneViewModel::Add);
+    }
+    scene.view()->resetToComp();
+    scene.view()->orbit(-60, 40);
+    scene.view()->frameSelection();
+    scene.select(0);
+    // A few frames more: mesh bounds arrive with the first ones (the fit).
+    QTimer::singleShot(600, &loop, &QEventLoop::quit);
+    window->update();
+    loop.exec();
+    qCInfo(lcApp).nospace() << "Smoke test textured: cardsEmpty=" << cardsEmpty << " snapshots="
+                            << assets.layerItems()->rowCount() << " models=" << shown.values().count(true) << " failed="
+                            << shown.values().count(false) << " boxesShown="
+                            << files.size() - assets.modelItems()->rowCount();
 }
 
 int Application::runSmokeTest()
@@ -572,6 +627,8 @@ int Application::runSmokeTest()
         view.orbit(-100, -40);
         view.frameSelection();
         scene.select(keep != 0 ? keep : (order.isEmpty() ? 0 : static_cast<qint64>(order.first().value)));
+        if (!m_commandLine.options.smokeModels.isEmpty())
+            smokeTestTexturedView(window);
         frameRendered = false;
         QObject::connect(window, &QQuickWindow::frameSwapped, &loop, [&] {
             frameRendered = true;

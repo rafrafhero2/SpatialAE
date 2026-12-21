@@ -38,6 +38,8 @@ class AppSettings final : public QObject
     // Viewport
     Q_PROPERTY(bool showGrid READ showGrid WRITE setShowGrid NOTIFY changed)
     Q_PROPERTY(bool showLabels READ showLabels WRITE setShowLabels NOTIFY changed)
+    // Viewport shading: Cards (false, default) or Textured.
+    Q_PROPERTY(bool texturedView READ texturedView WRITE setTexturedView NOTIFY changed)
     Q_PROPERTY(bool showParentLinks READ showParentLinks WRITE setShowParentLinks NOTIFY changed)
     Q_PROPERTY(bool localAxes READ localAxes WRITE setLocalAxes NOTIFY changed)
     // Gizmo snapping (Ctrl while dragging): px, degrees, percent.
@@ -60,6 +62,8 @@ public:
     [[nodiscard]] bool showGrid() const { return m_showGrid; }
     void setShowGrid(bool on);
     [[nodiscard]] bool showLabels() const { return m_showLabels; }
+    [[nodiscard]] bool texturedView() const { return m_texturedView; }
+    void setTexturedView(bool on);
     void setShowLabels(bool on);
     [[nodiscard]] bool showParentLinks() const { return m_showParentLinks; }
     void setShowParentLinks(bool on);
@@ -96,6 +100,7 @@ private:
     bool m_offsetNulls = true;
     bool m_showGrid = true;
     bool m_showLabels = true;
+    bool m_texturedView = false;
     bool m_showParentLinks = true;
     bool m_localAxes = false;
     double m_snapMove = 10.0;
