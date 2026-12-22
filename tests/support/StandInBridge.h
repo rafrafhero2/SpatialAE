@@ -1,6 +1,6 @@
 #pragma once
 
-// A stand-in for the RAF 3D Bridge on the real pipe, for stability tests: it
+// A stand-in for the SpatialAe Bridge on the real pipe, for stability tests: it
 // holds a comp as JSON, answers ae.readComp (paged, or by layer ids),
 // ae.compState (fingerprints) and ae.applyEdits (setValue only), and can go
 // silent, disappear or be restarted. It is not After Effects and proves
@@ -22,7 +22,7 @@
 #include <mutex>
 #include <thread>
 
-namespace raf3d::testing {
+namespace spatialae::testing {
 
 class StandInBridge
 {
@@ -215,4 +215,4 @@ private:
     bool m_woken = false, m_quit = false;
 };
 
-} // namespace raf3d::testing
+} // namespace spatialae::testing

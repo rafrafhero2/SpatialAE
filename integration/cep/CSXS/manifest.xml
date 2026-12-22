@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  RAF 3D CEP panel: the fallback After Effects adapter (docs/sync.md).
+  SpatialAe CEP panel: the fallback After Effects adapter (docs/sync.md).
   It reads what the AEGP API cannot (AE's active camera) and reads the
-  project when the RAF 3D plug-in is not loaded. It never writes.
+  project when the SpatialAe plug-in is not loaded. It never writes.
 -->
-<ExtensionManifest Version="7.0" ExtensionBundleId="com.raf3d.cep" ExtensionBundleVersion="0.1.0"
-                   ExtensionBundleName="RAF 3D" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<ExtensionManifest Version="7.0" ExtensionBundleId="com.spatialae.cep" ExtensionBundleVersion="0.1.0"
+                   ExtensionBundleName="SpatialAe" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <ExtensionList>
-    <Extension Id="com.raf3d.cep.panel" Version="0.1.0"/>
+    <Extension Id="com.spatialae.cep.panel" Version="0.1.0"/>
   </ExtensionList>
   <ExecutionEnvironment>
     <HostList>
@@ -21,11 +21,11 @@
     </RequiredRuntimeList>
   </ExecutionEnvironment>
   <DispatchInfoList>
-    <Extension Id="com.raf3d.cep.panel">
+    <Extension Id="com.spatialae.cep.panel">
       <DispatchInfo>
         <Resources>
           <MainPath>./index.html</MainPath>
-          <ScriptPath>./jsx/raf3d.jsx</ScriptPath>
+          <ScriptPath>./jsx/spatialae.jsx</ScriptPath>
           <CEFCommandLine>
             <Parameter>--enable-nodejs</Parameter>
             <Parameter>--mixed-context</Parameter>
@@ -36,10 +36,10 @@
         </Lifecycle>
         <UI>
           <Type>Panel</Type>
-          <Menu>RAF 3D</Menu>
+          <Menu>SpatialAe</Menu>
           <Geometry>
             <Size>
-              <Height>160</Height>
+              <Height>220</Height>
               <Width>300</Width>
             </Size>
             <MinSize>

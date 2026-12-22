@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace raf3d::proto {
+namespace spatialae::proto {
 
 namespace {
 
@@ -373,4 +373,4 @@ void ProtoSceneModel::bumpStructure()
     emit structureChanged();
 }
 
-} // namespace raf3d::proto
+} // namespace spatialae::proto

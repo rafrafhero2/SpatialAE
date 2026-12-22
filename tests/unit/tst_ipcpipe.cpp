@@ -18,8 +18,8 @@
 
 #include <qt_windows.h>
 
-using namespace raf3d::ipc;
-using namespace raf3d::ipc::win;
+using namespace spatialae::ipc;
+using namespace spatialae::ipc::win;
 using namespace std::chrono_literals;
 
 namespace {
@@ -27,7 +27,7 @@ namespace {
 std::wstring uniquePipeName()
 {
     static int counter = 0;
-    return L"\\\\.\\pipe\\raf3d-test-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(++counter);
+    return L"\\\\.\\pipe\\spatialae-test-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(++counter);
 }
 
 Json obj()
@@ -303,10 +303,10 @@ class TestIpcPipe : public QObject
 private slots:
     void cepPipeNames()
     {
-        QCOMPARE(cepPipeNameFor(L"Ada L"), std::wstring(L"\\\\.\\pipe\\raf3d-cep-v1-ada_l"));
-        QCOMPARE(cepPipeNameFor(L"A.b_c-9"), std::wstring(L"\\\\.\\pipe\\raf3d-cep-v1-a.b_c-9"));
+        QCOMPARE(cepPipeNameFor(L"Ada L"), std::wstring(L"\\\\.\\pipe\\spatialae-cep-v1-ada_l"));
+        QCOMPARE(cepPipeNameFor(L"A.b_c-9"), std::wstring(L"\\\\.\\pipe\\spatialae-cep-v1-a.b_c-9"));
         // One '_' per UTF-16 unit, so JavaScript computes the same name.
-        QCOMPARE(cepPipeNameFor(L"\u00dcser\U0001F600"), std::wstring(L"\\\\.\\pipe\\raf3d-cep-v1-_ser__"));
+        QCOMPARE(cepPipeNameFor(L"\u00dcser\U0001F600"), std::wstring(L"\\\\.\\pipe\\spatialae-cep-v1-_ser__"));
     }
 
     void listeningClientServesConnectingPanel()
@@ -321,7 +321,7 @@ private slots:
                  qPrintable(detailOf(client)));
         QCOMPARE(client.status().state, LinkState::Searching);
 
-        // A second RAF 3D cannot take the same pipe.
+        // A second SpatialAe cannot take the same pipe.
         {
             PipeClient second(cc);
             second.start();
@@ -345,7 +345,7 @@ private slots:
             const Message echo = results.call("test.echo", p);
             QVERIFY(!echo.isError());
             QCOMPARE(echo.result["round"].asNumber(), static_cast<double>(round));
-            // The panel closes (AE quits or the panel is closed): RAF 3D waits again.
+            // The panel closes (AE quits or the panel is closed): SpatialAe waits again.
             panel.stop();
             QVERIFY(waitUntil([&] { return client.status().state == LinkState::Searching; }, 5000));
         }
@@ -576,7 +576,7 @@ private slots:
         const std::wstring name = uniquePipeName();
         {
             // The server only accepts After Effects' companion app; this test
-            // executable is not RAF3D.exe.
+            // executable is not SpatialAe.exe.
             PipeServerConfig sc = serverConfig(name, nullptr);
             sc.allowedClientImages = {kClientImage};
             PipeServer server(sc);
@@ -585,7 +585,7 @@ private slots:
             PipeClient client(clientConfig(name));
             client.start();
             QVERIFY(waitUntil([&] { return detailOf(client).contains(QStringLiteral("identity_rejected")); }, 3000));
-            QVERIFY2(detailOf(client).contains(QStringLiteral("not an accepted RAF 3D application")),
+            QVERIFY2(detailOf(client).contains(QStringLiteral("not an accepted SpatialAe application")),
                      qPrintable(detailOf(client)));
             QVERIFY(!connected(client));
             client.stop("done");
@@ -733,14 +733,14 @@ private slots:
         QVERIFY(server.start(error));
         host.start(server);
 
-        raf3d::ae::AeLink::Options options;
+        spatialae::ae::AeLink::Options options;
         options.pipeName = name;
         options.requireAfterEffects = false;
         options.clientVersion = "test";
-        raf3d::ae::AeLink link(options);
-        QSignalSpy stateSpy(&link, &raf3d::ae::AeLink::stateChanged);
+        spatialae::ae::AeLink link(options);
+        QSignalSpy stateSpy(&link, &spatialae::ae::AeLink::stateChanged);
         link.start();
-        QTRY_COMPARE_WITH_TIMEOUT(link.state(), raf3d::ae::AeLink::State::Connected, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(link.state(), spatialae::ae::AeLink::State::Connected, 5000);
         QVERIFY(stateSpy.count() >= 1);
         QCOMPARE(link.hostDisplayName(), QStringLiteral("Fake Host 1.0"));
 
@@ -772,11 +772,11 @@ private slots:
         });
         QTest::qWait(100);
         server.stop("test");
-        QTRY_VERIFY_WITH_TIMEOUT(link.state() != raf3d::ae::AeLink::State::Connected, 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(link.state() != spatialae::ae::AeLink::State::Connected, 3000);
         QTRY_VERIFY_WITH_TIMEOUT(failedCalled, 3000);
         QVERIFY(link.detail().contains(QStringLiteral("goodbye")));
         link.stop(QStringLiteral("test done"));
-        QCOMPARE(link.state(), raf3d::ae::AeLink::State::Stopped);
+        QCOMPARE(link.state(), spatialae::ae::AeLink::State::Stopped);
     }
 };
 

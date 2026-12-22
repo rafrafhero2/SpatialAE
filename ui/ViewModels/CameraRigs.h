@@ -13,15 +13,15 @@
 #include <QtCore/QVariantList>
 #include <QtQml/qqmlregistration.h>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 class SceneViewModel;
 
 // The camera rigs and viewport bookmarks of the comp being shown, for QML
 // (core: camera::CameraRig, camera::CameraSetup).
 //
-// Rigs and bookmarks are RAF 3D's own: they are kept per comp in a file of
-// RAF 3D's (`storagePath`, outside the AE project) and nothing here reaches
+// Rigs and bookmarks are SpatialAe's own: they are kept per comp in a file of
+// SpatialAe's (`storagePath`, outside the AE project) and nothing here reaches
 // After Effects or the scene: a rig is never an AE camera.
 //
 // Which camera the viewport looks through, and moving a rig with the mouse,
@@ -207,7 +207,7 @@ public:
     [[nodiscard]] quint64 lastRedoSerial() const { return m_redo.isEmpty() ? 0 : m_redo.last().serial; }
     bool redo();
 
-    // Rigs older versions made of RAF 3D's own layers and that could not
+    // Rigs older versions made of SpatialAe's own layers and that could not
     // become single rigs (docs/decisions/0002). Their values are read from
     // the layers at the playhead; changes are written to the layers.
     [[nodiscard]] bool isNative(const QString &id) const { return m_native.contains(id); }
@@ -250,7 +250,7 @@ public:
     void updatePath(const camera::CameraPath &path, const QString &mergeKey);
     // The keys a commit writes for the path (the comp's frames and default zoom).
     [[nodiscard]] camera::PathKeys keysOf(const camera::CameraPath &path) const;
-    // The camera on the path at comp time `seconds`, in RAF world space, as
+    // The camera on the path at comp time `seconds`, in SpatialAe world space, as
     // After Effects shows a two-node camera with these values (the rig's
     // keyed progress, if any, is not applied: see pose()).
     [[nodiscard]] camera::RigPose pathPose(const camera::CameraPath &path, double seconds) const;
@@ -316,7 +316,7 @@ private:
     void pathEdited(const QString &id, bool list);
     void drawPaths();
     camera::CameraPath *editablePath(const QString &id, QString *why);
-    // A preset's path from a camera pose (RAF world), starting at `start`
+    // A preset's path from a camera pose (SpatialAe world), starting at `start`
     // (NaN: the playhead), kept inside the comp (camera::fitPathSpan);
     // nothing without a comp.
     [[nodiscard]] std::optional<camera::CameraPath> presetPathFrom(const camera::RigPose &pose,
@@ -351,4 +351,4 @@ private:
     bool m_dirty = false;
 };
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

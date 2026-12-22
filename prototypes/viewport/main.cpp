@@ -1,6 +1,6 @@
-// RAF 3D viewport feasibility prototype.
+// SpatialAe viewport feasibility prototype.
 //
-//   RAF3D_ViewportPrototype.exe [--smoke-test] [--benchmark <report.md>]
+//   SpatialAe_ViewportPrototype.exe [--smoke-test] [--benchmark <report.md>]
 //                               [--vsync-off] [--backend d3d11|d3d12|vulkan|opengl]
 //                               [--log-stderr]
 
@@ -15,13 +15,13 @@
 #include <QtQuick3D/QQuick3D>
 #include <QtQuickControls2/QQuickStyle>
 
-using raf3d::diagnostics::Logging;
-using raf3d::diagnostics::LoggingOptions;
+using spatialae::diagnostics::Logging;
+using spatialae::diagnostics::LoggingOptions;
 
 int main(int argc, char *argv[])
 {
-    QCoreApplication::setOrganizationName(QStringLiteral("RAF3D"));
-    QCoreApplication::setApplicationName(QStringLiteral("RAF 3D Viewport Prototype"));
+    QCoreApplication::setOrganizationName(QStringLiteral("SpatialAe"));
+    QCoreApplication::setApplicationName(QStringLiteral("SpatialAe Viewport Prototype"));
 
     // Parse before QGuiApplication: surface format and graphics API must be
     // chosen before the first window exists.
@@ -68,7 +68,7 @@ int main(int argc, char *argv[])
     if (!benchmarkOutput.isEmpty() && !qEnvironmentVariableIsSet("QSG_RHI_PROFILE"))
         qputenv("QSG_RHI_PROFILE", "1");
 
-    raf3d::proto::PerfProbe::configure(benchmarkOutput, parser.isSet(smokeOpt), vsyncOff);
+    spatialae::proto::PerfProbe::configure(benchmarkOutput, parser.isSet(smokeOpt), vsyncOff);
 
     QQuickStyle::setStyle(QStringLiteral("Fusion"));
     QGuiApplication app(argc, argv);
@@ -85,7 +85,7 @@ int main(int argc, char *argv[])
     engine.setOutputWarningsToStandardError(false);
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
-    engine.loadFromModule("RAF3D.ViewportPrototype", "Main");
+    engine.loadFromModule("SpatialAe.ViewportPrototype", "Main");
     if (engine.rootObjects().isEmpty())
         return 1;
 

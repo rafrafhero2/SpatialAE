@@ -3,7 +3,7 @@
 #include <QtCore/QList>
 #include <QtCore/QString>
 
-namespace raf3d::shortcuts {
+namespace spatialae::shortcuts {
 
 // Where a command's keys work. Application keys work everywhere; a panel's
 // keys only while that panel has the keyboard, and there they win over an
@@ -30,4 +30,4 @@ struct Command
 [[nodiscard]] QString scopeId(Scope scope);
 [[nodiscard]] QString scopeLabel(Scope scope);
 
-} // namespace raf3d::shortcuts
+} // namespace spatialae::shortcuts

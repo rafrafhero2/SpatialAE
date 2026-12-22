@@ -3,7 +3,7 @@
 #include "BridgeCommon.h"
 #include "Json.h"
 
-namespace raf3d::bridge {
+namespace spatialae::bridge {
 
 // ae.readComp (docs/ipc-protocol.md): reads one composition, default the
 // active one, at its current time. Read-only.
@@ -27,4 +27,4 @@ ipc::Json readComp(const ipc::Json &params);
 // comp) does not exist. Main thread only. Read-only.
 ipc::Json compState(const ipc::Json &params);
 
-} // namespace raf3d::bridge
+} // namespace spatialae::bridge

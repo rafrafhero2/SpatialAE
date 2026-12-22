@@ -12,14 +12,14 @@
 #include <compare>
 #include <optional>
 
-namespace raf3d::sync {
+namespace spatialae::sync {
 
-// Pending changes to one After Effects composition, made in RAF 3D and
+// Pending changes to one After Effects composition, made in SpatialAe and
 // committed to AE as one ae.applyEdits transaction (docs/ipc-protocol.md).
 //
 // Edits are kept in AE terms (AE units, the AE property the user changed),
-// not as RAF transforms: AE splits rotation over Orientation and X/Y/Z
-// Rotation, and only the property the user touched may change. The RAF 3D
+// not as SpatialAe transforms: AE splits rotation over Orientation and X/Y/Z
+// Rotation, and only the property the user touched may change. The SpatialAe
 // scene is a preview: preview() applies the edits to the last read and
 // AeSceneImport turns that into the scene, through the same centralized
 // conversion as a read.
@@ -38,12 +38,12 @@ namespace raf3d::sync {
 // - A property with keyframes is never given a static value: a value change
 //   becomes a keyframe at the comp's current time, as in AE.
 // - Separated Position is edited per dimension.
-// - The commit carries what RAF 3D read ("expect"); if AE changed since,
+// - The commit carries what SpatialAe read ("expect"); if AE changed since,
 //   the Bridge writes nothing (conflict) and AE's change wins.
 // - After a commit, verify() compares a fresh read with what was asked and
-//   with everything RAF 3D did not touch.
+//   with everything SpatialAe did not touch.
 
-// The properties RAF 3D writes.
+// The properties SpatialAe writes.
 enum class AeEditProperty {
     Position,
     AnchorPoint, // the Point of Interest on cameras and lights
@@ -112,7 +112,7 @@ struct AeValueRange
     bool integer = false; // switches: 0 or 1
 };
 AeValueRange aeEditValueRange(AeEditProperty p);
-// A layer-wide flag RAF 3D edits.
+// A layer-wide flag SpatialAe edits.
 enum class AeLayerSwitch { Video, Locked };
 
 struct AeTarget
@@ -151,7 +151,7 @@ enum class AeParentMode {
     // AEGP_SetLayerParent: the layer keeps its Position/Rotation/Scale values,
     // so it moves with its new parent (measured in AE 26.3).
     KeepValues,
-    // RAF 3D also writes the values that keep the layer where it is, as
+    // SpatialAe also writes the values that keep the layer where it is, as
     // AE's parent pick whip does. Refused when they cannot be exact.
     KeepPosition,
 };
@@ -189,7 +189,7 @@ struct AeRebaseResult
     QStringList dropped;     // stale: the layer, or a parent it named, is gone
     QStringList conflicts;   // new conflicts (AeEditSession::conflicts() lists all)
     QStringList alreadyInAe; // AE now holds exactly what the edit asked for: dropped as done
-    bool undoCleared = false; // RAF 3D's undo history named something AE changed
+    bool undoCleared = false; // SpatialAe's undo history named something AE changed
     [[nodiscard]] bool empty() const { return dropped.isEmpty() && conflicts.isEmpty() && alreadyInAe.isEmpty(); }
 };
 
@@ -198,7 +198,7 @@ struct AeVerification
     bool ok = false;
     int checked = 0;
     QStringList notApplied; // a requested change is not what AE holds
-    QStringList unexpected; // something RAF 3D did not change differs
+    QStringList unexpected; // something SpatialAe did not change differs
 };
 
 class AeEditSession
@@ -216,7 +216,7 @@ public:
     // A value at the comp's current time: static properties get the value,
     // keyed ones a keyframe at the current time.
     QString setValue(const AeTarget &target, const QList<double> &value);
-    // The time setValue() keys keyed properties at: RAF 3D's playhead.
+    // The time setValue() keys keyed properties at: SpatialAe's playhead.
     // Unset: the comp's current time as read. Not part of the edits (no
     // undo step); a new read keeps it.
     void setEditTime(std::optional<AeTime> time) { m_editTime = time; }
@@ -229,7 +229,7 @@ public:
     QString setInterpolation(const AeTarget &target, AeTime time, const AeKeyInterpolation &interpolation);
     QString setParent(qint64 layerId, qint64 parentId, AeParentMode mode);
     // The layer's name. An empty name is refused (AE then shows the source
-    // name, which RAF 3D cannot set back reliably).
+    // name, which SpatialAe cannot set back reliably).
     QString setName(qint64 layerId, const QString &name);
     // The span of a layer still to be created (a trimmed camera rig): exact
     // comp times on frames, inside the comp.
@@ -258,7 +258,7 @@ public:
         return static_cast<int>(m_state.created.size() - m_state.native.size());
     }
 
-    // --- Native layers (docs/decisions/0002, D1): RAF 3D's own layers (camera
+    // --- Native layers (docs/decisions/0002, D1): SpatialAe's own layers (camera
     // rig parts, control nulls), held as new layers that plan() never sends.
     // Edits, undo and redo treat them like any layer; a new read of the same
     // comp (setBase) and discard() keep them as they are; editCount(),
@@ -272,14 +272,14 @@ public:
     // Nulls get Anchor Point 0 (they pivot on their Position); a camera is
     // two-node (aims at its Point of Interest) or one-node.
     // `tags` (each starting with kNativeTagPrefix) are kept in the layer's
-    // flags: what the layer is to RAF 3D (a rig part, ...).
-    static constexpr const char *kNativeTagPrefix = "raf:";
+    // flags: what the layer is to SpatialAe (a rig part, ...).
+    static constexpr const char *kNativeTagPrefix = "spatialae:";
     // separatePosition: X, Y and Z Position are separate properties (each
     // keyed on its own, as AE's "Separate Dimensions").
     QString createNativeLayer(AeNewLayerKind kind, const QString &name, qint64 id, bool twoNodeCamera = true,
                               const QStringList &tags = {}, bool separatePosition = false);
     // Replaces a layer's tags, as one undo step: a native layer's, or an
-    // After Effects layer's (a rig committed to AE: the tags are RAF 3D's
+    // After Effects layer's (a rig committed to AE: the tags are SpatialAe's
     // own, shown in preview() flags, never sent to AE).
     QString setNativeTags(qint64 id, const QStringList &tags);
     // The tags of After Effects layers, and setting them all (loading a
@@ -294,8 +294,8 @@ public:
     QString deleteLayers(const QList<qint64> &ids);
     [[nodiscard]] bool isDeleted(qint64 layerId) const { return m_state.deleted.contains(layerId); }
     [[nodiscard]] int nativeLayerCount() const { return static_cast<int>(m_state.native.size()); }
-    // Native layers the commit sends: all but RAF 3D's model layers
-    // (assets::kModelTag), which stay in RAF 3D.
+    // Native layers the commit sends: all but SpatialAe's model layers
+    // (assets::kModelTag), which stay in SpatialAe.
     [[nodiscard]] int committableNativeCount() const;
     // This session as the commit sends it: every native layer becomes a new
     // layer with all its values, keys and parent as edits (docs/decisions/
@@ -375,7 +375,7 @@ public:
     // The ae.applyEdits request. `label` names the AE undo step.
     [[nodiscard]] AeCommitPlan plan(const QString &label) const;
     // Compares a read made after the commit with the request and with
-    // everything RAF 3D did not change.
+    // everything SpatialAe did not change.
     // `created` maps the temporary ids of new layers to the ids After
     // Effects gave them (the ae.applyEdits result's "created").
     [[nodiscard]] AeVerification verify(const AeCompSnapshot &after,
@@ -411,7 +411,7 @@ public:
     // Why plan() may not be committed now (conflicts), or empty.
     [[nodiscard]] QString whyNotCommittable() const;
 
-    // --- Recovery (RAF 3D closing or crashing with edits pending): the base
+    // --- Recovery (SpatialAe closing or crashing with edits pending): the base
     // read, the edits and their conflicts as JSON, and back. importEdits
     // replays each edit through the same checks as a new edit on that base;
     // the caller then rebases onto a fresh read, which finds what AE changed
@@ -419,7 +419,7 @@ public:
     [[nodiscard]] QJsonObject exportEdits() const;
     QStringList importEdits(const QJsonObject &json, QString *error = nullptr);
 
-    // Limits RAF 3D writes (the Bridge uses the same).
+    // Limits SpatialAe writes (the Bridge uses the same).
     static constexpr double kMaxCoordinate = 1.0e6;
     static constexpr double kMaxScale = 1.0e5;
     static constexpr double kMaxAngle = 1.0e6;
@@ -440,7 +440,7 @@ private:
         QList<AeLayer> created; // new layers, oldest first (negative ids)
         QSet<qint64> native;    // created layers that are native (kept, never committed)
         QSet<qint64> deleted;   // After Effects layers the commit deletes
-        QMap<qint64, QStringList> tags; // RAF 3D tags of After Effects layers
+        QMap<qint64, QStringList> tags; // SpatialAe tags of After Effects layers
     };
     // The state without native layers and the edits on them.
     [[nodiscard]] State withoutNative() const;
@@ -492,4 +492,4 @@ private:
     QMap<SettingKey, QString> m_settingConflicts; // name, switches, order -> what AE changed
 };
 
-} // namespace raf3d::sync
+} // namespace spatialae::sync

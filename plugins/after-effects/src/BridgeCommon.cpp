@@ -8,7 +8,7 @@
 #include <cstdio>
 #include <mutex>
 
-namespace raf3d::bridge {
+namespace spatialae::bridge {
 
 Suites g_suites;
 
@@ -22,7 +22,7 @@ void openLog()
     wchar_t temp[MAX_PATH + 1] = {};
     const DWORD n = GetTempPathW(MAX_PATH + 1, temp);
     std::wstring dir = (n > 0 && n <= MAX_PATH) ? std::wstring(temp, n) : std::wstring(L".\\");
-    dir += L"RAF3D";
+    dir += L"SpatialAe";
     CreateDirectoryW(dir.c_str(), nullptr);
     std::lock_guard lock(g_logMutex);
     g_logPath = dir + L"\\ae-bridge.log";
@@ -99,4 +99,4 @@ QuietErrors::~QuietErrors()
         g_suites.util->AEGP_EndQuietErrors(FALSE, &m_state);
 }
 
-} // namespace raf3d::bridge
+} // namespace spatialae::bridge

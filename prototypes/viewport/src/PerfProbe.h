@@ -11,7 +11,7 @@
 
 #include <QtQuick/QQuickWindow>
 
-namespace raf3d::proto {
+namespace spatialae::proto {
 
 // Measurement helpers for the prototype: high-resolution timing, frame
 // interval capture (frameSwapped), process memory and GPU identification.
@@ -61,4 +61,4 @@ private:
     double m_lastFrameMs = -1.0;
 };
 
-} // namespace raf3d::proto
+} // namespace spatialae::proto

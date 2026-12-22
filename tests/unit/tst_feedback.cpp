@@ -9,7 +9,7 @@
 #include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
 
-using raf3d::ui::Feedback;
+using spatialae::ui::Feedback;
 
 namespace {
 

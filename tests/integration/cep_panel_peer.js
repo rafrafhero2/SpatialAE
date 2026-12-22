@@ -1,11 +1,11 @@
 // Test peer for tst_cepprotocol: runs the CEP panel's protocol module
 // (integration/cep/js/protocol.js) in plain Node, with fake After Effects
-// handlers, against RAF 3D's C++ listening client.
+// handlers, against SpatialAe's C++ listening client.
 //
 //   node cep_panel_peer.js <protocol.js> <pipe name>
 //
 // Prints one JSON line first: {"pipeName", "fingerprint"} for the C++ side
-// to compare with its own rules. Exits 0 after RAF 3D says goodbye, 2 on a
+// to compare with its own rules. Exits 0 after SpatialAe says goodbye, 2 on a
 // timeout.
 
 'use strict';

@@ -14,6 +14,9 @@ For each object `key`, `key.o`, `key.x`, `key.y` and `key.z` are `toWorld()` of
 the local origin and of the three unit points. The test turns them into a
 matrix.
 
+The product name in these files was updated when the app was renamed
+(2026-12-23); the measured values were not touched.
+
 ## Running
 
 In After Effects: **File > Scripts > Run Script File…**, then pick a probe.
@@ -35,25 +38,25 @@ In After Effects: **File > Scripts > Run Script File…**, then pick a probe.
 | `probe5.jsx` | `results5.json` | keyframe data and `valueAtTime()` samples: temporal ease, hold, spatial paths, orientation, separated dimensions, expression state, 29.97/23.976 frame timing |
 
 `aegp-poc-ae26.3-session1.txt` and `aegp-poc-ae26.3-session2.txt` are logs of
-the `RAF3D_IntegrationPoc` AEGP in AE 26.3. Session 1 used the first build: its
+the `SpatialAe_IntegrationPoc` AEGP in AE 26.3. Session 1 used the first build: its
 two ease FAILs came from the test passing influence as a percent (AEGP uses
 0–1), and the values printed beside the write checks are stale. Session 2 is
 the corrected build (28 PASS). See
 [docs/ae-integration-capabilities.md](../../../docs/ae-integration-capabilities.md).
 
-`ipc-live-ae26.3.txt` holds RAF 3D's `--ae-link-test` output and the
-`RAF3D_Bridge.aex` log from the live runs of the RAF 3D ↔ After Effects link
+`ipc-live-ae26.3.txt` holds SpatialAe's `--ae-link-test` output and the
+`SpatialAe_Bridge.aex` log from the live runs of the SpatialAe ↔ After Effects link
 in AE 26.3. See
 [docs/ipc-protocol.md](../../../docs/ipc-protocol.md), "Live results".
 
-`write-live-ae26.3.txt` holds RAF 3D's `--ae-write-test` output (43 PASS)
+`write-live-ae26.3.txt` holds SpatialAe's `--ae-write-test` output (43 PASS)
 against the comp built by `tests/fixtures/ae-comps/build-write-test.jsx` in
-AE 26.3, including the MEASURED lines: what AE does where RAF 3D has no rule of
+AE 26.3, including the MEASURED lines: what AE does where SpatialAe has no rule of
 its own (default interpolation of inserted keys, the value left after deleting
 every key, Orientation wrapping). See
 [docs/ae-integration-capabilities.md](../../../docs/ae-integration-capabilities.md).
 
-`aegp-suite-probe-ae26.3.txt` is the log of the `RAF3D_SuiteProbe` AEGP
+`aegp-suite-probe-ae26.3.txt` is the log of the `SpatialAe_SuiteProbe` AEGP
 (`plugins/after-effects`) in AE 26.3. It lists which SDK 27.0 suite versions AE
 provides; see [docs/ae-sdk.md](../../../docs/ae-sdk.md).
 

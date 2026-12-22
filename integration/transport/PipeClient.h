@@ -1,6 +1,6 @@
 #pragma once
 
-// Client end of the pipe, used by the RAF 3D application.
+// Client end of the pipe, used by the SpatialAe application.
 //
 // One I/O thread connects to After Effects, keeps the connection alive
 // (heartbeats), reconnects with back-off when it is lost and carries
@@ -15,7 +15,7 @@
 #include <mutex>
 #include <thread>
 
-namespace raf3d::ipc::win {
+namespace spatialae::ipc::win {
 
 struct PipeClientConfig
 {
@@ -117,4 +117,4 @@ private:
     std::vector<Message> m_events;
 };
 
-} // namespace raf3d::ipc::win
+} // namespace spatialae::ipc::win

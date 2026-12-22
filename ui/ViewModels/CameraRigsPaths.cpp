@@ -15,7 +15,7 @@
 
 Q_DECLARE_LOGGING_CATEGORY(lcRigs)
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 using camera::CameraPath;
 using camera::CameraRig;
@@ -151,7 +151,7 @@ camera::PathKeys CameraRigs::keysOf(const CameraPath &path) const
 
 camera::RigPose CameraRigs::pathPose(const CameraPath &path, double seconds) const
 {
-    return camera::pathPoseToRaf(camera::samplePath(keysOf(path), seconds), compFrame());
+    return camera::pathPoseToSpatial(camera::samplePath(keysOf(path), seconds), compFrame());
 }
 
 QVariantMap CameraRigs::path(const QString &id) const
@@ -613,9 +613,9 @@ QString CameraRigs::addPath(CameraPath path)
     path.name = r.name;
     r.path = path;
     if (!path.points.isEmpty()) { // so it leaves the path as it is: Free, looking where the path starts
-        r.position = math::aeCompPointToRaf(compFrame(), path.points.front().position);
+        r.position = math::aeCompPointToSpatial(compFrame(), path.points.front().position);
         r.lookAt = true;
-        r.target.point = math::aeCompPointToRaf(compFrame(), path.target);
+        r.target.point = math::aeCompPointToSpatial(compFrame(), path.target);
     }
     camera::clampRig(r);
     remember();
@@ -633,11 +633,11 @@ std::optional<CameraPath> CameraRigs::presetPathFrom(const camera::RigPose &pose
     if (!kind || !frame.isValid() || !pose.position.isFinite() || !pose.rotation.isFinite())
         return std::nullopt;
     camera::PresetStart from;
-    from.camera = math::rafPointToAeComp(frame, pose.position);
+    from.camera = math::spatialPointToAeComp(frame, pose.position);
     Vec3 target = pose.target;
     if (!pose.aimed || !((target - pose.position).length() >= camera::kRigMinDistance))
         target = pose.position + pose.rotation.rotate({0.0, 0.0, -1.0}) * std::max(pose.zoom, 100.0);
-    from.target = math::rafPointToAeComp(frame, target);
+    from.target = math::spatialPointToAeComp(frame, target);
     from.zoom = pose.zoom > 0.0 ? pose.zoom : m_scene.defaultCameraDistance();
     from.start = std::isfinite(start) ? start : m_scene.time();
     from.duration = std::isfinite(duration) && duration > 0.0 ? duration : 5.0;
@@ -698,8 +698,8 @@ double CameraRigs::rigPresetAmount(const QString &id, const QString &preset) con
         return 0.0;
     const camera::RigPose p = pose(*r);
     camera::PresetStart from;
-    from.camera = math::rafPointToAeComp(frame, p.position);
-    from.target = math::rafPointToAeComp(frame, p.target);
+    from.camera = math::spatialPointToAeComp(frame, p.position);
+    from.target = math::spatialPointToAeComp(frame, p.target);
     from.zoom = p.zoom;
     return camera::pathPresetDefaultAmount(*kind, from);
 }
@@ -740,7 +740,7 @@ void CameraRigs::drawPaths()
             seg(p + v[i], p + v[i + 4], c);
         }
     };
-    const auto raf = [&](const Vec3 &ae) { return math::aeCompPointToRaf(frame, ae); };
+    const auto spatial = [&](const Vec3 &ae) { return math::aeCompPointToSpatial(frame, ae); };
     for (const camera::CameraRig &rig : m_setup.rigs) {
         if (rig.mode != camera::RigMode::Path || rig.path.points.size() < 2)
             continue;
@@ -750,35 +750,35 @@ void CameraRigs::drawPaths()
         const QList<Vec3> line = camera::pathPolyline(keys, 32);
         const viewport::Rgba &color = edited ? viewport::kPathColor : viewport::kPathDimColor;
         for (qsizetype i = 0; i + 1 < line.size(); ++i)
-            seg(raf(line[i]), raf(line[i + 1]), color);
+            seg(spatial(line[i]), spatial(line[i + 1]), color);
         const double size = std::max(6.0, frame.height * 0.008);
         for (int i = 0; i < p.points.size(); ++i)
-            cross(raf(p.points[i].position), (edited && i == m_editedPoint) ? size * 2.0 : size, color);
+            cross(spatial(p.points[i].position), (edited && i == m_editedPoint) ? size * 2.0 : size, color);
         if (edited) {
             for (int i = 0; i < p.points.size(); ++i) {
                 const Vec3 at = p.points[i].position;
                 const auto [in, out] = camera::resolvedTangents(p, i);
                 if (in.length() > 1e-6) {
-                    seg(raf(at), raf(at + in), viewport::kPathHandleColor);
-                    box(raf(at + in), size * 0.5, viewport::kPathHandleColor);
+                    seg(spatial(at), spatial(at + in), viewport::kPathHandleColor);
+                    box(spatial(at + in), size * 0.5, viewport::kPathHandleColor);
                 }
                 if (out.length() > 1e-6) {
-                    seg(raf(at), raf(at + out), viewport::kPathHandleColor);
-                    box(raf(at + out), size * 0.5, viewport::kPathHandleColor);
+                    seg(spatial(at), spatial(at + out), viewport::kPathHandleColor);
+                    box(spatial(at + out), size * 0.5, viewport::kPathHandleColor);
                 }
             }
             // Where it looks: the target, or the target path.
             if (p.aim == PathAim::Target) {
-                cross(raf(p.target), size * 1.5, viewport::kPathTargetColor);
+                cross(spatial(p.target), size * 1.5, viewport::kPathTargetColor);
             } else {
                 QList<Vec3> poi;
                 for (double t = keys.start(); t <= keys.end() + 1e-9; t += std::max(1e-3, (keys.end() - keys.start()) / 96.0))
                     poi.append(camera::samplePath(keys, t).pointOfInterest);
                 for (qsizetype i = 0; i + 1 < poi.size(); ++i)
-                    seg(raf(poi[i]), raf(poi[i + 1]), viewport::kPathTargetColor);
+                    seg(spatial(poi[i]), spatial(poi[i + 1]), viewport::kPathTargetColor);
                 if (p.aim == PathAim::PerPoint)
                     for (const PathPoint &pt : p.points)
-                        box(raf(pt.target), size * 0.6, viewport::kPathTargetColor);
+                        box(spatial(pt.target), size * 0.6, viewport::kPathTargetColor);
             }
         }
         // The camera at the playhead (not for the path looked through).
@@ -788,4 +788,4 @@ void CameraRigs::drawPaths()
     }
 }
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

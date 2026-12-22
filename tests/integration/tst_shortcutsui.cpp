@@ -1,6 +1,6 @@
 // The keyboard path end to end: real key events in a window with the QML
 // parts the app uses (PanelFrame, CommandAction, CommandKeys and the
-// Keyboard Shortcuts dialog). RAF3D_SHORTCUTS_SHOT=<folder> saves pictures.
+// Keyboard Shortcuts dialog). SPATIALAE_SHORTCUTS_SHOT=<folder> saves pictures.
 
 #include "ShortcutEditor.h"
 #include "ShortcutRegistry.h"
@@ -12,10 +12,10 @@
 #include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
 
-Q_IMPORT_QML_PLUGIN(RAF3D_UIPlugin)
+Q_IMPORT_QML_PLUGIN(SpatialAe_UIPlugin)
 
-using raf3d::ui::ShortcutEditor;
-using raf3d::ui::ShortcutRegistry;
+using spatialae::ui::ShortcutEditor;
+using spatialae::ui::ShortcutRegistry;
 
 using namespace Qt::StringLiterals;
 
@@ -24,7 +24,7 @@ namespace {
 constexpr auto kWindow = R"(
 import QtQuick
 import QtQuick.Controls
-import RAF3D.UI
+import SpatialAe.UI
 ApplicationWindow {
     id: window
     required property ShortcutRegistry shortcuts
@@ -84,7 +84,7 @@ class TestShortcutsUi : public QObject
     void click(const char *name) { QTest::mouseClick(m_window, Qt::LeftButton, {}, centre(name)); }
     void shot(const char *name)
     {
-        const QString folder = qEnvironmentVariable("RAF3D_SHORTCUTS_SHOT");
+        const QString folder = qEnvironmentVariable("SPATIALAE_SHORTCUTS_SHOT");
         if (!folder.isEmpty()) {
             QTest::qWait(250);
             m_window->grabWindow().save(folder + QLatin1Char('/') + QLatin1String(name) + QStringLiteral(".png"));
@@ -146,14 +146,14 @@ private slots:
 
     void presetsSwitchWhileRunning()
     {
-        const auto *blender = raf3d::shortcuts::builtInPreset(QStringLiteral("builtin:blender"));
+        const auto *blender = spatialae::shortcuts::builtInPreset(QStringLiteral("builtin:blender"));
         m_registry->use(blender->id, blender->bindings);
         QTest::keyClick(m_window, Qt::Key_X);
         QTest::keyClick(m_window, Qt::Key_1, Qt::KeypadModifier);
         QTest::keyClick(m_window, Qt::Key_F);
         QTest::keyClick(m_window, Qt::Key_Period, Qt::KeypadModifier);
         QCOMPARE(ran(), (QStringList{u"keys.delete"_s, u"view.front"_s, u"view.frameSelection"_s}));
-        const auto &ae = raf3d::shortcuts::builtInPresets().first();
+        const auto &ae = spatialae::shortcuts::builtInPresets().first();
         m_registry->use(ae.id, ae.bindings);
     }
 
@@ -208,7 +208,7 @@ private slots:
         shot("blender");
         QTest::keyClick(m_window, Qt::Key_Escape);
         QTRY_VERIFY(!dialog->property("visible").toBool());
-        QCOMPARE(m_registry->presetId(), raf3d::shortcuts::defaultPresetId());
+        QCOMPARE(m_registry->presetId(), spatialae::shortcuts::defaultPresetId());
         // The smallest window the app allows still shows the lists.
         m_window->resize(960, 600);
         QMetaObject::invokeMethod(dialog, "open");

@@ -16,10 +16,10 @@
 #include <cmath>
 #include <optional>
 
-namespace raf3d::app {
+namespace spatialae::app {
 
 using ae::AeLink;
-using namespace raf3d::sync;
+using namespace spatialae::sync;
 
 namespace {
 
@@ -163,7 +163,7 @@ double matrixDifference(const math::Mat4 &a, const math::Mat4 &b)
 QJsonObject rawRequest(qint64 compId, const QJsonArray &ops)
 {
     return {{QStringLiteral("compId"), static_cast<double>(compId)},
-            {QStringLiteral("label"), QStringLiteral("RAF 3D write test (should be refused)")},
+            {QStringLiteral("label"), QStringLiteral("SpatialAe write test (should be refused)")},
             {QStringLiteral("ops"), ops}};
 }
 
@@ -196,7 +196,7 @@ public:
         }
         if (!r.snapshot->comp.frameDurationExact || !r.snapshot->comp.currentTimeExact) {
             m_checks.check(false, QStringLiteral("exact comp times"),
-                           QStringLiteral("the Bridge sent none: install the current RAF 3D Bridge"));
+                           QStringLiteral("the Bridge sent none: install the current SpatialAe Bridge"));
             return false;
         }
         for (const char *name : {"W Static", "W Keyed", "W Separated", "W Parent", "W Child", "W Locked",
@@ -240,7 +240,7 @@ public:
     bool commit(AeEditSession &session, const QString &what)
     {
         const int count = session.editCount();
-        const AeCommitPlan plan = session.plan(QStringLiteral("RAF 3D write test: %1").arg(what).left(63));
+        const AeCommitPlan plan = session.plan(QStringLiteral("SpatialAe write test: %1").arg(what).left(63));
         const WriteResult w = apply(m_link, plan.params);
         m_checks.check(w.ok, what + QStringLiteral(": ae.applyEdits"),
                        w.ok ? QStringLiteral("%1 edits as %2 ops, %3 applied, %4 ms")
@@ -420,7 +420,7 @@ int runAeWriteSelfTest(AeLink &link, int connectTimeoutMs)
             continue;
         const AeLayer &after = t.layer(name);
         const double diff = before.toWorld && after.toWorld ? matrixDifference(*before.toWorld, *after.toWorld) : 1e9;
-        // AE's own matrix before and after: RAF 3D's values keep the layer
+        // AE's own matrix before and after: SpatialAe's values keep the layer
         // where it was (within float noise of AE's matrices).
         checks.check(diff < 1e-3, what + QStringLiteral(": AE's world matrix is unchanged"),
                      QStringLiteral("max difference %1").arg(diff, 0, 'g', 3));
@@ -433,7 +433,7 @@ int runAeWriteSelfTest(AeLink &link, int connectTimeoutMs)
         checks.check(stale.setValue({t.id("W Static"), AeEditProperty::Position}, {1, 2, 3}).isEmpty(),
                      QStringLiteral("stale edit accepted locally"));
         t.expectRefused(QStringLiteral("edit of a value AE changed since the read"),
-                        stale.plan(QStringLiteral("RAF 3D write test conflict")).params, QStringLiteral("conflict"));
+                        stale.plan(QStringLiteral("SpatialAe write test conflict")).params, QStringLiteral("conflict"));
     }
 
     // --- 7. Refused targets and atomicity -------------------------------------
@@ -561,11 +561,11 @@ int runAeWriteSelfTest(AeLink &link, int connectTimeoutMs)
     }
 
     qCInfo(lcApp).noquote() << QStringLiteral("Write self-test %1: %2 passed, %3 failed. Each commit is one step in "
-                                              "After Effects' Edit > Undo history (\"RAF 3D write test: ...\").")
+                                              "After Effects' Edit > Undo history (\"SpatialAe write test: ...\").")
                                    .arg(checks.fail() == 0 ? QStringLiteral("PASSED") : QStringLiteral("FAILED"))
                                    .arg(checks.pass())
                                    .arg(checks.fail());
     return checks.fail() == 0 ? 0 : 1;
 }
 
-} // namespace raf3d::app
+} // namespace spatialae::app

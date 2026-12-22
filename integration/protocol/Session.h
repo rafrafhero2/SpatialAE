@@ -1,6 +1,6 @@
 #pragma once
 
-// Connection state machines for the RAF 3D <-> After Effects protocol.
+// Connection state machines for the SpatialAe <-> After Effects protocol.
 //
 // Pure logic: no I/O, no threads, no clock. The caller feeds received
 // messages and the current time (milliseconds, any monotonic origin) and
@@ -13,7 +13,7 @@
 #include <map>
 #include <set>
 
-namespace raf3d::ipc {
+namespace spatialae::ipc {
 
 // What the transport must do after a session call.
 struct SessionOutput
@@ -83,7 +83,7 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// Client (the RAF 3D application)
+// Client (the SpatialAe application)
 // ---------------------------------------------------------------------------
 
 struct ClientConfig
@@ -169,4 +169,4 @@ private:
     std::string m_closeReason;
 };
 
-} // namespace raf3d::ipc
+} // namespace spatialae::ipc

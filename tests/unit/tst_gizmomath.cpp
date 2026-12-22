@@ -4,7 +4,7 @@
 
 #include <cmath>
 
-using namespace raf3d::proto::gizmo;
+using namespace spatialae::proto::gizmo;
 
 namespace {
 

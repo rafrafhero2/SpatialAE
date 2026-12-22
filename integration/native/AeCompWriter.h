@@ -1,6 +1,6 @@
 #pragma once
 
-// Sends one edit transaction to After Effects through the RAF 3D Bridge
+// Sends one edit transaction to After Effects through the SpatialAe Bridge
 // (ae.applyEdits, docs/ipc-protocol.md) and reports its answer.
 //
 // The answer says what the Bridge wrote and read back. It is not the last
@@ -17,12 +17,12 @@
 #include <QtCore/QPointer>
 #include <QtCore/QString>
 
-namespace raf3d::ipc {
+namespace spatialae::ipc {
 class Json;
 struct Message;
-} // namespace raf3d::ipc
+} // namespace spatialae::ipc
 
-namespace raf3d::ae {
+namespace spatialae::ae {
 
 class AeRouter;
 
@@ -61,4 +61,4 @@ private:
 // Qt JSON -> protocol JSON.
 ipc::Json fromQJsonValue(const QJsonValue &value);
 
-} // namespace raf3d::ae
+} // namespace spatialae::ae

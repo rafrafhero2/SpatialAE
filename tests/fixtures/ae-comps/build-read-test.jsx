@@ -1,12 +1,12 @@
-// RAF 3D: builds compositions for testing project reading (ae.readComp).
+// SpatialAe: builds compositions for testing project reading (ae.readComp).
 //
 // Run in After Effects: File > Scripts > Run Script File, pick this file.
-// It adds two comps to the open project, in a folder "RAF 3D Read Test",
+// It adds two comps to the open project, in a folder "SpatialAe Read Test",
 // as one undo step (Edit > Undo removes them again), and opens
-// "Read Test HD" in the Composition panel. Then click Read Comp in RAF 3D.
+// "Read Test HD" in the Composition panel. Then click Read Comp in SpatialAe.
 // Nothing else in the project is changed.
 //
-// What the comps contain (and what RAF 3D should show):
+// What the comps contain (and what SpatialAe should show):
 //   Read Test HD (1920x1080, square pixels, 25 fps, current time 2 s)
 //     Camera Two-Node   two-node camera (point of interest), zoom 2000 px, DoF on
 //     Camera One-Node   one-node camera with orientation and rotation (below
@@ -19,7 +19,7 @@
 //       Card B          3D solid, keyframed position (separated dimensions)
 //     Wiggler           3D solid whose position is an expression
 //     Flyer             3D solid on a keyframed path with auto-orient along
-//                       path (RAF 3D reports it does not reproduce it)
+//                       path (SpatialAe reports it does not reproduce it)
 //     Squash Parent     3D null with scale 300/100/100
 //       Sheared         rotated child: sheared in AE, matched exactly
 //     Title             2D text layer
@@ -54,12 +54,12 @@
     }
 
     if (!app.project) {
-        alert("RAF 3D: open or create a project first.");
+        alert("SpatialAe: open or create a project first.");
         return;
     }
-    app.beginUndoGroup("RAF 3D read test comps");
+    app.beginUndoGroup("SpatialAe read test comps");
     try {
-        var folder = app.project.items.addFolder("RAF 3D Read Test");
+        var folder = app.project.items.addFolder("SpatialAe Read Test");
 
         // --- HD comp ---------------------------------------------------------------
         var c = app.project.items.addComp("Read Test HD", 1920, 1080, 1.0, 10, 25);
@@ -84,7 +84,7 @@
         badge.parent = badgeParent;
         badge.transform.position.setValue([50, 50]);
 
-        var title = c.layers.addText("RAF 3D read test");
+        var title = c.layers.addText("SpatialAe read test");
         title.name = "Title";
         title.transform.position.setValue([960, 140]);
 
@@ -170,7 +170,7 @@
 
         c.openInViewer();
     } catch (e) {
-        alert("RAF 3D read test: " + e.toString() + " (line " + e.line + ")");
+        alert("SpatialAe read test: " + e.toString() + " (line " + e.line + ")");
     } finally {
         app.endUndoGroup();
     }

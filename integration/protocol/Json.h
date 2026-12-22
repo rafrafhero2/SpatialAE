@@ -1,8 +1,8 @@
 #pragma once
 
-// Minimal JSON for the RAF 3D <-> After Effects protocol.
+// Minimal JSON for the SpatialAe <-> After Effects protocol.
 //
-// Standard C++ only (no Qt, no Windows): the same code runs inside the RAF 3D
+// Standard C++ only (no Qt, no Windows): the same code runs inside the SpatialAe
 // application and inside the AEGP plug-in, where Qt must not be loaded.
 // Parsing is strict (RFC 8259), bounded in depth and size, and never throws.
 
@@ -14,7 +14,7 @@
 #include <string_view>
 #include <vector>
 
-namespace raf3d::ipc {
+namespace spatialae::ipc {
 
 class Json
 {
@@ -91,4 +91,4 @@ struct JsonParseResult
 // UTF-8, unpaired surrogates, duplicate object keys and anything past limits.
 JsonParseResult parseJson(std::string_view text, const JsonParseLimits &limits = {});
 
-} // namespace raf3d::ipc
+} // namespace spatialae::ipc

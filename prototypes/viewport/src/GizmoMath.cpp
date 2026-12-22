@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace raf3d::proto::gizmo {
+namespace spatialae::proto::gizmo {
 
 namespace {
 constexpr float kEpsilon = 1e-6f;
@@ -97,4 +97,4 @@ float screenAngle(const QVector2D &center, const QVector2D &start, const QVector
     return -qRadiansToDegrees(std::atan2(cross, dot));
 }
 
-} // namespace raf3d::proto::gizmo
+} // namespace spatialae::proto::gizmo

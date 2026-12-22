@@ -1,10 +1,10 @@
 # Coordinate systems and camera math
 
-All After Effects ↔ RAF 3D conversion lives in two places:
+All After Effects ↔ SpatialAe conversion lives in two places:
 
 | Module | Contents |
 | --- | --- |
-| `core/Math/AeCoordinates.h` | comp frame, axis change, points, object matrices, AE transform values ↔ RAF `Transform`, rotation order, auto-orient look-at |
+| `core/Math/AeCoordinates.h` | comp frame, axis change, points, object matrices, AE transform values ↔ SpatialAe `Transform`, rotation order, auto-orient look-at |
 | `core/Math/Euler.h` | Euler angles ↔ quaternion for all six orders, solution choice, gimbal lock |
 | `core/Camera/CameraMath.h` | zoom ↔ field of view, projection to comp pixels, pixel rays, viewport projection matrix |
 
@@ -12,7 +12,7 @@ The general math conventions (column vectors, column-major storage,
 right-to-left products, `world = parentWorld · local`, the local transform
 `T(position) · R · S · T(−pivot)`, quaternions) are in
 [scene-data.md](scene-data.md#transform-conventions). Nothing outside these
-modules may convert between AE and RAF space.
+modules may convert between AE and SpatialAe space.
 
 ## Source of truth: measured in After Effects
 
@@ -21,8 +21,8 @@ taken from forum posts. Four ExtendScript probes built throwaway comps, set
 transform values, and read `toWorld()` / `toComp()` back through expressions.
 The scripts and their raw output are in
 [`tests/fixtures/ae-measurements`](../tests/fixtures/ae-measurements/README.md).
-`tst_aecoordinates` converts each measured AE frame to RAF space and requires
-it to equal the RAF world matrix composed from the converted transform values,
+`tst_aecoordinates` converts each measured AE frame to SpatialAe space and requires
+it to equal the SpatialAe world matrix composed from the converted transform values,
 to 1e-6 (frames) and 1e-5 px (projection).
 
 Mutation checks: swapping the Orientation/Rotation order makes 9 measured test
@@ -34,17 +34,17 @@ functions fail, and ignoring pixel aspect makes 3 fail.
 | --- | --- | --- | --- |
 | AE comp space | top-left corner of the comp, z = 0 | +X right, +Y **down**, +Z **away** from the viewer | comp pixels |
 | AE square space | same | same | square pixels: comp x × PAR |
-| RAF world | **comp centre**, z = 0 | +X right, +Y **up**, +Z **towards** the viewer | square pixels |
+| SpatialAe world | **comp centre**, z = 0 | +X right, +Y **up**, +Z **towards** the viewer | square pixels |
 
-Both AE and RAF are right-handed. The axis change is the 180° rotation about X,
+Both AE and SpatialAe are right-handed. The axis change is the 180° rotation about X,
 
     A = diag(1, −1, −1)
 
 which is a proper rotation (det +1). Handedness, rotation angles, and the order of
 matrix products survive the conversion, and A is its own inverse.
 
-The RAF origin is the comp centre, so AE's default camera ends up on the
-RAF +Z axis looking at the origin, and the comp plane is z = 0.
+The SpatialAe origin is the comp centre, so AE's default camera ends up on the
+SpatialAe +Z axis looking at the origin, and the comp plane is z = 0.
 
 ### Pixel aspect ratio (measured)
 
@@ -59,7 +59,7 @@ space), and parent chains. Each layer matrix as `toWorld()` reports it is
 with `S = diag(PAR, 1, 1)`. Layer local space is in comp pixels, like the comp;
 camera and light local space is square (`AeObjectSpace` in the API).
 
-RAF works in square space, so a RAF scene has no PAR distortion and the
+SpatialAe works in square space, so a SpatialAe scene has no PAR distortion and the
 viewport needs no special case. The comp frame is `CompFrame{width, height,
 pixelAspect}`; `SceneSettings::compFrame()` provides it.
 
@@ -68,26 +68,26 @@ reports 0.909090909, and the code uses whatever PAR the comp reports.
 
 ### Conversions
 
-    p_raf = A · (S · p_ae − S · c),     c = (W/2, H/2, 0)        aeCompPointToRaf
-    v_raf = A · S · v_ae                                         aeOffsetToRaf (parent-local points, vectors)
+    p_spatial = A · (S · p_ae − S · c),     c = (W/2, H/2, 0)        aeCompPointToSpatial
+    v_spatial = A · S · v_ae                                         aeOffsetToSpatial (parent-local points, vectors)
 
-    M_raf = C · M_ae · K⁻¹,    C = A · S · T(−c)                  aeWorldMatrixToRaf
+    M_spatial = C · M_ae · K⁻¹,    C = A · S · T(−c)                  aeWorldMatrixToSpatial
            K = A · S  (layers),  K = A  (cameras, lights)
 
-All of them have exact inverses (`raf…ToAe…`).
+All of them have exact inverses (`spatial…ToAe…`).
 
-## AE transform values → RAF `Transform`
+## AE transform values → SpatialAe `Transform`
 
-`aeTransformToRaf(comp, values, parenting, pointOfInterest)`:
+`aeTransformToSpatial(comp, values, parenting, pointOfInterest)`:
 
-| AE property | RAF `Transform` |
+| AE property | SpatialAe `Transform` |
 | --- | --- |
-| Position | top level: `aeCompPointToRaf(position)`; parented: `A · S · position` |
+| Position | top level: `aeCompPointToSpatial(position)`; parented: `A · S · position` |
 | Anchor Point | `pivot = A · S · anchor` |
 | Scale (%) | `scale = scale / 100` (unchanged by the axis change: A and Scale are both diagonal) |
 | Orientation + X/Y/Z Rotation | `rotation = A · R_ae · A⁻¹`, i.e. quaternion (w, x, −y, −z) |
 
-Parented objects use their parent's local space. Composing the RAF local
+Parented objects use their parent's local space. Composing the SpatialAe local
 transforms with `world = parentWorld · local` reproduces AE's `toWorld()` for:
 
 - nested parents;
@@ -117,9 +117,9 @@ transforms with `world = parentWorld · local` reproduces AE's `toWorld()` for:
 - At gimbal lock (middle angle ±90°) the first-applied angle keeps its
   reference value and the outer angle absorbs the rest.
 
-### Writing back: RAF → AE values
+### Writing back: SpatialAe → AE values
 
-`rafTransformToAe(comp, transform, parenting, reference, pointOfInterest)`
+`spatialTransformToAe(comp, transform, parenting, reference, pointOfInterest)`
 inverts the mapping. AE splits rotation over two properties, and any split is valid.
 The function:
 
@@ -145,10 +145,10 @@ Measured rule, in AE square space:
   a look-at in comp pixels misses AE's projection by 122 px).
 - When the view direction is **exactly** parallel to Y (straight up or down),
   AE uses `x = +X`. At only 1e-3 px from vertical it already uses the general
-  rule. RAF treats a cross-product length ≤ 1e-12 as exactly vertical.
+  rule. SpatialAe treats a cross-product length ≤ 1e-12 as exactly vertical.
 - Looking back along −Z gives `x = −X` from the general rule (measured).
 - Eye exactly on the point of interest was **not measured**: `aeLookAtQuat`
-  returns identity, and `rafTransformToAe` refuses.
+  returns identity, and `spatialTransformToAe` refuses.
 
 AE keeps property values in **single precision**: a position of 960.001 is
 stored as 960.0009765625 (visible in the measured near-vertical camera). The
@@ -158,20 +158,20 @@ conversion works in double; AE rounds to float when values are written.
 
 ### Convention
 
-A camera's RAF world matrix uses the Qt Quick 3D camera convention directly:
+A camera's SpatialAe world matrix uses the Qt Quick 3D camera convention directly:
 the camera looks down local **−Z** with **+Y up**. This follows from the axis
 change, since AE cameras look down local +Z with −Y as image-up. No extra
 rotation is needed between `SceneData` and a Qt `PerspectiveCamera`.
 
-The viewport navigation camera, a RAF camera rig, and the AE camera are
+The viewport navigation camera, a SpatialAe camera rig, and the AE camera are
 different things (CLAUDE.md §11; [architecture.md](architecture.md)). These
 functions only describe the optics of a given camera matrix.
 
 ### Camera rigs
 
-RAF 3D camera rigs (`core/Camera/CameraRig`) use the same convention: a rig's
+SpatialAe camera rigs (`core/Camera/CameraRig`) use the same convention: a rig's
 rotation is `Ry(pan) · Rx(tilt) · Rz(roll)` applied to camera-local vectors,
-in RAF world space, angles in degrees. Pan 0 looks down −Z (AE's default
+in SpatialAe world space, angles in degrees. Pan 0 looks down −Z (AE's default
 camera direction) and positive pan turns left seen from above; positive tilt
 looks up; positive roll leans the camera's up vector left. An Orbit rig's
 elevation is the opposite of its tilt (positive is above the target, looking
@@ -179,7 +179,7 @@ down). A rig's lens is an AE zoom in pixels; its angle of view and focal
 length use the formulas below and AE's 36 mm film width
 (focal length = zoom · 36 / (W · PAR)). Rigs are never converted to AE
 values except by Apply to AE camera (`sync::aeMatchCamera`), which solves
-Position, Point of Interest and X/Y/Z Rotation with `rafTransformToAe`,
+Position, Point of Interest and X/Y/Z Rotation with `spatialTransformToAe`,
 keeping Orientation.
 
 ### Zoom and field of view
@@ -196,7 +196,7 @@ horizontal FOV. Only that one comp size was measured.
 
 ### Projection (measured)
 
-For a point at camera-local RAF coordinates `(x, y, −depth)`:
+For a point at camera-local SpatialAe coordinates `(x, y, −depth)`:
 
     comp_x = W/2 + zoom · x / depth / PAR
     comp_y = H/2 − zoom · y / depth
@@ -248,7 +248,7 @@ matrix:
 pixels. For glTF:
 
     p_layer (AE)  = 512 · objectScale · diag(1, -1, -1) · p_file
-    p_object (RAF) = 512 · p_file          (objectScale taken as 1)
+    p_object (SpatialAe) = 512 · p_file          (objectScale taken as 1)
     p_world       = layer matrix · p_object
 
 `p_file` includes the file's node transforms. The file's origin, not the
@@ -256,7 +256,7 @@ centre of its box, is at the layer's Position. The layer's Scale property
 multiplies this and does not show it: a model at 100 % is 512 px per unit.
 
 **Evidence.** After Effects saves a model's bounds and Model Settings with the
-project (not a documented format: used here to measure, never read by RAF 3D).
+project (not a documented format: used here to measure, never read by SpatialAe).
 In two saved projects, against bounds computed from the glTF files:
 
 | Model | glTF size (units) | After Effects' bounds (px) | Object Scale | px per unit |
@@ -272,6 +272,6 @@ with the file origin at Position, 512 px per unit and 1/32; centred on its
 box it would be about 150 px inside the table.
 
 **Not known:** reading Object Scale through the SDK (no call in the headers;
-whether `AEGP_GetLayerMaskedBounds` reflects it is not tested: RAF 3D logs the
+whether `AEGP_GetLayerMaskedBounds` reflects it is not tested: SpatialAe logs the
 ratio), the meaning of Model Units, OBJ and FBX, and comps with non-square
 pixels.

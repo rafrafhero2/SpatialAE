@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 namespace {
 
@@ -109,4 +109,4 @@ void AppSettings::resetAll()
     setSnapScale(10.0);
 }
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

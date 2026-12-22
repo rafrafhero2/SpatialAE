@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Fails when a deployment folder breaks RAF 3D's licensing rules.
+    Fails when a deployment folder breaks SpatialAe's licensing rules.
 
 .DESCRIPTION
     Reads license-inventory.json (written by generate-third-party-notices.ps1)

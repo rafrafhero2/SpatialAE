@@ -29,14 +29,14 @@
 
 #include <optional>
 
-namespace raf3d::ae {
+namespace spatialae::ae {
 class AeRouter;
 }
-namespace raf3d::scene {
+namespace spatialae::scene {
 class SceneData;
 }
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 class SceneViewModel;
 
@@ -141,4 +141,4 @@ private:
     QStringList m_runFailures;
 };
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

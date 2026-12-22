@@ -1,4 +1,4 @@
-// RAF 3D After Effects measurement script (see README.md in this folder).
+// SpatialAe After Effects measurement script (see README.md in this folder).
 // Run in AE: File > Scripts > Run Script File. Results: results3.json next to this file.
 // Pass 3: probe2 without the parent cases, camera-safe setters: parented
 // two-node camera, look-at singularities, spot light, non-square-pixel layers.
@@ -46,7 +46,7 @@
     }
 
     if (app.project && app.project.dirty) {
-        alert("RAF 3D probe: save or close the current project first. This script replaces it with a new, unsaved project.");
+        alert("SpatialAe probe: save or close the current project first. This script replaces it with a new, unsaved project.");
         return;
     }
     app.beginSuppressDialogs();

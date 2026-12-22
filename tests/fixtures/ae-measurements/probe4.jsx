@@ -1,4 +1,4 @@
-// RAF 3D After Effects measurement script (see README.md in this folder).
+// SpatialAe After Effects measurement script (see README.md in this folder).
 // Run in AE: File > Scripts > Run Script File. Results: results4.json next to this file.
 // Pass 4: two-node camera and parented spot light in a 0.9091 PAR comp,
 // including toComp() projection of five points.
@@ -46,7 +46,7 @@
     }
 
     if (app.project && app.project.dirty) {
-        alert("RAF 3D probe: save or close the current project first. This script replaces it with a new, unsaved project.");
+        alert("SpatialAe probe: save or close the current project first. This script replaces it with a new, unsaved project.");
         return;
     }
     app.beginSuppressDialogs();

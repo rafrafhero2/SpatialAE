@@ -10,7 +10,7 @@
 
 #include <variant>
 
-namespace raf3d::scene {
+namespace spatialae::scene {
 
 using ObjectData = std::variant<std::monostate, LayerData, ModelData, CameraData, LightData>;
 
@@ -52,4 +52,4 @@ bool dataMatchesType(const ObjectData &data, ObjectType type);
 // Empty when the values are usable (finite, in range).
 QStringList validateObjectData(const ObjectData &data);
 
-} // namespace raf3d::scene
+} // namespace spatialae::scene

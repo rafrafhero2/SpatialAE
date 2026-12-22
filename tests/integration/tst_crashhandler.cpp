@@ -19,7 +19,7 @@
 
 #include <qt_windows.h>
 
-using namespace raf3d;
+using namespace spatialae;
 using diagnostics::CrashReport;
 using diagnostics::CrashReports;
 
@@ -106,7 +106,7 @@ private slots:
     {
         QFETCH(QString, reason);
         const QString how = QString::fromLatin1(QTest::currentDataTag());
-        QTemporaryDir dir(QDir::tempPath() + QStringLiteral("/raf3d-\u05d0\u05d1-XXXXXX")); // a non-ASCII user name
+        QTemporaryDir dir(QDir::tempPath() + QStringLiteral("/spatialae-\u05d0\u05d1-XXXXXX")); // a non-ASCII user name
         QVERIFY(dir.isValid());
         QProcess p;
         p.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--die"), how, dir.path()});
@@ -149,17 +149,17 @@ private slots:
             }
         };
         for (int i = 10; i < 18; ++i)
-            add(QStringLiteral("raf3d-crash-202612%1-120000").arg(i));
+            add(QStringLiteral("spatialae-crash-202612%1-120000").arg(i));
         QFile other(dir.filePath(QStringLiteral("notes.txt")));
         QVERIFY(other.open(QIODevice::WriteOnly));
         const CrashReports reports(dir.path());
         reports.prune(3);
-        QCOMPARE(QDir(dir.path()).entryList({QStringLiteral("raf3d-crash-*")}, QDir::Files).size(), 6);
+        QCOMPARE(QDir(dir.path()).entryList({QStringLiteral("spatialae-crash-*")}, QDir::Files).size(), 6);
         QVERIFY(other.exists()); // only its own files
-        QCOMPARE(reports.unseen()->name, QStringLiteral("raf3d-crash-20261217-120000"));
+        QCOMPARE(reports.unseen()->name, QStringLiteral("spatialae-crash-20261217-120000"));
         reports.markSeen(*reports.unseen());
         QVERIFY(!reports.unseen());
-        add(QStringLiteral("raf3d-crash-20261218-120000")); // a later one is news again
+        add(QStringLiteral("spatialae-crash-20261218-120000")); // a later one is news again
         QVERIFY(reports.unseen());
     }
 };
@@ -176,7 +176,7 @@ int main(int argc, char **argv)
         logging.logDirectory = args.value(3);
         logging.echoToDebugger = false;
         diagnostics::Logging::initialize(logging);
-        raf3d::app::installCrashHandler(
+        spatialae::app::installCrashHandler(
             {args.value(3), diagnostics::Logging::currentLogFilePath(), QStringLiteral("9.9 (Test)")});
         die(args.value(2));
         return 0; // a death that did not happen

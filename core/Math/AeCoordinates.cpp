@@ -4,7 +4,7 @@
 
 #include <cmath>
 
-namespace raf3d::math {
+namespace spatialae::math {
 
 namespace {
 
@@ -39,7 +39,7 @@ Mat4 inverseSquareMatrix(const CompFrame &comp)
     return Mat4::scaling({1.0 / comp.pixelAspect, 1.0, 1.0});
 }
 
-// Object-local conversion K (AE object space -> RAF object space).
+// Object-local conversion K (AE object space -> SpatialAe object space).
 Mat4 localMatrix(const CompFrame &comp, AeObjectSpace space)
 {
     return space == AeObjectSpace::Layer ? axesMatrix() * squareMatrix(comp) : axesMatrix();
@@ -59,46 +59,46 @@ bool CompFrame::isValid() const
            height > 0.0 && pixelAspect > 0.0;
 }
 
-Vec3 aeCompPointToRaf(const CompFrame &comp, const Vec3 &point)
+Vec3 aeCompPointToSpatial(const CompFrame &comp, const Vec3 &point)
 {
-    return aeAxesToRaf(toSquare(comp, point - comp.aeCenter()));
+    return aeAxesToSpatial(toSquare(comp, point - comp.aeCenter()));
 }
 
-Vec3 rafPointToAeComp(const CompFrame &comp, const Vec3 &point)
+Vec3 spatialPointToAeComp(const CompFrame &comp, const Vec3 &point)
 {
-    return fromSquare(comp, rafAxesToAe(point)) + comp.aeCenter();
+    return fromSquare(comp, spatialAxesToAe(point)) + comp.aeCenter();
 }
 
-Mat4 aeCompToRafMatrix(const CompFrame &comp)
+Mat4 aeCompToSpatialMatrix(const CompFrame &comp)
 {
     // A * S * T(-c)
     return axesMatrix() * squareMatrix(comp) * Mat4::translation(-comp.aeCenter());
 }
 
-Mat4 rafToAeCompMatrix(const CompFrame &comp)
+Mat4 spatialToAeCompMatrix(const CompFrame &comp)
 {
     // T(c) * S^-1 * A
     return Mat4::translation(comp.aeCenter()) * inverseSquareMatrix(comp) * axesMatrix();
 }
 
-Vec3 aeOffsetToRaf(const CompFrame &comp, const Vec3 &offset)
+Vec3 aeOffsetToSpatial(const CompFrame &comp, const Vec3 &offset)
 {
-    return aeAxesToRaf(toSquare(comp, offset));
+    return aeAxesToSpatial(toSquare(comp, offset));
 }
 
-Vec3 rafOffsetToAe(const CompFrame &comp, const Vec3 &offset)
+Vec3 spatialOffsetToAe(const CompFrame &comp, const Vec3 &offset)
 {
-    return fromSquare(comp, rafAxesToAe(offset));
+    return fromSquare(comp, spatialAxesToAe(offset));
 }
 
-Mat4 aeWorldMatrixToRaf(const CompFrame &comp, const Mat4 &aeWorld, AeObjectSpace space)
+Mat4 aeWorldMatrixToSpatial(const CompFrame &comp, const Mat4 &aeWorld, AeObjectSpace space)
 {
-    return aeCompToRafMatrix(comp) * aeWorld * inverseLocalMatrix(comp, space);
+    return aeCompToSpatialMatrix(comp) * aeWorld * inverseLocalMatrix(comp, space);
 }
 
-Mat4 rafWorldMatrixToAe(const CompFrame &comp, const Mat4 &rafWorld, AeObjectSpace space)
+Mat4 spatialWorldMatrixToAe(const CompFrame &comp, const Mat4 &spatialWorld, AeObjectSpace space)
 {
-    return rafToAeCompMatrix(comp) * rafWorld * localMatrix(comp, space);
+    return spatialToAeCompMatrix(comp) * spatialWorld * localMatrix(comp, space);
 }
 
 Quat aeOrientationRotationQuat(const Vec3 &orientationDegrees, const Vec3 &rotationDegrees)
@@ -122,7 +122,7 @@ Quat aeLookAtQuat(const Vec3 &eyeSquare, const Vec3 &targetSquare)
     return Quat::fromRotationColumns(x, y, z);
 }
 
-Transform aeTransformToRaf(const CompFrame &comp, const AeTransformValues &values, AeParenting parenting,
+Transform aeTransformToSpatial(const CompFrame &comp, const AeTransformValues &values, AeParenting parenting,
                            const Vec3 *pointOfInterest)
 {
     const Vec3 positionSquare = toSquare(comp, values.position);
@@ -131,15 +131,15 @@ Transform aeTransformToRaf(const CompFrame &comp, const AeTransformValues &value
         rotation = (aeLookAtQuat(positionSquare, toSquare(comp, *pointOfInterest)) * rotation).normalized();
 
     Transform t;
-    t.position = parenting == AeParenting::TopLevel ? aeCompPointToRaf(comp, values.position)
-                                                    : aeAxesToRaf(positionSquare);
-    t.rotation = aeRotationToRaf(rotation);
+    t.position = parenting == AeParenting::TopLevel ? aeCompPointToSpatial(comp, values.position)
+                                                    : aeAxesToSpatial(positionSquare);
+    t.rotation = aeRotationToSpatial(rotation);
     t.scale = values.scale / 100.0;
-    t.pivot = aeOffsetToRaf(comp, values.anchorPoint);
+    t.pivot = aeOffsetToSpatial(comp, values.anchorPoint);
     return t;
 }
 
-AeTransformResult rafTransformToAe(const CompFrame &comp, const Transform &transform, AeParenting parenting,
+AeTransformResult spatialTransformToAe(const CompFrame &comp, const Transform &transform, AeParenting parenting,
                                    const AeTransformValues &reference, const Vec3 *pointOfInterest)
 {
     AeTransformResult result;
@@ -148,13 +148,13 @@ AeTransformResult rafTransformToAe(const CompFrame &comp, const Transform &trans
         return result;
 
     AeTransformValues v;
-    v.position = parenting == AeParenting::TopLevel ? rafPointToAeComp(comp, transform.position)
-                                                    : rafOffsetToAe(comp, transform.position);
-    v.anchorPoint = rafOffsetToAe(comp, transform.pivot);
+    v.position = parenting == AeParenting::TopLevel ? spatialPointToAeComp(comp, transform.position)
+                                                    : spatialOffsetToAe(comp, transform.position);
+    v.anchorPoint = spatialOffsetToAe(comp, transform.pivot);
     v.scale = transform.scale * 100.0;
     v.orientation = reference.orientation;
 
-    Quat aeRotation = rafRotationToAe(transform.rotation.normalized());
+    Quat aeRotation = spatialRotationToAe(transform.rotation.normalized());
     if (pointOfInterest) {
         const Vec3 eye = toSquare(comp, v.position);
         const Vec3 target = toSquare(comp, *pointOfInterest);
@@ -173,4 +173,4 @@ AeTransformResult rafTransformToAe(const CompFrame &comp, const Transform &trans
     return result;
 }
 
-} // namespace raf3d::math
+} // namespace spatialae::math

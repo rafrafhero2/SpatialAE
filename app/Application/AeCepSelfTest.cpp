@@ -16,7 +16,7 @@
 #include <cmath>
 #include <optional>
 
-namespace raf3d::app {
+namespace spatialae::app {
 
 using ae::AeLink;
 using ipc::Json;
@@ -257,8 +257,8 @@ QString layerName(const AeLayer &l)
 int runAeCepSelfTest(AeLink &native, AeLink &cep)
 {
     Checks checks;
-    qCInfo(lcApp).noquote() << "CEP self-test: waiting for the RAF 3D plug-in and the RAF 3D panel "
-                               "(Window > Extensions > RAF 3D in After Effects)";
+    qCInfo(lcApp).noquote() << "CEP self-test: waiting for the SpatialAe plug-in and the SpatialAe panel "
+                               "(Window > Extensions > SpatialAe in After Effects)";
     const bool nativeUp = waitConnected(native, 20000);
     checks.check(nativeUp, QStringLiteral("native Bridge connected"), native.detail());
     const bool cepUp = waitConnected(cep, 60000);
@@ -334,9 +334,9 @@ int runAeCepSelfTest(AeLink &native, AeLink &cep)
         checks.check(identical == n.layers.size(), QStringLiteral("every layer matches"),
                      QStringLiteral("%1 of %2").arg(identical).arg(n.layers.size()));
         Checks::note(QStringLiteral("CEP reads have no toWorld matrix, no exact keyframe times (seconds only), no "
-                                    "defaultCameraDistance and no film size; RAF 3D does not edit them"));
+                                    "defaultCameraDistance and no film size; SpatialAe does not edit them"));
 
-        // The scene RAF 3D builds from each must agree.
+        // The scene SpatialAe builds from each must agree.
         const sync::AeImportResult in = sync::importAeComp(n);
         const sync::AeImportResult ic = sync::importAeComp(c);
         checks.check(in.ok() && ic.ok(), QStringLiteral("both reads import"), in.error + ic.error);
@@ -364,7 +364,7 @@ int runAeCepSelfTest(AeLink &native, AeLink &cep)
             if (ac.result.contains("notCamera"))
                 qCInfo(lcApp).noquote() << "MEASURED CompItem.activeCamera returned a camera that is not a camera layer of the comp:"
                                         << QString::fromStdString(ac.result["notCamera"].dump());
-            qCInfo(lcApp).noquote() << QStringLiteral("MEASURED active camera at %1 s: AE (CEP) says layer %2, RAF 3D's "
+            qCInfo(lcApp).noquote() << QStringLiteral("MEASURED active camera at %1 s: AE (CEP) says layer %2, SpatialAe's "
                                                       "rule picks layer %3%4")
                                            .arg(n.comp.currentTime)
                                            .arg(*layer)
@@ -405,4 +405,4 @@ int runAeCepSelfTest(AeLink &native, AeLink &cep)
     return ok ? 0 : 1;
 }
 
-} // namespace raf3d::app
+} // namespace spatialae::app

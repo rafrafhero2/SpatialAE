@@ -6,7 +6,7 @@
 #include <cmath>
 #include <limits>
 
-namespace raf3d::camera {
+namespace spatialae::camera {
 
 using anim::Interpolation;
 using anim::Keyframe;
@@ -170,4 +170,4 @@ QList<Keyframe> thinLinearKeys(const QList<Keyframe> &keys, double tolerance)
     return out;
 }
 
-} // namespace raf3d::camera
+} // namespace spatialae::camera

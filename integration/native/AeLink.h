@@ -1,6 +1,6 @@
 #pragma once
 
-// The RAF 3D application's connection to the AEGP plug-in in After Effects.
+// The SpatialAe application's connection to the AEGP plug-in in After Effects.
 //
 // Wraps the pipe client (integration/transport) for Qt code: state changes
 // and responses are delivered on the thread that owns the AeLink (the UI
@@ -20,11 +20,11 @@
 #include <memory>
 #include <string>
 
-namespace raf3d::ipc::win {
+namespace spatialae::ipc::win {
 class PipeClient;
 }
 
-namespace raf3d::ae {
+namespace spatialae::ae {
 
 Q_DECLARE_LOGGING_CATEGORY(lcAeLink)
 
@@ -41,9 +41,9 @@ public:
         std::wstring pipeName;            // empty: the default pipe of this logon session
         bool requireAfterEffects = true;  // false only for tests: accept any server executable
         std::string clientVersion;        // sent in hello
-        // The CEP panel (docs/ipc-protocol.md, "CEP fallback"): RAF 3D creates
+        // The CEP panel (docs/ipc-protocol.md, "CEP fallback"): SpatialAe creates
         // the pipe and the panel connects; the peer must be After Effects'
-        // CEP engine, and say it is the RAF 3D CEP panel.
+        // CEP engine, and say it is the SpatialAe CEP panel.
         bool cepPanel = false;
     };
 
@@ -103,4 +103,4 @@ private:
     quint64 m_connections = 0;
 };
 
-} // namespace raf3d::ae
+} // namespace spatialae::ae

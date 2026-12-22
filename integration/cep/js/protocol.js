@@ -1,18 +1,18 @@
-// RAF 3D CEP panel: the protocol side (docs/ipc-protocol.md, "CEP fallback").
+// SpatialAe CEP panel: the protocol side (docs/ipc-protocol.md, "CEP fallback").
 //
-// The panel plays the server role of the RAF 3D <-> After Effects protocol,
-// exactly as the native Bridge does: RAF 3D sends hello and heartbeats, the
-// panel answers. Only the direction of the pipe differs: RAF 3D creates
-// \\.\pipe\raf3d-cep-v1-<user> and the panel connects to it.
+// The panel plays the server role of the SpatialAe <-> After Effects protocol,
+// exactly as the native Bridge does: SpatialAe sends hello and heartbeats, the
+// panel answers. Only the direction of the pipe differs: SpatialAe creates
+// \\.\pipe\spatialae-cep-v1-<user> and the panel connects to it.
 //
 // This module has no CEP or After Effects dependency, so it runs (and is
 // tested) in plain Node: tests/integration/cep_protocol_test.js runs it
-// against RAF 3D's C++ listening client. Methods that need After Effects are
+// against SpatialAe's C++ listening client. Methods that need After Effects are
 // passed in as async handlers.
 
 'use strict';
 
-const PROTOCOL_NAME = 'raf3d-ae';
+const PROTOCOL_NAME = 'spatialae-ae';
 const PROTOCOL_VERSION = 1;
 const MIN_PROTOCOL_VERSION = 1;
 const MAX_FRAME_BYTES = 1024 * 1024;
@@ -21,10 +21,10 @@ const HANDSHAKE_TIMEOUT_MS = 3000;
 const CLIENT_SILENCE_TIMEOUT_MS = 8000;
 const HEARTBEAT_INTERVAL_MS = 2000;
 const HOST_DISPATCH_TIMEOUT_MS = 4000;
-const CLIENT_NAME = 'RAF 3D';
-const SERVER_NAME = 'RAF 3D CEP Panel';
+const CLIENT_NAME = 'SpatialAe';
+const SERVER_NAME = 'SpatialAe CEP Panel';
 
-// Same rule as raf3d::ipc::win::cepPipeNameFor (PipeConnection.cpp): each
+// Same rule as spatialae::ipc::win::cepPipeNameFor (PipeConnection.cpp): each
 // UTF-16 unit of the user name, ASCII letters lowercased, digits and . _ -
 // kept, anything else '_'.
 function pipeNameFor(userName) {
@@ -36,7 +36,7 @@ function pipeNameFor(userName) {
             out += String.fromCharCode(c);
         else out += '_';
     }
-    return '\\\\.\\pipe\\raf3d-cep-v1-' + out;
+    return '\\\\.\\pipe\\spatialae-cep-v1-' + out;
 }
 
 // --- Framing: 4-byte little-endian length, then UTF-8 JSON -----------------
@@ -159,7 +159,7 @@ function validate(text) {
 
 // --- The server session over one connection ---------------------------------
 
-// One connection to RAF 3D. `handlers` maps method names to
+// One connection to SpatialAe. `handlers` maps method names to
 // async (params) => result; a thrown ProtocolError becomes that error
 // response, anything else host_error.
 class Session {
@@ -175,13 +175,13 @@ class Session {
         this.client = null;
         socket.on('data', (chunk) => this.onData(chunk));
         socket.on('error', (e) => this.close('pipe error: ' + e.message, false));
-        socket.on('close', () => this.close('RAF 3D closed the connection', false));
+        socket.on('close', () => this.close('SpatialAe closed the connection', false));
         this.handshakeTimer = setTimeout(() => this.close('no hello within ' + HANDSHAKE_TIMEOUT_MS + ' ms', true),
             HANDSHAKE_TIMEOUT_MS);
         this.lastReceived = Date.now();
         this.silenceTimer = setInterval(() => {
             if (Date.now() - this.lastReceived > CLIENT_SILENCE_TIMEOUT_MS)
-                this.close('RAF 3D went silent', true);
+                this.close('SpatialAe went silent', true);
         }, 1000);
     }
 
@@ -252,7 +252,7 @@ class Session {
         }
         this.lastPeerId = m.id;
         if (m.kind === 'event') {
-            if (m.method === 'goodbye') this.close('RAF 3D said goodbye: ' + ((m.params && m.params.reason) || ''), false);
+            if (m.method === 'goodbye') this.close('SpatialAe said goodbye: ' + ((m.params && m.params.reason) || ''), false);
             return;
         }
         if (m.kind === 'response') return; // the panel sends no requests
@@ -297,7 +297,7 @@ class Session {
         if (!c || typeof c.name !== 'string' || typeof c.version !== 'string' || !Number.isInteger(c.pid) || c.pid < 1)
             return reject('invalid_params', 'hello needs client {"name": string, "version": string, "pid": integer}',
                 'malformed hello');
-        // RAF 3D created the pipe with a current-user DACL as the first
+        // SpatialAe created the pipe with a current-user DACL as the first
         // instance; Node cannot ask which process serves a pipe, so the name
         // is the only further check here (docs/ipc-protocol.md).
         if (c.name !== CLIENT_NAME)
@@ -349,8 +349,8 @@ class Session {
     }
 }
 
-// Connects to RAF 3D's pipe and reconnects whenever the connection ends
-// (RAF 3D not running yet, closed, restarted). One connection at a time.
+// Connects to SpatialAe's pipe and reconnects whenever the connection ends
+// (SpatialAe not running yet, closed, restarted). One connection at a time.
 class PanelServer {
     constructor(options) {
         this.options = options; // {pipeName, serverInfo, hostInfo, handlers, net, log, onState}
@@ -395,7 +395,7 @@ class PanelServer {
         const socket = this.options.net.connect(this.options.pipeName);
         let opened = false;
         socket.once('error', (e) => {
-            if (!opened) this.retry(e.code === 'ENOENT' ? 'RAF 3D is not running' : e.message);
+            if (!opened) this.retry(e.code === 'ENOENT' ? 'SpatialAe is not running' : e.message);
         });
         socket.once('connect', () => {
             opened = true;

@@ -1,6 +1,6 @@
 # SceneData
 
-`SceneData` (`core/Scene/`) is the authoritative scene inside RAF 3D. It is plain
+`SceneData` (`core/Scene/`) is the authoritative scene inside SpatialAe. It is plain
 C++ on Qt Core only: no QML, no renderer, no After Effects. The viewport, the
 UI and the AE integration read it and change it through its API; none of them
 own scene state.
@@ -74,8 +74,8 @@ module (`core/Camera`, see [coordinate-systems.md](coordinate-systems.md)).
 
 ## Transform conventions
 
-- **Units:** square pixels. The RAF world origin is the comp centre with +Y up
-  and +Z towards the viewer; the AE ↔ RAF conversion is in
+- **Units:** square pixels. The SpatialAe world origin is the comp centre with +Y up
+  and +Z towards the viewer; the AE ↔ SpatialAe conversion is in
   [coordinate-systems.md](coordinate-systems.md).
 - **Handedness:** right-handed. Rotations follow the right-hand rule: +90° about
   +Z turns +X into +Y.
@@ -107,7 +107,7 @@ paths are allowed and preserved. A channel stores:
 - expression state.
 
 Sampling, time conversion and the measured AE interpolation rules are in
-[animation.md](animation.md). RAF 3D does not evaluate expressions.
+[animation.md](animation.md). SpatialAe does not evaluate expressions.
 
 ## Synchronization metadata
 
@@ -115,15 +115,15 @@ Sampling, time conversion and the measured AE interpolation rules are in
 `linked`, `conflict`, `missingInHost`), an opaque host revision,
 `syncedRevision` (the object revision at the last sync; an object with
 `revision != syncedRevision` has unsynced local edits) and
-`preservedHostData`, a JSON object for AE properties RAF 3D does not model, so
+`preservedHostData`, a JSON object for AE properties SpatialAe does not model, so
 they are never discarded. Setting `SyncInfo` does not count as a local edit.
 The rules for using these fields belong to the sync layer (Milestones 3–4).
 
-## File format (`raf3d.scene`, version 3)
+## File format (`spatialae.scene`, version 3)
 
 ```json
 {
-  "format": "raf3d.scene",
+  "format": "spatialae.scene",
   "version": 3,
   "nextId": 8,
   "settings": { "name": "", "width": 1920, "height": 1080, "pixelAspect": 1,
@@ -197,7 +197,7 @@ is true and absent `left` / `top` are 0, which is what version 1 and 2 meant.
 
 ## Not done yet
 
-- Using the AE ↔ RAF conversion and camera math
+- Using the AE ↔ SpatialAe conversion and camera math
   ([coordinate-systems.md](coordinate-systems.md)) from sync code.
 - Undo/redo (will be built as commands on top of this API).
 - Wiring into the application, view models and viewport.

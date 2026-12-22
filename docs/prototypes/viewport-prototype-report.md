@@ -5,7 +5,7 @@ Code: [`prototypes/viewport/`](../../prototypes/viewport). Raw benchmark: [`view
 
 ## Question and answer
 
-**Can Qt Quick 3D meet RAF 3D's editor-viewport requirements?**
+**Can Qt Quick 3D meet SpatialAe's editor-viewport requirements?**
 
 **Yes, with a known set of custom C++ pieces and workarounds.** Every capability in the brief was built
 and exercised on Qt Quick 3D's public API. Nothing found here justifies replacing the renderer.
@@ -24,7 +24,7 @@ instancing for dense helpers. Neither blocks the product.
 
 ## 1. What was built
 
-A separate executable, `RAF3D_ViewportPrototype`. It does not touch the product app. It mirrors the
+A separate executable, `SpatialAe_ViewportPrototype`. It does not touch the product app. It mirrors the
 intended architecture: **C++ owns the scene, QML renders it.**
 
 | Piece | Kind | Role |
@@ -41,7 +41,7 @@ intended architecture: **C++ owns the scene, QML renders it.**
 | `outline.vert/.frag` | Shaders | Screen-space inverted-hull selection outline |
 | `BenchmarkRunner.qml`, `SmokeTestRunner.qml` | QML | Scripted benchmark and automated end-to-end checks |
 
-Run it with: `RAF3D_ViewportPrototype.exe [--smoke-test] [--benchmark <file.md>] [--vsync-off] [--backend d3d11|d3d12|vulkan|opengl]`
+Run it with: `SpatialAe_ViewportPrototype.exe [--smoke-test] [--benchmark <file.md>] [--vsync-off] [--backend d3d11|d3d12|vulkan|opengl]`
 
 ## 2. What works (verified)
 
@@ -238,12 +238,12 @@ following frames.
 
 ```powershell
 scripts\build.ps1 -Config Release -Test
-build\windows-msvc\bin\Release\RAF3D_ViewportPrototype.exe --smoke-test --log-stderr
-build\windows-msvc\bin\Release\RAF3D_ViewportPrototype.exe --benchmark docs\prototypes\viewport-benchmark.md
+build\windows-msvc\bin\Release\SpatialAe_ViewportPrototype.exe --smoke-test --log-stderr
+build\windows-msvc\bin\Release\SpatialAe_ViewportPrototype.exe --benchmark docs\prototypes\viewport-benchmark.md
 ```
 
 Diagnostic switches (prototype only):
-- `RAF3D_BENCH_SCENARIOS` takes a JSON scenario list, for example
+- `SPATIALAE_BENCH_SCENARIOS` takes a JSON scenario list, for example
   `[{"name":"x","count":3000,"settleFrames":90,"gc":true}]`.
-- `RAF3D_BRIDGE_DELETE` selects the teardown strategy: `detach-delete` (default), `delete`, `later`,
+- `SPATIALAE_BRIDGE_DELETE` selects the teardown strategy: `detach-delete` (default), `delete`, `later`,
   `detach-later` or `chunk`.

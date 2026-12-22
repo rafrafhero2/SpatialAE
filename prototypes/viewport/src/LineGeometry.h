@@ -5,7 +5,7 @@
 #include <QtQml/qqmlregistration.h>
 #include <QtQuick3D/QQuick3DGeometry>
 
-namespace raf3d::proto {
+namespace spatialae::proto {
 
 // Line-list geometry: every two points form one segment.
 // Used for axes, camera frustums, parent links and other editor overlays.
@@ -30,4 +30,4 @@ private:
     QVariantList m_points;
 };
 
-} // namespace raf3d::proto
+} // namespace spatialae::proto

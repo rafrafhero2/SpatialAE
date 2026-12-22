@@ -5,7 +5,7 @@
 #include <QtCore/QString>
 #include <QtQml/qqmlregistration.h>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 // The snapshots or models the textured view shows, for a Repeater3D.
 // Updates row by row: an item is the same as long as its layer and file are,
@@ -45,4 +45,4 @@ private:
     QList<Item> m_items;
 };
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

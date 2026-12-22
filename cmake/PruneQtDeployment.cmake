@@ -1,4 +1,4 @@
-# Removes files windeployqt copies that RAF 3D does not use or must not ship.
+# Removes files windeployqt copies that SpatialAe does not use or must not ship.
 # Script mode:  cmake -DDEPLOY_DIR=<dir> -P PruneQtDeployment.cmake
 #
 # Why each entry is removed is documented in docs/licensing/licensing-report.md
@@ -23,7 +23,7 @@ set(_prune_paths
     qmltooling
     generic
     networkinformation
-    # Unused Qt Quick Controls styles (RAF 3D uses Fusion, falling back to Basic).
+    # Unused Qt Quick Controls styles (SpatialAe uses Fusion, falling back to Basic).
     qml/QtQuick/Controls/FluentWinUI3
     qml/QtQuick/Controls/Imagine
     qml/QtQuick/Controls/Material
@@ -64,7 +64,7 @@ set(_prune_library_globs
     Qt6QmlXmlListModel*.dll
     Qt6QuickParticles*.dll
     # Qt6QuickTimeline itself stays: Qt6Quick3DAssetUtils (model import) links
-    # to it, and RAF3D.exe does not start without it.
+    # to it, and SpatialAe.exe does not start without it.
     Qt6QuickTimelineBlendTrees*.dll
     Qt6QuickVectorImage*.dll
     Qt6Quick3DEffects*.dll

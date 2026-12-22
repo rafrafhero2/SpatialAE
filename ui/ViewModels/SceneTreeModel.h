@@ -5,7 +5,7 @@
 #include <QtCore/QAbstractItemModel>
 #include <QtQml/qqmlregistration.h>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 // The scene hierarchy as a tree for the hierarchy panel (QML TreeView).
 // Reads SceneData; holds no scene state of its own. Rows follow each
@@ -29,7 +29,7 @@ public:
         WarningRole,  // the import reported something about this object
         SelectedRole,
         EditedRole,   // has edits not yet committed to After Effects
-        ExtrudedRole, // AE extrudes it (Advanced 3D); RAF 3D shows it flat
+        ExtrudedRole, // AE extrudes it (Advanced 3D); SpatialAe shows it flat
     };
     Q_ENUM(Role)
 
@@ -65,4 +65,4 @@ private:
     QList<quint64> m_shape; // depth-first (id, parent) pairs of the scene shown
 };
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

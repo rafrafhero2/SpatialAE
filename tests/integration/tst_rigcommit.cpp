@@ -1,5 +1,5 @@
 // Committing unified camera rigs, end to end through the real pipe: the
-// view-model on one side, a stand-in for the RAF 3D Bridge on the other. The
+// view-model on one side, a stand-in for the SpatialAe Bridge on the other. The
 // stand-in holds a comp as JSON (a capture of a real one) and applies the
 // ops docs/ipc-protocol.md defines the way After Effects was seen to; it is
 // not After Effects, and proves nothing about it.
@@ -28,8 +28,8 @@
 #include <mutex>
 #include <thread>
 
-using namespace raf3d;
-using namespace raf3d::ipc::win;
+using namespace spatialae;
+using namespace spatialae::ipc::win;
 using ui::SceneViewModel;
 
 namespace {
@@ -56,14 +56,14 @@ class FakeAe
 public:
     FakeAe()
     {
-        QFile file(QString::fromUtf8(RAF3D_AE_COMPS_DIR) + QStringLiteral("/live-ae26.3-read-test-hd.json"));
+        QFile file(QString::fromUtf8(SPATIALAE_AE_COMPS_DIR) + QStringLiteral("/live-ae26.3-read-test-hd.json"));
         if (!file.open(QIODevice::ReadOnly))
             qFatal("cannot open the HD capture");
         const QJsonObject json = QJsonDocument::fromJson(file.readAll()).object();
         m_comp = json.value("comp").toObject();
         m_comp.insert("frameDurationExact", QJsonArray{1, 25});
         m_comp.insert("currentTimeExact", QJsonArray{0, 25});
-        // A saved project: RAF 3D finds its stored data by this path.
+        // A saved project: SpatialAe finds its stored data by this path.
         m_comp.insert("project", QJsonObject{{"name", "Shots.aep"}, {"path", "C:/Work/Shots.aep"}});
         for (const QJsonValue &v : json.value("layers").toArray()) {
             const QJsonObject l = v.toObject();
@@ -81,7 +81,7 @@ public:
         reindex();
         PipeServerConfig c;
         static int n = 0;
-        pipeName = (QStringLiteral("\\\\.\\pipe\\raf3d-test-rigcommit-%1-%2").arg(QCoreApplication::applicationPid()).arg(++n))
+        pipeName = (QStringLiteral("\\\\.\\pipe\\spatialae-test-rigcommit-%1-%2").arg(QCoreApplication::applicationPid()).arg(++n))
                        .toStdWString();
         c.pipeName = pipeName;
         ipc::Json server(ipc::Json::Object{});
@@ -374,7 +374,7 @@ class TestRigCommit : public QObject
     Q_OBJECT
 
 private slots:
-    void init() { QLoggingCategory::setFilterRules(QStringLiteral("raf3d.*.info=false\nraf3d.*.debug=false")); }
+    void init() { QLoggingCategory::setFilterRules(QStringLiteral("spatialae.*.info=false\nspatialae.*.debug=false")); }
 
     void commitReplaceUndoAndDelete()
     {
@@ -404,7 +404,7 @@ private slots:
         QCOMPARE(std::abs(keys[1].toObject().value("value").toDouble() - keys[0].toObject().value("value").toDouble()) > 360.0, true);
         QCOMPARE(azimuth.value("inPoint").toDouble(), 1.0);
         QCOMPARE(azimuth.value("duration").toDouble(), 3.0);
-        // RAF 3D: one rig, its keys, and only the other layers.
+        // SpatialAe: one rig, its keys, and only the other layers.
         QVERIFY(s.committed(id));
         QCOMPARE(s.model.commitCount(), 0);
         QCOMPARE(s.visibleTracks(), tracks);
@@ -483,7 +483,7 @@ private slots:
         QCOMPARE(s.model.keys()->rigTracks().size(), 3);
     }
 
-    // Rigs older versions kept as RAF 3D's own null and camera layers.
+    // Rigs older versions kept as SpatialAe's own null and camera layers.
     void olderRigsBecomeSingleRigs()
     {
         camera::CameraRig orbit;
@@ -515,7 +515,7 @@ private slots:
             if (why.isEmpty())
                 why = sync::createNativeRig(session, held, held.target.point, comp, write);
             if (why.isEmpty()) {
-                // A null of RAF 3D's own under the Held rig's root.
+                // A null of SpatialAe's own under the Held rig's root.
                 const qint64 id = data.nextId--;
                 why = session.createNativeLayer(sync::AeNewLayerKind::Null, QStringLiteral("Prop"), id, false, {}, false);
                 for (const sync::NativeRig &r : sync::nativeRigs(session.preview()))

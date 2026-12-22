@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace raf3d::viewport {
+namespace spatialae::viewport {
 
 using math::Vec3;
 
@@ -47,4 +47,4 @@ void drawFocus(VertexList &lines, VertexList &fills, const camera::RigPose &came
         segment(nearFrame[i], farFrame[i], kFocusRangeColor);
 }
 
-} // namespace raf3d::viewport
+} // namespace spatialae::viewport

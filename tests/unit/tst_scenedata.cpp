@@ -3,11 +3,11 @@
 #include <QtCore/QRandomGenerator>
 #include <QtTest/QTest>
 
-using namespace raf3d::scene;
-using raf3d::math::Mat4;
-using raf3d::math::Quat;
-using raf3d::math::Transform;
-using raf3d::math::Vec3;
+using namespace spatialae::scene;
+using spatialae::math::Mat4;
+using spatialae::math::Quat;
+using spatialae::math::Transform;
+using spatialae::math::Vec3;
 
 namespace {
 
@@ -638,42 +638,42 @@ private slots:
     {
         SceneData scene;
         const ObjectId a = make(scene, QStringLiteral("A"));
-        raf3d::anim::Channel position;
-        position.property = QString(raf3d::anim::property::kPosition);
+        spatialae::anim::Channel position;
+        position.property = QString(spatialae::anim::property::kPosition);
         position.dimensions = 3;
-        position.kind = raf3d::anim::ChannelKind::Spatial;
-        raf3d::anim::Keyframe k0;
+        position.kind = spatialae::anim::ChannelKind::Spatial;
+        spatialae::anim::Keyframe k0;
         k0.time = 0.0;
-        k0.value = raf3d::anim::Value::vec3({0, 0, 0});
-        raf3d::anim::Keyframe k1 = k0;
+        k0.value = spatialae::anim::Value::vec3({0, 0, 0});
+        spatialae::anim::Keyframe k1 = k0;
         k1.time = 1.0;
-        k1.value = raf3d::anim::Value::vec3({100, 0, 0});
-        k1.inInterpolation = raf3d::anim::Interpolation::Hold;
+        k1.value = spatialae::anim::Value::vec3({100, 0, 0});
+        k1.inInterpolation = spatialae::anim::Interpolation::Hold;
         position.keyframes = {k0, k1};
 
-        raf3d::anim::AnimationContainer container;
+        spatialae::anim::AnimationContainer container;
         QVERIFY(container.setChannel(position));
         QCOMPARE(scene.setAnimation(a, container), SceneError::None);
-        QCOMPARE(scene.object(a)->animation.channel(raf3d::anim::property::kPosition)->keyframes.size(), 2);
+        QCOMPARE(scene.object(a)->animation.channel(spatialae::anim::property::kPosition)->keyframes.size(), 2);
 
-        raf3d::anim::Channel unordered = position;
+        spatialae::anim::Channel unordered = position;
         std::swap(unordered.keyframes[0], unordered.keyframes[1]);
         QString error;
         QVERIFY(!container.setChannel(unordered, &error));
         QVERIFY(error.contains(QStringLiteral("strictly increasing")));
 
-        raf3d::anim::Channel wrongDims = position;
-        wrongDims.keyframes[0].value = raf3d::anim::Value::scalar(1.0);
-        QVERIFY(!raf3d::anim::validateChannel(wrongDims).isEmpty());
+        spatialae::anim::Channel wrongDims = position;
+        wrongDims.keyframes[0].value = spatialae::anim::Value::scalar(1.0);
+        QVERIFY(!spatialae::anim::validateChannel(wrongDims).isEmpty());
 
-        raf3d::anim::Channel separated;
-        separated.property = QString(raf3d::anim::property::kPosition);
+        spatialae::anim::Channel separated;
+        separated.property = QString(spatialae::anim::property::kPosition);
         separated.dimensions = 3;
         separated.separated = true;
         separated.separatedKeyframes = {{}, {}, {}};
-        QVERIFY(raf3d::anim::validateChannel(separated).isEmpty());
+        QVERIFY(spatialae::anim::validateChannel(separated).isEmpty());
         separated.separatedKeyframes.removeLast();
-        QVERIFY(!raf3d::anim::validateChannel(separated).isEmpty());
+        QVERIFY(!spatialae::anim::validateChannel(separated).isEmpty());
     }
 
     // Random operations, including many that must fail, never break the

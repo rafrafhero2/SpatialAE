@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace raf3d::sync {
+namespace spatialae::sync {
 
 using math::Vec3;
 
@@ -113,7 +113,7 @@ AeTransformEdit aeMoveLayer(const scene::SceneData &scene, scene::ObjectId objec
         }
         local = inverse.mapDirection(worldOffset);
     }
-    const Vec3 ae = math::rafOffsetToAe(scene.settings().compFrame(), local);
+    const Vec3 ae = math::spatialOffsetToAe(scene.settings().compFrame(), local);
     const int dimensions = flatLayer(layer) ? 2 : 3;
     r.error = addOffset(r.changes, layer, AeEditProperty::Position, ae, dimensions);
     if (r.ok() && movePointOfInterest && aeAimsAtPointOfInterest(layer))
@@ -136,7 +136,7 @@ AeTransformEdit aeRotateLayer(const scene::SceneData &scene, scene::ObjectId obj
     const Vec3 axis = worldAxis.normalized();
 
     if (flatLayer(layer)) {
-        // AE's +Z of the layer in world space is RAF local -Z.
+        // AE's +Z of the layer in world space is SpatialAe local -Z.
         const Vec3 aeZ = (-world->column3(2)).normalized();
         const double c = axis.dot(aeZ);
         if (std::abs(c) < 0.999) {
@@ -173,7 +173,7 @@ AeTransformEdit aeRotateLayer(const scene::SceneData &scene, scene::ObjectId obj
     const Vec3 poi = layer.anchorPoint.vec3();
     const bool aimed = aeAimsAtPointOfInterest(layer);
     const math::AeTransformResult solved =
-        math::rafTransformToAe(scene.settings().compFrame(), t,
+        math::spatialTransformToAe(scene.settings().compFrame(), t,
                                parented ? math::AeParenting::Parented : math::AeParenting::TopLevel, reference,
                                aimed ? &poi : nullptr);
     if (!solved.ok) {
@@ -232,7 +232,7 @@ AeTransformEdit aeMatchCamera(const scene::SceneData &scene, scene::ObjectId obj
 
     const math::CompFrame comp = scene.settings().compFrame();
     const auto toAe = [&](const Vec3 &p) {
-        return parented ? math::rafOffsetToAe(comp, p) : math::rafPointToAeComp(comp, p);
+        return parented ? math::spatialOffsetToAe(comp, p) : math::spatialPointToAeComp(comp, p);
     };
     const bool aimed = aeAimsAtPointOfInterest(layer);
     const Vec3 poiAe = toAe(poi);
@@ -246,7 +246,7 @@ AeTransformEdit aeMatchCamera(const scene::SceneData &scene, scene::ObjectId obj
     t.rotation = rotation;
     const math::AeTransformValues reference = aeLayerTransformValues(layer);
     const math::AeTransformResult solved =
-        math::rafTransformToAe(comp, t, parented ? math::AeParenting::Parented : math::AeParenting::TopLevel,
+        math::spatialTransformToAe(comp, t, parented ? math::AeParenting::Parented : math::AeParenting::TopLevel,
                                reference, aimed ? &poiAe : nullptr);
     if (!solved.ok) {
         r.error = QStringLiteral("the view cannot be expressed in the values of \"%1\"").arg(layer.displayName());
@@ -305,4 +305,4 @@ AeTransformEdit aeScaleLayer(const AeLayer &layer, const Vec3 &factors)
     return r;
 }
 
-} // namespace raf3d::sync
+} // namespace spatialae::sync

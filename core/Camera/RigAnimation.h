@@ -21,7 +21,7 @@
 #include <functional>
 #include <optional>
 
-namespace raf3d::camera {
+namespace spatialae::camera {
 
 struct RigParam
 {
@@ -78,7 +78,7 @@ struct PathContext
 PathKeys rigPathKeys(const CameraRig &rigAtTime, const PathContext &context);
 // The comp time the path is sampled at: `seconds`, or the keyed progress.
 double rigPathTime(const CameraRig &rig, const PathKeys &keys, double seconds);
-// The camera of a rig at `seconds`, in RAF world space. A Path rig is where
+// The camera of a rig at `seconds`, in SpatialAe world space. A Path rig is where
 // After Effects shows a two-node camera with the path's keys at that time
 // (or at its keyed progress); the others are rigPose() of rigAtTime().
 RigPose rigPoseAt(const CameraRig &rig, const math::Vec3 &targetWorld, double seconds, const PathContext &context);
@@ -92,7 +92,7 @@ RigPose rigPoseAt(const CameraRig &rig, const math::Vec3 &targetWorld, double se
 // followed over time). Empty position keys when the range has no frames.
 PathKeys bakeRigKeys(const CameraRig &rig, const math::Vec3 &targetWorld, const PathContext &context, double first,
                      double last);
-// The same from any camera: `sample` gives the pose (RAF world) and focus
+// The same from any camera: `sample` gives the pose (SpatialAe world) and focus
 // at a comp time, or nothing (then nothing is baked).
 struct BakeSample
 {
@@ -102,7 +102,7 @@ struct BakeSample
 };
 PathKeys bakePoseKeys(const std::function<std::optional<BakeSample>(double)> &sample, bool depthOfField,
                       const PathContext &context, double first, double last);
-// A path pose (AE comp space) as a RAF world camera pose.
-RigPose pathPoseToRaf(const PathPose &pose, const math::CompFrame &frame);
+// A path pose (AE comp space) as a SpatialAe world camera pose.
+RigPose pathPoseToSpatial(const PathPose &pose, const math::CompFrame &frame);
 
-} // namespace raf3d::camera
+} // namespace spatialae::camera

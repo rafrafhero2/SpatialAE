@@ -4,7 +4,7 @@
 
 #include <algorithm>
 
-namespace raf3d::scene {
+namespace spatialae::scene {
 
 using math::Mat4;
 using math::Transform;
@@ -660,4 +660,4 @@ QStringList SceneData::validateIntegrity() const
     return errors;
 }
 
-} // namespace raf3d::scene
+} // namespace spatialae::scene

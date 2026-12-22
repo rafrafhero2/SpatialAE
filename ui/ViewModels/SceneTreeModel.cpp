@@ -3,9 +3,9 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonObject>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
-using namespace raf3d::scene;
+using namespace spatialae::scene;
 
 SceneTreeModel::SceneTreeModel(QObject *parent) : QAbstractItemModel(parent) {}
 
@@ -197,4 +197,4 @@ QHash<int, QByteArray> SceneTreeModel::roleNames() const
             {ExtrudedRole, "extruded"}};
 }
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

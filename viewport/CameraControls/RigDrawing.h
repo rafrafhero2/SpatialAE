@@ -1,6 +1,6 @@
 #pragma once
 
-// How the viewport shows a RAF 3D camera rig: drawn in its own color, so it
+// How the viewport shows a SpatialAe camera rig: drawn in its own color, so it
 // is never mistaken for an After Effects camera.
 //
 //   a frustum to a fixed fraction of the zoom distance (as AE cameras are
@@ -12,7 +12,7 @@
 #include "Math/AeCoordinates.h"
 #include "Scene/SceneDrawing.h"
 
-namespace raf3d::viewport {
+namespace spatialae::viewport {
 
 inline constexpr Rgba kRigColor{0.27f, 0.82f, 0.74f, 1.0f};
 inline constexpr Rgba kRigTargetColor{0.55f, 0.92f, 0.86f, 1.0f};
@@ -29,4 +29,4 @@ void drawCameraRig(VertexList &lines, const camera::RigPose &pose, const math::C
                    double frustumFraction = 0.12, const Rgba &color = kRigColor,
                    const Rgba &targetColor = kRigTargetColor);
 
-} // namespace raf3d::viewport
+} // namespace spatialae::viewport

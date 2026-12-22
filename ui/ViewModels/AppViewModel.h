@@ -8,16 +8,16 @@
 #include <QtCore/QString>
 #include <QtQml/qqmlregistration.h>
 
-namespace raf3d::ae {
+namespace spatialae::ae {
 class AeLink;
 }
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 // Application-level view model: the single entry point the editor shell uses
 // to read application information and to report problems.
 //
-// Created and owned by C++ (raf3d::app::Application) and handed to Main.qml as
+// Created and owned by C++ (spatialae::app::Application) and handed to Main.qml as
 // a required property. QML cannot instantiate it.
 class AppViewModel final : public QObject
 {
@@ -120,4 +120,4 @@ private:
     bool m_diagnosticsEnabled = false;
 };
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

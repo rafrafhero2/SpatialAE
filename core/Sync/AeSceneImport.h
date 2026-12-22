@@ -8,7 +8,7 @@
 #include <QtCore/QList>
 #include <QtCore/QString>
 
-namespace raf3d::sync {
+namespace spatialae::sync {
 
 struct AeImportIssue
 {
@@ -18,7 +18,7 @@ struct AeImportIssue
     QString message;
 };
 
-// RAF's world matrix of an object compared with After Effects' own
+// SpatialAe's world matrix of an object compared with After Effects' own
 // layer-to-comp matrix (AEGP_GetLayerToWorldXform) at the read time.
 struct AeMatrixCheck
 {
@@ -56,11 +56,11 @@ inline constexpr double kMatrixAxisTolerance = 1e-5;
 // Builds a scene from an After Effects comp.
 //
 // - One object per layer, in AE order, children under their AE parent.
-// - Transforms: math::aeTransformToRaf from the AE values (post-expression,
+// - Transforms: math::aeTransformToSpatial from the AE values (post-expression,
 //   at the comp's current time). 2D layers use their 2D values (Z ignored).
 // - Every object is linked (SyncInfo::hostLayerId = AE layer id) and keeps
 //   its complete AE layer record in SyncInfo::preservedHostData, so nothing
-//   AE reported is discarded, including what RAF 3D does not model.
+//   AE reported is discarded, including what SpatialAe does not model.
 // - Animation is not imported: keyframed and expression-driven properties
 //   contribute only their current value, and are reported as such.
 // - Each object is checked against AE's own world matrix.
@@ -76,4 +76,4 @@ math::AeTransformValues aeLayerTransformValues(const AeLayer &layer);
 // (two-node cameras, aimed spot and parallel lights).
 bool aeAimsAtPointOfInterest(const AeLayer &layer);
 
-} // namespace raf3d::sync
+} // namespace spatialae::sync

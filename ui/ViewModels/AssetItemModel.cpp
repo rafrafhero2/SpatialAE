@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 QVariant AssetItemModel::data(const QModelIndex &index, int role) const
 {
@@ -48,4 +48,4 @@ bool AssetItemModel::sync(const QList<Item> &items)
     return changed;
 }
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

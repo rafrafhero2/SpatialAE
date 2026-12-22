@@ -3,7 +3,7 @@
 #include <array>
 #include <utility>
 
-namespace raf3d::ipc {
+namespace spatialae::ipc {
 
 namespace {
 
@@ -264,4 +264,4 @@ std::optional<std::string> FrameDecoder::next()
     return payload;
 }
 
-} // namespace raf3d::ipc
+} // namespace spatialae::ipc

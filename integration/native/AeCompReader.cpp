@@ -7,7 +7,7 @@
 
 #include <QtCore/QLoggingCategory>
 
-namespace raf3d::ae {
+namespace spatialae::ae {
 
 QJsonValue toQJsonValue(const ipc::Json &value)
 {
@@ -104,7 +104,7 @@ void AeCompReader::onPage(quint64 generation, const ipc::Message &response)
     const int layerCount = comp.value(QStringLiteral("layerCount")).toInt(-1);
     const int startIndex = page.value(QStringLiteral("startIndex")).toInt(-1);
     if (compId <= 0 || layerCount < 0 || !layers.isArray() || startIndex != m_layers.size()) {
-        fail(QStringLiteral("invalid_message"), QStringLiteral("After Effects sent a comp page RAF 3D cannot use"));
+        fail(QStringLiteral("invalid_message"), QStringLiteral("After Effects sent a comp page SpatialAe cannot use"));
         return;
     }
     if (m_pages == 0) {
@@ -154,4 +154,4 @@ void AeCompReader::fail(const QString &code, const QString &message)
     emit failed(code, message);
 }
 
-} // namespace raf3d::ae
+} // namespace spatialae::ae

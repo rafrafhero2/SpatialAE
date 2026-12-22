@@ -18,6 +18,7 @@ QtObject {
     readonly property color toolbarBackground: "#1d1d1d"  // AE: tool bar
     readonly property color surfaceSunken: "#0e0e0e"      // AE: search field and input wells
     readonly property color surfaceRaised: "#303030"      // AE: timeline layer row
+    readonly property color menuBackground: "#232323"     // derived: menus and lists over the panels
     readonly property color surfaceHover: "#3c3c3c"       // derived: hovered buttons/controls
     readonly property color rowHover: "#252525"           // derived: subtle hover for timeline/hierarchy rows
     readonly property color surfacePressed: "#4b4b4b"     // AE: selected layer row
@@ -50,7 +51,7 @@ QtObject {
     readonly property color axisX: "#e5534b"
     readonly property color axisY: "#57c26b"
     readonly property color axisZ: "#4096f3"
-    // RAF 3D camera rigs (never AE cameras): viewport::kRigColor.
+    // SpatialAe camera rigs (never AE cameras): viewport::kRigColor.
     readonly property color cameraRig: "#45d1bd"
     readonly property color cameraPath: "#fab847"
     // Focus aids (viewport only): plane (viewport::kFocusColor), peaking, and

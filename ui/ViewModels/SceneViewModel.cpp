@@ -34,9 +34,9 @@
 #include <map>
 #include <cmath>
 
-Q_LOGGING_CATEGORY(lcScene, "raf3d.scene")
+Q_LOGGING_CATEGORY(lcScene, "spatialae.scene")
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 namespace {
 constexpr int kRecoverySaveMs = 500;   // after the last change
@@ -44,7 +44,7 @@ constexpr int kRecoveryRetryMs = 5000; // after a failed save
 } // namespace
 
 using math::Vec3;
-using namespace raf3d::scene;
+using namespace spatialae::scene;
 using sync::AeEditProperty;
 using sync::AeLayer;
 using sync::AeProperty;
@@ -163,7 +163,7 @@ QString onOff(bool v)
 
 // On After Effects layers of a rig that a later commit replaced: only After
 // Effects' Undo shows them again.
-static constexpr char kReplacedTag[] = "raf:replaced";
+static constexpr char kReplacedTag[] = "spatialae:replaced";
 
 // --- SceneViewModel --------------------------------------------------------------
 
@@ -257,7 +257,7 @@ SceneViewModel::SceneViewModel(ae::AeRouter *router, StatusSink status, QObject 
 
 SceneViewModel::~SceneViewModel()
 {
-    flushNative(); // RAF 3D's own layers are never left unsaved
+    flushNative(); // SpatialAe's own layers are never left unsaved
 }
 
 QString SceneViewModel::compName() const
@@ -457,7 +457,7 @@ bool SceneViewModel::loadAeComp(const QJsonObject &data)
     sync::AeParseResult parsed = sync::parseAeComp(data, m_edits.hasBase() ? &m_edits.base() : nullptr);
     if (!parsed.snapshot) {
         qCWarning(lcScene, "comp data rejected: %s", qUtf8Printable(parsed.error));
-        setReadStatus(QStringLiteral("After Effects sent composition data RAF 3D cannot use: %1").arg(parsed.error),
+        setReadStatus(QStringLiteral("After Effects sent composition data SpatialAe cannot use: %1").arg(parsed.error),
                       true);
         if (m_commitPhase == CommitPhase::Verifying) {
             setCommitPhase(CommitPhase::None);
@@ -581,7 +581,7 @@ sync::AeCompSnapshot SceneViewModel::sampledAtPlayhead(const sync::AeCompSnapsho
 {
     m_timeNote.clear();
     if (!m_frame) {
-        // AE's layers are as read; RAF 3D's own are sampled from their keys.
+        // AE's layers are as read; SpatialAe's own are sampled from their keys.
         const bool native = std::any_of(snapshot.layers.cbegin(), snapshot.layers.cend(),
                                         [](const AeLayer &l) { return l.isNative(); });
         if (!native)
@@ -592,7 +592,7 @@ sync::AeCompSnapshot SceneViewModel::sampledAtPlayhead(const sync::AeCompSnapsho
                                                   frameTime(*m_frame));
     QStringList notes;
     if (s.expressionsNotEvaluated > 0)
-        notes << tr("%n expression(s) shown at their value at %1 (RAF 3D does not evaluate expressions)", "",
+        notes << tr("%n expression(s) shown at their value at %1 (SpatialAe does not evaluate expressions)", "",
                     s.expressionsNotEvaluated)
                      .arg(timecode(readTime(), m_scene.settings().frameRate));
     if (s.keysNotListed > 0)
@@ -663,7 +663,7 @@ bool SceneViewModel::showPreview(bool keepView, const QList<qint64> &reselectLay
     if (!m_timeOnly) {
         m_unsampled = m_edits.preview();
         if (!m_nativeStore.directory().isEmpty() || !m_nativeUuid.isEmpty())
-            m_nativeSaveTimer.start(); // RAF 3D's own layers may have changed
+            m_nativeSaveTimer.start(); // SpatialAe's own layers may have changed
     }
     sync::AeCompSnapshot snapshot = sampledAtPlayhead(m_unsampled);
     sync::AeImportResult imported = sync::importAeComp(snapshot);
@@ -978,7 +978,7 @@ QString SceneViewModel::toggleKeyAtCurrentTime(qint64 objectId, const QString &p
     // At the playhead.
     const std::optional<sync::AeTime> at = m_edits.editTime();
     if (!at)
-        return QStringLiteral("keyframes need the comp's exact time: install the current RAF 3D Bridge");
+        return QStringLiteral("keyframes need the comp's exact time: install the current SpatialAe Bridge");
     const sync::AeTime now = *at;
     for (const sync::AeKeyframe &k : m_edits.keyframes(*t)) {
         if (k.t == now)
@@ -1206,7 +1206,7 @@ QString SceneViewModel::applyLayerChanges(const AeLayer &layer, const QList<sync
         problems.removeDuplicates();
         return problems.join(QStringLiteral("; "));
     };
-    // RAF 3D's own rig layers keep their chain (docs/decisions/0002, D2).
+    // SpatialAe's own rig layers keep their chain (docs/decisions/0002, D2).
     if (!m_offsetNulls || !(layer.isCamera() || layer.isNull) || !layer.is3D || layer.isNative())
         return plain();
     const AeTarget posTarget{layer.id, AeEditProperty::Position, -1};
@@ -1699,7 +1699,7 @@ void SceneViewModel::undoEdit()
 {
     if (m_transforming || m_scrub.active)
         return;
-    // Whichever was changed last: a camera rig (RAF 3D's own) or a pending
+    // Whichever was changed last: a camera rig (SpatialAe's own) or a pending
     // After Effects edit; both when one action changed both.
     CameraRigs *rigs = m_view->rigs();
     const auto linked = [this](quint64 serial, bool rig, quint64 other) {
@@ -1753,9 +1753,9 @@ void SceneViewModel::commitEdits()
         return;
     const int count = commitCount();
     // Printable ASCII, at most 63 characters: AE's Edit menu shows it.
-    m_commitLabel = QStringLiteral("RAF 3D Edit (%1 change%2)").arg(count).arg(count == 1 ? QString() : QStringLiteral("s"));
+    m_commitLabel = QStringLiteral("SpatialAe Edit (%1 change%2)").arg(count).arg(count == 1 ? QString() : QStringLiteral("s"));
     // Unified camera rigs compile/expand into AE null hierarchies + cameras
-    // ONLY at commit time. Inside RAF 3D they always stay single layers.
+    // ONLY at commit time. Inside SpatialAe they always stay single layers.
     sync::AeEditSession expanded = m_edits;
     m_commitRigs.clear();
     m_commitDeletedRigs.clear();
@@ -1809,8 +1809,8 @@ void SceneViewModel::commitEdits()
             }
             if (pathCamId != 0) {
                 m_commitExtraTags.insert(pathCamId,
-                                         {QStringLiteral("raf:rig=") + rig.id,
-                                          QStringLiteral("raf:part=camera")});
+                                         {QStringLiteral("spatialae:rig=") + rig.id,
+                                          QStringLiteral("spatialae:part=camera")});
             }
             m_commitRigs << rig;
             if (!summary.isEmpty())
@@ -1967,7 +1967,7 @@ void SceneViewModel::finishVerification(const sync::AeCompSnapshot &after)
                      .arg(count == 1 ? QString() : QStringLiteral("s"))
                      .arg(m_commitLabel);
     } else if (!m_commitUncertain) {
-        lines << QStringLiteral("Committed (\u201c%1\u201d), but a new read differs from what RAF 3D asked: Edit > Undo "
+        lines << QStringLiteral("Committed (\u201c%1\u201d), but a new read differs from what SpatialAe asked: Edit > Undo "
                                 "in After Effects reverts the commit.")
                      .arg(m_commitLabel);
     }
@@ -1979,7 +1979,7 @@ void SceneViewModel::finishVerification(const sync::AeCompSnapshot &after)
         lines << QStringLiteral("Also changed: %1").arg(l);
     for (const QString &l : std::as_const(lines))
         qCInfo(lcScene, "commit: %s", qUtf8Printable(l));
-    // AE now holds the result; RAF 3D shows exactly that. Rig layers AE
+    // AE now holds the result; SpatialAe shows exactly that. Rig layers AE
     // created are AE layers from now on: their tags move to them, and the
     // native copies go. Those AE did not create stay native.
     QList<sync::AeLayer> stillNative;
@@ -1995,7 +1995,7 @@ void SceneViewModel::finishVerification(const sync::AeCompSnapshot &after)
     const QString bakedTag = QString::fromLatin1(sync::kBakedOutputTag);
     const auto isCommittedRigTag = [&committedRigs](const QStringList &layerTags) {
         for (const camera::CameraRig &r : committedRigs) {
-            if (layerTags.contains(QStringLiteral("raf:rig=") + r.id))
+            if (layerTags.contains(QStringLiteral("spatialae:rig=") + r.id))
                 return true;
         }
         return false;
@@ -2059,7 +2059,7 @@ void SceneViewModel::finishVerification(const sync::AeCompSnapshot &after)
         return assets::modelPathFromTags(l.flags).isEmpty();
     });
     if (notCreated > 0 && moved > 0)
-        lines << QStringLiteral("%1 camera rig layer%2 were not created; they stay in RAF 3D.")
+        lines << QStringLiteral("%1 camera rig layer%2 were not created; they stay in SpatialAe.")
                      .arg(notCreated)
                      .arg(notCreated == 1 ? QString() : QStringLiteral("s"));
     setCommitReport(lines, ok);
@@ -2086,7 +2086,7 @@ void SceneViewModel::reportRebase(const sync::AeRebaseResult &r)
     if (!r.alreadyInAe.isEmpty())
         lines << QStringLiteral("Already in After Effects, no longer pending:") << r.alreadyInAe;
     if (r.undoCleared)
-        lines << QStringLiteral("RAF 3D's undo history was cleared: it named something After Effects changed.");
+        lines << QStringLiteral("SpatialAe's undo history was cleared: it named something After Effects changed.");
     for (const QString &l : std::as_const(lines))
         qCInfo(lcScene, "sync: %s", qUtf8Printable(l));
     setCommitReport(lines, r.conflicts.isEmpty() && r.dropped.isEmpty());
@@ -2673,7 +2673,7 @@ void SceneViewModel::rebuildInspector()
     if (const auto *d = std::get_if<scene::LayerData>(&o->data)) {
         if (d->extrusionDepth > 0)
             layer << row(QStringLiteral("Extrusion"),
-                         QStringLiteral("%1 px in After Effects; shown flat in RAF 3D").arg(number(d->extrusionDepth, 1)),
+                         QStringLiteral("%1 px in After Effects; shown flat in SpatialAe").arg(number(d->extrusionDepth, 1)),
                          {QStringLiteral("extruded")}, QStringLiteral("muted"));
         if (!d->texture.isEmpty())
             layer << row(QStringLiteral("Snapshot"),
@@ -2698,8 +2698,8 @@ void SceneViewModel::rebuildInspector()
                                         : QStringLiteral("Fitted: not After Effects' size for this file type."),
                          {}, QStringLiteral("muted"));
         if (l->id < 0)
-            layer << row(QString(), QStringLiteral("A RAF 3D model layer: shown in the Textured view; it stays in "
-                                                   "RAF 3D (Commit does not send it to After Effects)."),
+            layer << row(QString(), QStringLiteral("A SpatialAe model layer: shown in the Textured view; it stays in "
+                                                   "SpatialAe (Commit does not send it to After Effects)."),
                          {}, QStringLiteral("muted"));
         if (const QString why = m_assets->layerInfo(objectId).value(QStringLiteral("modelProblem")).toString();
             !why.isEmpty())
@@ -2744,31 +2744,31 @@ void SceneViewModel::rebuildInspector()
         m_inspectorSections << section(QStringLiteral("Light options"), c);
     }
 
-    QVariantList raf;
+    QVariantList spatial;
     if (const auto world = m_scene.worldMatrix(o->id))
-        raf << row(QStringLiteral("World position"), vec(world->translationPart()), {}, QStringLiteral("muted"));
+        spatial << row(QStringLiteral("World position"), vec(world->translationPart()), {}, QStringLiteral("muted"));
     const sync::AeMatrixCheck check = m_matrixChecks.value(o->id);
     if (check.checked) {
-        raf << row(QStringLiteral("Placement"),
+        spatial << row(QStringLiteral("Placement"),
                    check.matches ? QStringLiteral("Matches AE")
                                  : QStringLiteral("Off by up to %1 px").arg(number(check.positionError, 3)),
                    {}, check.matches ? QStringLiteral("good") : QStringLiteral("warning"));
         if (!check.matches && !check.likelyCause.isEmpty())
-            raf << row(QStringLiteral("Likely cause"), check.likelyCause, {}, QStringLiteral("warning"));
+            spatial << row(QStringLiteral("Likely cause"), check.likelyCause, {}, QStringLiteral("warning"));
     } else {
-        raf << row(QStringLiteral("Placement"), QStringLiteral("Not checked (AE sent no matrix)"), {},
+        spatial << row(QStringLiteral("Placement"), QStringLiteral("Not checked (AE sent no matrix)"), {},
                    QStringLiteral("muted"));
     }
     if (flat && o->visible)
-        raf << row(QStringLiteral("Viewport"),
+        spatial << row(QStringLiteral("Viewport"),
                    QStringLiteral("Drawn on the comp plane: AE composites 2D layers flat over the 3D scene"), {},
                    QStringLiteral("muted"));
     else if (!o->visible)
-        raf << row(QStringLiteral("Viewport"), QStringLiteral("Not drawn: video switch is off"), {},
+        spatial << row(QStringLiteral("Viewport"), QStringLiteral("Not drawn: video switch is off"), {},
                    QStringLiteral("muted"));
-    m_inspectorSections << section(QStringLiteral("RAF 3D"), raf);
+    m_inspectorSections << section(QStringLiteral("SpatialAe"), spatial);
 
-    // What AE reported that RAF 3D does not model yet: kept, listed here.
+    // What AE reported that SpatialAe does not model yet: kept, listed here.
     QVariantList kept;
     const QJsonObject &rec = o->sync.preservedHostData;
     const int effects = rec.value(QStringLiteral("effectCount")).toInt();
@@ -3016,7 +3016,7 @@ QVariantList SceneViewModel::mergedPropertyRows(const QList<const AeLayer *> &la
     return out;
 }
 
-// The properties RAF 3D edits, as AE shows them, one row per property (or
+// The properties SpatialAe edits, as AE shows them, one row per property (or
 // per dimension of a separated Position).
 QVariantList SceneViewModel::transformRows(const AeLayer &l, qint64 objectId) const
 {
@@ -3431,7 +3431,7 @@ void SceneViewModel::requestActiveCamera()
         if (*layer != 0 && !fromAe.isValid())
             return;
         if (fromAe != m_activeCamera)
-            qCInfo(lcScene, "sync: After Effects' active camera (CEP) is layer %lld; RAF 3D's rule picked object %llu",
+            qCInfo(lcScene, "sync: After Effects' active camera (CEP) is layer %lld; SpatialAe's rule picked object %llu",
                    static_cast<long long>(*layer), static_cast<unsigned long long>(m_activeCamera.value));
         const bool changed = fromAe != m_activeCamera || !m_activeCameraFromAe;
         m_activeCamera = fromAe;
@@ -3465,7 +3465,7 @@ QString SceneViewModel::keepMine(int index)
     const QString why = m_edits.keepMine(all[index]);
     if (!why.isEmpty())
         return why;
-    qCInfo(lcScene, "conflict resolved, keeping the RAF 3D edit: %s", qUtf8Printable(all[index].label));
+    qCInfo(lcScene, "conflict resolved, keeping the SpatialAe edit: %s", qUtf8Printable(all[index].label));
     return edited({});
 }
 
@@ -3497,19 +3497,19 @@ QString SceneViewModel::editBlocked() const
     // Reads through the CEP panel lack exact keyframe times and AE's own
     // matrices, and the panel cannot write: edit only native reads.
     if (m_edits.hasBase() && m_edits.base().comp.record.value(QStringLiteral("adapter")).toString() == QLatin1String("cep"))
-        return QStringLiteral("editing needs the RAF 3D plug-in: After Effects is connected only through the CEP "
+        return QStringLiteral("editing needs the SpatialAe plug-in: After Effects is connected only through the CEP "
                               "panel, which reads but does not write");
     if (!m_stale.isEmpty())
         return QStringLiteral("the pending edits' comp is not available in After Effects");
     return {};
 }
 
-// --- RAF 3D's own layers (docs/decisions/0002) ------------------------------------------
+// --- SpatialAe's own layers (docs/decisions/0002) ------------------------------------------
 
 void SceneViewModel::recomputeHiddenObjects()
 {
     // Only the layers a commit made of a rig, by their exact tag, and only
-    // while RAF 3D shows that rig (or is about to delete them): never by
+    // while SpatialAe shows that rig (or is about to delete them): never by
     // name or layer type.
     m_hiddenObjects.clear();
     const CameraRigs *rigs = m_view ? m_view->rigs() : nullptr;
@@ -3536,7 +3536,7 @@ QList<qint64> SceneViewModel::aeLayersForRig(const QString &rigId) const
     QList<qint64> out;
     if (rigId.isEmpty() || !m_edits.hasBase())
         return out;
-    const QString needle = QStringLiteral("raf:rig=") + rigId;
+    const QString needle = QStringLiteral("spatialae:rig=") + rigId;
     const QMap<qint64, QStringList> tags = m_edits.aeLayerTags();
     for (const AeLayer &l : m_edits.base().layers) {
         if (l.id <= 0)
@@ -3565,7 +3565,7 @@ void SceneViewModel::reconcileCommittedRigs()
         const QList<qint64> layers = aeLayersForRig(id);
         const bool camera = std::any_of(layers.cbegin(), layers.cend(), [&](qint64 l) {
             const QStringList t = tags.value(l);
-            return t.contains(QLatin1String("raf:part=camera")) && !t.contains(QLatin1String(kReplacedTag));
+            return t.contains(QLatin1String("spatialae:part=camera")) && !t.contains(QLatin1String(kReplacedTag));
         });
         if (rigs->find(id) ? !camera : layers.isEmpty())
             gone << id;
@@ -3636,14 +3636,14 @@ void SceneViewModel::loadNative()
             m_nativeNextId = data->nextId;
             m_nativeSaved = nativeBytes(nullptr);
             if (!why.isEmpty())
-                m_nativeProblem = tr("RAF 3D's layers of this comp were restored from their backup: %1").arg(why);
+                m_nativeProblem = tr("SpatialAe's layers of this comp were restored from their backup: %1").arg(why);
             qCInfo(lcScene, "native: %d layers of comp %s loaded (%s)", static_cast<int>(data->layers.size()),
                    qUtf8Printable(m_edits.base().comp.name), qUtf8Printable(uuid));
         } else {
             m_edits.setNativeLayers({});
             m_edits.setAeLayerTags({});
             m_nativeUnreadable = true;
-            m_nativeProblem = tr("RAF 3D's layers of this comp could not be read: %1").arg(why);
+            m_nativeProblem = tr("SpatialAe's layers of this comp could not be read: %1").arg(why);
             qCWarning(lcScene, "native: %s", qUtf8Printable(m_nativeProblem));
         }
     }
@@ -3680,7 +3680,7 @@ void SceneViewModel::flushNative()
     d.savedAt = QDateTime::currentDateTimeUtc();
     const QString why = m_nativeStore.save(d);
     if (!why.isEmpty()) {
-        m_nativeProblem = tr("RAF 3D's layers were not saved: %1").arg(why);
+        m_nativeProblem = tr("SpatialAe's layers were not saved: %1").arg(why);
         m_nativeSaveFailed = true;
         qCWarning(lcScene, "native: %s", qUtf8Printable(why));
         emit nativeChanged();
@@ -3696,7 +3696,7 @@ void SceneViewModel::flushNative()
 
 void SceneViewModel::settleNative()
 {
-    // Only when nothing but RAF 3D's own layers is pending: AE edits keep
+    // Only when nothing but SpatialAe's own layers is pending: AE edits keep
     // their undo steps.
     if (m_edits.hasEdits())
         return;
@@ -3771,7 +3771,7 @@ QString SceneViewModel::editNative(const std::function<QString(sync::AeEditSessi
 
 QString SceneViewModel::rigOfObject(qint64 objectId) const
 {
-    // Pending and RAF 3D layers are not linked (no hostLayerId): the
+    // Pending and SpatialAe layers are not linked (no hostLayerId): the
     // import's own table knows them.
     const qint64 layer = m_objectForLayer.key(ObjectId(objectId), 0);
     return layer != 0 ? m_view->rigs()->rigOfLayer(layer) : QString();
@@ -3848,7 +3848,7 @@ QString SceneViewModel::attachNative(const QString &uuid)
     if (!m_edits.hasBase())
         return tr("open a composition first");
     if (!m_edits.nativeLayers().isEmpty())
-        return tr("this comp has RAF 3D layers of its own");
+        return tr("this comp has SpatialAe layers of its own");
     if (const QString blocked = editBlocked(); !blocked.isEmpty())
         return blocked;
     flushNative();
@@ -3878,7 +3878,7 @@ void SceneViewModel::setRecoveryFile(const QString &path)
     QJsonParseError error{};
     const QJsonObject json = file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll(), &error).object()
                                                             : QJsonObject{};
-    if (json.value(QStringLiteral("format")).toString() != QLatin1String("raf3d-ae-edits")) {
+    if (json.value(QStringLiteral("format")).toString() != QLatin1String("spatialae-ae-edits")) {
         file.close();
         const QString kept = setAsideDamagedFile(path);
         m_recoveryProblem = kept.isEmpty() ? tr("The edits saved by the last session cannot be read.")
@@ -3942,7 +3942,7 @@ QString SceneViewModel::restoreRecovery()
     const sync::AeCompSnapshot current = m_edits.base();
     const QList<AeLayer> native = m_edits.nativeLayers(); // kept with their comp, not in the recovery file
     m_edits = std::move(restored);
-    const sync::AeRebaseResult r = m_edits.rebase(current); // what AE changed while RAF 3D was closed
+    const sync::AeRebaseResult r = m_edits.rebase(current); // what AE changed while SpatialAe was closed
     if (!native.isEmpty())
         m_edits.setNativeLayers(native);
     m_recovery = {};
@@ -3994,7 +3994,7 @@ void SceneViewModel::saveRecovery()
         qCWarning(lcScene, "could not write the recovery file %s: %s", qUtf8Printable(m_recoveryPath),
                   qUtf8Printable(file.errorString()));
         m_recoveryProblem = tr("Pending edits are not being saved for recovery: %1. Commit them, or free the disk; "
-                               "RAF 3D keeps trying.")
+                               "SpatialAe keeps trying.")
                                 .arg(file.errorString());
         m_recoverySaveFailed = true;
         m_recoveryTimer->start(kRecoveryRetryMs);
@@ -4179,4 +4179,4 @@ void SceneViewModel::cancelTransform()
     qCInfo(lcScene, "transform cancelled");
 }
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

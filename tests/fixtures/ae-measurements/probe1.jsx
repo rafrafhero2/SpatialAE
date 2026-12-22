@@ -1,6 +1,6 @@
-// RAF 3D After Effects measurement script (see README.md in this folder).
+// SpatialAe After Effects measurement script (see README.md in this folder).
 // Run in AE: File > Scripts > Run Script File. Results: results1.json next to this file.
-// Measures After Effects' own transform and camera math for RAF 3D.
+// Measures After Effects' own transform and camera math for SpatialAe.
 // Creates a throwaway project, evaluates toWorld/toComp through expressions,
 // writes results as JSON next to this script and closes the project without saving.
 (function () {
@@ -55,7 +55,7 @@
     }
 
     if (app.project && app.project.dirty) {
-        alert("RAF 3D probe: save or close the current project first. This script replaces it with a new, unsaved project.");
+        alert("SpatialAe probe: save or close the current project first. This script replaces it with a new, unsaved project.");
         return;
     }
     app.beginSuppressDialogs();

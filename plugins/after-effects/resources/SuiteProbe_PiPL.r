@@ -1,4 +1,4 @@
-// PiPL resource for the RAF 3D suite probe (an AEGP, entry point EntryPointFunc).
+// PiPL resource for the SpatialAe suite probe (an AEGP, entry point EntryPointFunc).
 // Compiled on Windows by cmake/CompilePiPL.cmake with the SDK's PiPLTool.
 
 #include "AEConfig.h"
@@ -10,7 +10,7 @@
 resource 'PiPL' (16000) {
     {
         Kind { AEGP },
-        Name { "RAF 3D Suite Probe" },
+        Name { "SpatialAe Suite Probe" },
         Category { "General Plugin" },
         Version { 65536 },
 #ifdef AE_OS_WIN

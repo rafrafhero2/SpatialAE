@@ -4,7 +4,7 @@
 #include "Math/Quat.h"
 #include "Math/Vec3.h"
 
-namespace raf3d::math {
+namespace spatialae::math {
 
 // A local transform: translation, rotation, scale and pivot.
 //
@@ -13,7 +13,7 @@ namespace raf3d::math {
 // The pivot (After Effects "anchor point") is the point in the object's own
 // space that `position` places, and that rotation and scale happen about.
 // This is the same order After Effects composes a layer's transform; the
-// AE <-> RAF axis conversion itself is not part of this type.
+// AE <-> SpatialAe axis conversion itself is not part of this type.
 // See docs/scene-data.md.
 struct Transform
 {
@@ -47,4 +47,4 @@ DecomposeResult decompose(const Mat4 &matrix, const Vec3 &pivot = {});
 
 bool fuzzyEqual(const Transform &a, const Transform &b, double epsilon = 1e-9);
 
-} // namespace raf3d::math
+} // namespace spatialae::math

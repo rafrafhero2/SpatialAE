@@ -1,15 +1,15 @@
 # Performance
 
-How RAF 3D is measured, what was found, and what to keep an eye on. Numbers come
+How SpatialAe is measured, what was found, and what to keep an eye on. Numbers come
 from one computer (Windows 11, 180 Hz display, Release build, December 2026) and
 synthetic compositions; they are for comparing versions, not promises.
 
 ## Measuring
 
-**Logic, without a window** (`tests/benchmark/raf3d_bench.cpp`, not part of the
+**Logic, without a window** (`tests/benchmark/spatialae_bench.cpp`, not part of the
 test run):
 
-    raf3d_bench --layers 200,1000 --check
+    spatialae_bench --layers 200,1000 --check
 
 It opens a generated composition (`tests/support/SyntheticComp.h`: layers with
 parents up to 8 deep, 4 cameras, lights, every fourth layer animated) and times
@@ -19,7 +19,7 @@ versions; `--write-comp file` saves the composition for the next tool.
 
 **The whole application, frame by frame:**
 
-    RAF3D.exe --smoke-test --smoke-profile --log-stderr --log-dir <dir> --data-dir <dir> --ae-comp comp.json
+    SpatialAe.exe --smoke-test --smoke-profile --log-stderr --log-dir <dir> --data-dir <dir> --ae-comp comp.json
 
 It logs `profile:` lines: complete frame times while orbiting, panning, scrubbing
 and dragging, and the time from an edit, undo, selection or sync to the finished

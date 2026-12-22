@@ -1,8 +1,8 @@
 # After Effects compositions
 
-Compositions as RAF 3D receives them from the Bridge (`ae.readComp`, all pages
-joined), saved with `RAF3D.exe --save-ae-comp <file or folder>`. Open one
-without After Effects: `RAF3D.exe --ae-comp <file>`.
+Compositions as SpatialAe receives them from the Bridge (`ae.readComp`, all pages
+joined), saved with `SpatialAe.exe --save-ae-comp <file or folder>`. Open one
+without After Effects: `SpatialAe.exe --ae-comp <file>`.
 
 | File | Read from | Contents | Used by |
 | --- | --- | --- | --- |
@@ -12,11 +12,11 @@ without After Effects: `RAF3D.exe --ae-comp <file>`.
 `build-read-test.jsx` builds two larger test comps in After Effects (cameras,
 lights, parent chains, shear, separated dimensions, expressions, auto-orient,
 2D layers, a 0.9091 pixel aspect comp). Run it with File > Scripts > Run Script
-File. It adds the comps to the open project in a folder "RAF 3D Read Test",
+File. It adds the comps to the open project in a folder "SpatialAe Read Test",
 as one undo step.
 
-`build-write-test.jsx` builds the comp "RAF 3D Write Test" (static, keyed and
+`build-write-test.jsx` builds the comp "SpatialAe Write Test" (static, keyed and
 separated layers, a scaled and rotated null, a locked layer, an expression, a
-2D layer) for `RAF3D.exe --ae-write-test`, which commits edits to that comp
+2D layer) for `SpatialAe.exe --ae-write-test`, which commits edits to that comp
 only and verifies each by reading it back. Every commit is one step in AE's
 Edit > Undo history.

@@ -32,9 +32,9 @@
 
 #include <qt_windows.h>
 
-using namespace raf3d;
+using namespace spatialae;
 using assets::TextureCache;
-using raf3d::ui::SceneViewModel;
+using spatialae::ui::SceneViewModel;
 using scene::LayerTexture;
 
 namespace {
@@ -44,7 +44,7 @@ constexpr qint64 kBackground2D = 16; // full-frame 2D solid
 
 QJsonObject capture()
 {
-    QFile file(QString::fromUtf8(RAF3D_AE_COMPS_DIR) + QStringLiteral("/live-ae26.3-read-test-hd.json"));
+    QFile file(QString::fromUtf8(SPATIALAE_AE_COMPS_DIR) + QStringLiteral("/live-ae26.3-read-test-hd.json"));
     if (!file.open(QIODevice::ReadOnly))
         qFatal("cannot open the HD capture");
     return QJsonDocument::fromJson(file.readAll()).object();
@@ -68,7 +68,7 @@ QJsonObject captureWith(qint64 layerId, const std::function<void(QJsonObject &)>
 
 QString modelFile(const char *name)
 {
-    return QDir(QString::fromUtf8(RAF3D_MODELS_DIR)).filePath(QString::fromLatin1(name));
+    return QDir(QString::fromUtf8(SPATIALAE_MODELS_DIR)).filePath(QString::fromLatin1(name));
 }
 
 const scene::SceneObject *objectOfLayer(const SceneViewModel &m, qint64 layer)
@@ -93,8 +93,8 @@ LayerTexture storeImage(TextureCache &cache, const QString &comp, qint64 layer, 
 }
 
 // Answers ae.renderLayerFrame like the Bridge does, one layer at a time:
-// PNG files in %TEMP%/RAF3D/snapshots. kWiggler fails; kCardB names a file
-// outside that folder, which RAF 3D must neither show nor delete.
+// PNG files in %TEMP%/SpatialAe/snapshots. kWiggler fails; kCardB names a file
+// outside that folder, which SpatialAe must neither show nor delete.
 class FakeBridge
 {
 public:
@@ -150,7 +150,7 @@ private:
             return m_server.respondError(r, ipc::ErrorCode::HostError, "render failed");
         bridge::png::Image image{16, 8, std::vector<std::uint8_t>(16 * 8 * 4, 200)};
         const auto png = bridge::png::encode(image);
-        const QDir dir(QDir(QDir::tempPath()).filePath(QStringLiteral("RAF3D/snapshots")));
+        const QDir dir(QDir(QDir::tempPath()).filePath(QStringLiteral("SpatialAe/snapshots")));
         QDir().mkpath(dir.path());
         const QString path = layer == 34 ? m_outside
                                          : dir.filePath(QStringLiteral("test-%1-%2.png").arg(GetCurrentProcessId()).arg(layer));
@@ -346,7 +346,7 @@ private slots:
             QVERIFY2(assets::isSupportedModelFile(QString::fromLatin1(ok)), ok);
         for (const char *no : {"a.blend", "a.png", "glb", ""})
             QVERIFY2(!assets::isSupportedModelFile(QString::fromLatin1(no)), no);
-        QCOMPARE(assets::modelPathFromTags({QStringLiteral("native"), QStringLiteral("raf:model=C:\\m\\a=b.glb")}),
+        QCOMPARE(assets::modelPathFromTags({QStringLiteral("native"), QStringLiteral("spatialae:model=C:\\m\\a=b.glb")}),
                  QStringLiteral("C:\\m\\a=b.glb"));
         QVERIFY(assets::modelPathFromTags({QStringLiteral("null")}).isEmpty());
     }
@@ -561,7 +561,7 @@ private slots:
     {
         QTemporaryDir dir;
         const QString outside = dir.filePath(QStringLiteral("private.png"));
-        const std::wstring pipe = L"\\\\.\\pipe\\raf3d-test-tex-" + std::to_wstring(GetCurrentProcessId());
+        const std::wstring pipe = L"\\\\.\\pipe\\spatialae-test-tex-" + std::to_wstring(GetCurrentProcessId());
         FakeBridge bridge(pipe, outside);
         ae::AeLink::Options options;
         options.pipeName = pipe;

@@ -1,9 +1,9 @@
 // The editor under load and when things go away: big comps, frequent sync,
 // reconnection, After Effects closing or crashing at a bad moment, closing
-// RAF 3D during a request, and a long session. The view-models run against a
+// SpatialAe during a request, and a long session. The view-models run against a
 // stand-in Bridge on the real pipe; no After Effects is involved.
 //
-// RAF3D_SOAK_SECONDS=<n> makes longSession() run that long (default 8).
+// SPATIALAE_SOAK_SECONDS=<n> makes longSession() run that long (default 8).
 
 #include "AeLink.h"
 #include "AeRouter.h"
@@ -20,8 +20,8 @@
 #include <qt_windows.h>
 #include <psapi.h>
 
-using namespace raf3d;
-using raf3d::testing::StandInBridge;
+using namespace spatialae;
+using spatialae::testing::StandInBridge;
 using ui::SceneViewModel;
 
 namespace {
@@ -31,7 +31,7 @@ const QString kScale = QStringLiteral("scale");
 std::wstring newPipeName()
 {
     static int n = 0;
-    return QStringLiteral("\\\\.\\pipe\\raf3d-test-stability-%1-%2").arg(QCoreApplication::applicationPid()).arg(++n).toStdWString();
+    return QStringLiteral("\\\\.\\pipe\\spatialae-test-stability-%1-%2").arg(QCoreApplication::applicationPid()).arg(++n).toStdWString();
 }
 
 QJsonObject compOf(int layers)
@@ -40,10 +40,10 @@ QJsonObject compOf(int layers)
     o.layers = layers;
     o.cameras = 6;
     o.parentDepth = 20;
-    return testing::syntheticComp(QStringLiteral(RAF3D_AE_COMPS_DIR), o);
+    return testing::syntheticComp(QStringLiteral(SPATIALAE_AE_COMPS_DIR), o);
 }
 
-// RAF 3D without a window.
+// SpatialAe without a window.
 struct Editor
 {
     QTemporaryDir dir;
@@ -98,7 +98,7 @@ class TestStability : public QObject
     Q_OBJECT
 
 private slots:
-    void init() { QLoggingCategory::setFilterRules(QStringLiteral("raf3d.*.info=false\nraf3d.*.debug=false")); }
+    void init() { QLoggingCategory::setFilterRules(QStringLiteral("spatialae.*.info=false\nspatialae.*.debug=false")); }
 
     // 600 layers in pages, chains of 20 parents, 6 cameras.
     void largeSceneOverThePipe()
@@ -250,7 +250,7 @@ private slots:
         host.waitForFinished(5000);
     }
 
-    // Closing RAF 3D never waits for After Effects.
+    // Closing SpatialAe never waits for After Effects.
     void closesWhileAfterEffectsHangs_data()
     {
         QTest::addColumn<QString>("during");
@@ -287,7 +287,7 @@ private slots:
     void longSession()
     {
         bool set = false;
-        const int wanted = qEnvironmentVariableIntValue("RAF3D_SOAK_SECONDS", &set);
+        const int wanted = qEnvironmentVariableIntValue("SPATIALAE_SOAK_SECONDS", &set);
         const int seconds = set ? std::max(4, wanted) : 8;
         const std::wstring pipe = newPipeName();
         StandInBridge ae(pipe, compOf(100));

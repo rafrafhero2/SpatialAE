@@ -9,8 +9,8 @@
 #include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
 
-using raf3d::ui::AppSettings;
-using raf3d::ui::ShortcutRegistry;
+using spatialae::ui::AppSettings;
+using spatialae::ui::ShortcutRegistry;
 
 class TestPreferences : public QObject
 {

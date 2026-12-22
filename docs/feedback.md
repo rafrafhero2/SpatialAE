@@ -1,7 +1,7 @@
 # Feedback
 
 Help > Send Feedback, or the speech bubble in the status bar. The dialog sends
-one HTTPS POST (JSON) to a form service, which forwards it to the RAF 3D inbox.
+one HTTPS POST (JSON) to a form service, which forwards it to the SpatialAe inbox.
 No browser or mail program is involved.
 
 ## Changing the address
@@ -16,7 +16,7 @@ Nothing until **Send Feedback** is pressed. Then: category, message, and the nam
 and email if given. With "Include diagnostic info" ticked, also exactly the text
 under "Show what is sent":
 
-- RAF 3D version and build type, After Effects version or "Not connected",
+- SpatialAe version and build type, After Effects version or "Not connected",
   Windows version, Qt version, graphics device
 - for a Bug Report, the last 20 lines of the log. The home folder is replaced by
   `%USERPROFILE%`; file, project and layer names can remain, and the dialog says so

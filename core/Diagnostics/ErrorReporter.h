@@ -7,7 +7,7 @@
 #include <QtCore/QObject>
 #include <QtCore/QString>
 
-namespace raf3d::diagnostics {
+namespace spatialae::diagnostics {
 
 Q_NAMESPACE
 
@@ -23,7 +23,7 @@ Q_ENUM_NS(Severity)
 struct ErrorReport
 {
     Q_GADGET
-    Q_PROPERTY(raf3d::diagnostics::Severity severity MEMBER severity)
+    Q_PROPERTY(spatialae::diagnostics::Severity severity MEMBER severity)
     Q_PROPERTY(QString source MEMBER source)
     Q_PROPERTY(QString message MEMBER message)
     Q_PROPERTY(QString details MEMBER details)
@@ -67,11 +67,11 @@ public:
     static QString severityName(Severity severity);
 
 signals:
-    void reported(const raf3d::diagnostics::ErrorReport &report);
+    void reported(const spatialae::diagnostics::ErrorReport &report);
 
 private:
     mutable QMutex m_mutex;
     QList<ErrorReport> m_history;
 };
 
-} // namespace raf3d::diagnostics
+} // namespace spatialae::diagnostics

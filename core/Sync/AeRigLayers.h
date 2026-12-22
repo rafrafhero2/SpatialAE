@@ -30,7 +30,7 @@
 #include <QtCore/QList>
 #include <QtCore/QString>
 
-namespace raf3d::sync {
+namespace spatialae::sync {
 
 enum class RigPart { Root, Pan, Azimuth, Elevation, Head, Camera };
 QString rigPartName(RigPart part); // "root", "pan", ...
@@ -66,12 +66,12 @@ struct RigChain
 };
 
 // The chain for a rig's current values (camera::rigAtTime for a time).
-// `targetWorld` is the rig's resolved target in RAF world (camera::resolveTarget).
+// `targetWorld` is the rig's resolved target in SpatialAe world (camera::resolveTarget).
 // Path rigs are not handled here (ok = false).
 RigChain rigLayerChain(const camera::CameraRig &rig, const math::Vec3 &targetWorld, const math::CompFrame &comp,
                        const RigRootTransform &root = {});
 
-// RAF world matrix of the chain's camera (camera local -> world), composed
+// SpatialAe world matrix of the chain's camera (camera local -> world), composed
 // from the layers' AE values exactly as imported AE layers are.
 math::Mat4 rigChainCameraWorld(const RigChain &chain, const math::CompFrame &comp);
 
@@ -97,4 +97,4 @@ struct RigControlMap
 // The maps of a mode's controls (Free with look-at: `lookAt`).
 QList<RigControlMap> rigControlMaps(camera::RigMode mode, bool lookAt, const math::CompFrame &comp);
 
-} // namespace raf3d::sync
+} // namespace spatialae::sync

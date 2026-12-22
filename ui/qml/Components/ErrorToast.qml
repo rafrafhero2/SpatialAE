@@ -5,7 +5,7 @@ import QtQuick.Layouts
 Rectangle {
     id: root
 
-    // Mirrors raf3d::diagnostics::Severity.
+    // Mirrors spatialae::diagnostics::Severity.
     readonly property int severityWarning: 1
     readonly property int severityError: 2
     readonly property int severityCritical: 3

@@ -2,7 +2,7 @@
 
 #include "Scene/SceneDrawing.h"
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 ObjectPlacement::ObjectPlacement(QObject *parent) : QObject(parent) {}
 
@@ -45,4 +45,4 @@ void ObjectPlacement::update()
     emit placementChanged();
 }
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

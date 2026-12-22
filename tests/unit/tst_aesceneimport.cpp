@@ -3,7 +3,7 @@
 //
 // The layer matrices ("toWorld") come from real After Effects measurements
 // (tests/fixtures/ae-measurements), so the import's own check against AE's
-// matrix is exercised with AE's numbers, not with values derived from RAF code.
+// matrix is exercised with AE's numbers, not with values derived from SpatialAe code.
 
 #include "Math/AeCoordinates.h"
 #include "Math/Mat4.h"
@@ -20,8 +20,8 @@
 #include <cmath>
 #include <optional>
 
-using namespace raf3d;
-using namespace raf3d::sync;
+using namespace spatialae;
+using namespace spatialae::sync;
 using math::Mat4;
 using math::Vec3;
 using scene::ObjectId;
@@ -31,7 +31,7 @@ namespace {
 
 QJsonObject loadResults(const QString &fileName)
 {
-    QFile file(QString::fromUtf8(RAF3D_AE_FIXTURES_DIR) + QLatin1Char('/') + fileName);
+    QFile file(QString::fromUtf8(SPATIALAE_AE_FIXTURES_DIR) + QLatin1Char('/') + fileName);
     if (!file.open(QIODevice::ReadOnly))
         return {};
     return QJsonDocument::fromJson(file.readAll()).object();
@@ -393,7 +393,7 @@ private slots:
     void compSettingsAndLinks()
     {
         LayerSpec a{.id = 11, .name = QStringLiteral("A")};
-        a.extra.insert(QStringLiteral("effectCount"), 3); // RAF 3D does not model effects
+        a.extra.insert(QStringLiteral("effectCount"), 3); // SpatialAe does not model effects
         const AeCompSnapshot snap = parseOk(compJson({a}, 1280, 720, 0.9));
         const AeImportResult r = importAeComp(snap);
         QVERIFY2(r.ok(), qPrintable(r.error));
@@ -411,7 +411,7 @@ private slots:
         QCOMPARE(o->sync.status, scene::SyncStatus::Linked);
         QCOMPARE(o->sync.hostLayerId, 11);
         QCOMPARE(o->sync.syncedRevision, o->revision); // nothing local to send back
-        // Everything AE reported is kept, including what RAF 3D ignores.
+        // Everything AE reported is kept, including what SpatialAe ignores.
         QCOMPARE(o->sync.preservedHostData, snap.layers[0].record);
         QCOMPARE(o->sync.preservedHostData.value(QStringLiteral("effectCount")).toInt(), 3);
     }
@@ -585,7 +585,7 @@ private slots:
     // (fixtures/ae-comps): a null parented to a two-node camera and a 2D solid.
     void liveCompMatchesAe()
     {
-        QFile file(QString::fromUtf8(RAF3D_AE_COMPS_DIR) + QStringLiteral("/live-ae26.3-camera-null.json"));
+        QFile file(QString::fromUtf8(SPATIALAE_AE_COMPS_DIR) + QStringLiteral("/live-ae26.3-camera-null.json"));
         QVERIFY(file.open(QIODevice::ReadOnly));
         const AeParseResult parsed = parseAeComp(QJsonDocument::fromJson(file.readAll()).object());
         QVERIFY2(parsed.snapshot, qPrintable(parsed.error));
@@ -614,7 +614,7 @@ private slots:
     // separated dimensions, an expression, auto-orient, text and shape layers.
     void liveReadTestHdMatchesAe()
     {
-        QFile file(QString::fromUtf8(RAF3D_AE_COMPS_DIR) + QStringLiteral("/live-ae26.3-read-test-hd.json"));
+        QFile file(QString::fromUtf8(SPATIALAE_AE_COMPS_DIR) + QStringLiteral("/live-ae26.3-read-test-hd.json"));
         QVERIFY(file.open(QIODevice::ReadOnly));
         const AeParseResult parsed = parseAeComp(QJsonDocument::fromJson(file.readAll()).object());
         QVERIFY2(parsed.snapshot, qPrintable(parsed.error));

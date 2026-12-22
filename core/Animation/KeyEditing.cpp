@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace raf3d::anim {
+namespace spatialae::anim {
 
 namespace {
 
@@ -417,4 +417,4 @@ GraphHandle dragGraphHandle(QList<Keyframe> &keys, int index, KeySide side, Chan
     return after;
 }
 
-} // namespace raf3d::anim
+} // namespace spatialae::anim

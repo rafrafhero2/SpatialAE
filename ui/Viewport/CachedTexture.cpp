@@ -10,9 +10,9 @@
 #include <QtGui/QImage>
 #include <QtGui/QImageReader>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
-Q_LOGGING_CATEGORY(lcTextures, "raf3d.textures")
+Q_LOGGING_CATEGORY(lcTextures, "spatialae.textures")
 
 namespace {
 
@@ -115,4 +115,4 @@ void CachedTexture::apply(const QString &, const QImage &image)
     }
 }
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

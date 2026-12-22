@@ -8,7 +8,7 @@
 #include <cmath>
 #include <limits>
 
-namespace raf3d::sync {
+namespace spatialae::sync {
 
 math::Vec3 AeProperty::vec3(const math::Vec3 &fallback) const
 {
@@ -628,10 +628,10 @@ std::optional<AeLayer> parseNativeLayer(const QJsonObject &json, QString *error)
     }
     if (!l.isNative()) {
         if (error)
-            *error = QStringLiteral("layer: not a RAF 3D layer");
+            *error = QStringLiteral("layer: not a SpatialAe layer");
         return std::nullopt;
     }
     return l;
 }
 
-} // namespace raf3d::sync
+} // namespace spatialae::sync

@@ -12,7 +12,7 @@
 #include <QtQml/qqmlregistration.h>
 #include <QtQuick3D/QQuick3DObject>
 
-namespace raf3d::proto {
+namespace spatialae::proto {
 
 class ProtoSceneModel;
 
@@ -27,7 +27,7 @@ class SceneBridge : public QObject
     Q_OBJECT
     QML_ELEMENT
 
-    Q_PROPERTY(raf3d::proto::ProtoSceneModel *model READ model WRITE setModel NOTIFY modelChanged)
+    Q_PROPERTY(spatialae::proto::ProtoSceneModel *model READ model WRITE setModel NOTIFY modelChanged)
     Q_PROPERTY(QQuick3DObject *root READ root WRITE setRoot NOTIFY rootChanged)
     Q_PROPERTY(QQmlComponent *delegate READ delegate WRITE setDelegate NOTIFY delegateChanged)
     Q_PROPERTY(int nodeCount READ nodeCount NOTIFY nodeCountChanged)
@@ -89,7 +89,7 @@ private:
     // QML engine (e.g. at shutdown) before this bridge.
     QHash<int, QPointer<QQuick3DObject>> m_nodes;
     QList<int> m_selectedMirror;
-    // Nodes waiting for incremental deletion (RAF3D_BRIDGE_DELETE=chunk).
+    // Nodes waiting for incremental deletion (SPATIALAE_BRIDGE_DELETE=chunk).
     QList<QPointer<QQuick3DObject>> m_graveyard;
     QTimer *m_graveyardTimer = nullptr;
     int m_transformRevision = 0;
@@ -97,4 +97,4 @@ private:
     qint64 m_creationNs = 0;
 };
 
-} // namespace raf3d::proto
+} // namespace spatialae::proto

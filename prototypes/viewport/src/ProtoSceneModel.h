@@ -12,7 +12,7 @@
 
 #include <vector>
 
-namespace raf3d::proto {
+namespace spatialae::proto {
 
 // Minimal stand-in for the future core SceneData, used to test the
 // "C++ owns the scene, Qt Quick 3D only renders it" architecture.
@@ -122,4 +122,4 @@ private:
     bool m_batchDirty = false;
 };
 
-} // namespace raf3d::proto
+} // namespace spatialae::proto

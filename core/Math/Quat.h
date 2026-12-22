@@ -2,7 +2,7 @@
 
 #include "Math/Vec3.h"
 
-namespace raf3d::math {
+namespace spatialae::math {
 
 // Unit quaternion rotation, Hamilton convention, stored (w, x, y, z).
 //
@@ -44,4 +44,4 @@ struct Quat
 // the same rotation).
 bool fuzzySameRotation(const Quat &a, const Quat &b, double epsilon = 1e-9);
 
-} // namespace raf3d::math
+} // namespace spatialae::math

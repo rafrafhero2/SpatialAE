@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace raf3d::scene {
+namespace spatialae::scene {
 
 using anim::AnimationContainer;
 using anim::Channel;
@@ -22,7 +22,7 @@ using math::Vec3;
 
 namespace {
 
-const QString kFormatName = QStringLiteral("raf3d.scene");
+const QString kFormatName = QStringLiteral("spatialae.scene");
 // Largest integer a JSON number (IEEE double) holds exactly.
 constexpr double kMaxExactInteger = 9007199254740992.0; // 2^53
 
@@ -677,7 +677,7 @@ bool SceneSerializer::fromJson(const QJsonObject &json, SceneData *target, QStri
     };
 
     if (r.string(json, QStringLiteral("format"), root, {}, true) != kFormatName && !r.failed())
-        r.fail(QStringLiteral("format"), QStringLiteral("not a RAF 3D scene"));
+        r.fail(QStringLiteral("format"), QStringLiteral("not a SpatialAe scene"));
     const quint64 version = r.integer(json, QStringLiteral("version"), root, 0, true);
     if (!r.failed() && (version < 1 || version > static_cast<quint64>(kFormatVersion))) {
         r.fail(QStringLiteral("version"),
@@ -828,4 +828,4 @@ std::optional<anim::AnimationContainer> SceneSerializer::animationFromJson(const
     return a;
 }
 
-} // namespace raf3d::scene
+} // namespace spatialae::scene

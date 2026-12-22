@@ -15,17 +15,17 @@
 #include <qt_windows.h>
 #endif
 
-Q_LOGGING_CATEGORY(lcApp, "raf3d.app")
-Q_LOGGING_CATEGORY(lcCore, "raf3d.core")
-Q_LOGGING_CATEGORY(lcUi, "raf3d.ui")
-Q_LOGGING_CATEGORY(lcQml, "raf3d.qml")
-Q_LOGGING_CATEGORY(lcError, "raf3d.error")
+Q_LOGGING_CATEGORY(lcApp, "spatialae.app")
+Q_LOGGING_CATEGORY(lcCore, "spatialae.core")
+Q_LOGGING_CATEGORY(lcUi, "spatialae.ui")
+Q_LOGGING_CATEGORY(lcQml, "spatialae.qml")
+Q_LOGGING_CATEGORY(lcError, "spatialae.error")
 
-namespace raf3d::diagnostics {
+namespace spatialae::diagnostics {
 
 namespace {
 
-constexpr auto kLogFilePrefix = "raf3d-";
+constexpr auto kLogFilePrefix = "spatialae-";
 constexpr auto kLogFileSuffix = ".log";
 constexpr auto kEarlierSuffix = "-earlier.log";
 constexpr int kRepeatsWritten = 3;
@@ -94,7 +94,7 @@ void writeToSinks(LoggingState &s, QtMsgType type, const QString &line)
     if (s.file && s.file->isOpen()) {
         s.file->write(utf8);
         // Flush everything but debug lines at once: the log must be
-        // readable while RAF 3D runs (diagnosing a live session) and survive
+        // readable while SpatialAe runs (diagnosing a live session) and survive
         // a crash. Info lines are rare (no per-frame or per-poll logging).
         if (type != QtDebugMsg)
             s.file->flush();
@@ -117,7 +117,7 @@ void writeToSinks(LoggingState &s, QtMsgType type, const QString &line)
 void writeRepeats(LoggingState &s)
 {
     if (s.repeats >= kRepeatsWritten) {
-        static const QMessageLogContext here(nullptr, 0, nullptr, "raf3d.app");
+        static const QMessageLogContext here(nullptr, 0, nullptr, "spatialae.app");
         writeToSinks(s, QtInfoMsg,
                      Logging::formatMessage(QtInfoMsg, here,
                                             QStringLiteral("The last message came %1 more times")
@@ -169,11 +169,11 @@ void removeOldLogFiles(QDir dir, int keep)
 
 void applyFilterRules(bool verbose)
 {
-    // Qt-internal debug output is noisy; raf3d debug output is opt-in.
+    // Qt-internal debug output is noisy; spatialae debug output is opt-in.
     // QT_LOGGING_RULES in the environment still takes precedence.
     QString rules = QStringLiteral("*.debug=false\n");
     if (verbose)
-        rules += QStringLiteral("raf3d.*.debug=true\n");
+        rules += QStringLiteral("spatialae.*.debug=true\n");
     QLoggingCategory::setFilterRules(rules);
 }
 
@@ -279,4 +279,4 @@ QString Logging::currentLogFilePath()
     return s.file ? QFileInfo(*s.file).absoluteFilePath() : QString();
 }
 
-} // namespace raf3d::diagnostics
+} // namespace spatialae::diagnostics

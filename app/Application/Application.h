@@ -10,22 +10,22 @@ class QGuiApplication;
 class QQmlApplicationEngine;
 class QQuickWindow;
 
-namespace raf3d::diagnostics {
+namespace spatialae::diagnostics {
 class ErrorReporter;
 }
-namespace raf3d::ui {
+namespace spatialae::ui {
 class AppSettings;
 class AppViewModel;
 class Feedback;
 class ShortcutRegistry;
 class SceneViewModel;
 }
-namespace raf3d::ae {
+namespace spatialae::ae {
 class AeLink;
 class AeRouter;
 }
 
-namespace raf3d::app {
+namespace spatialae::app {
 
 // Owns the process lifetime: logging, crash handling, the Qt application
 // object, the error reporter, view models and the QML engine.
@@ -71,4 +71,4 @@ private:
     int m_qmlWarningCount = 0;
 };
 
-} // namespace raf3d::app
+} // namespace spatialae::app

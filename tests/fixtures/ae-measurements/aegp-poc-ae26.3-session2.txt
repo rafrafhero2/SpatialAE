@@ -1,5 +1,5 @@
 
-######## RAF 3D integration PoC loaded: AE API 126.3, plugin id 54, main thread 30548
+######## SpatialAe integration PoC loaded: AE API 126.3, plugin id 54, main thread 30548
 suite AEGP Register Suite          v6   OK
 suite AEGP Command Suite           v1   OK
 suite AEGP Utility Suite           v13  OK
@@ -21,10 +21,10 @@ idle hook first call (thread 30548)
 project count=1 name="Untitled Project.aep" path="" dirty=0
 item id=0 type=1 name="Root"
 active item: (none)
--- undo group "RAF 3D PoC: create scratch comp"
+-- undo group "SpatialAe PoC: create scratch comp"
 PASS  create comp, nulls, camera and light
 == read after creation
-comp id=1 name="RAF3D PoC 1" 1920x1080 par=1/1 fps=30 frame=1024/30720 duration=10s defaultCameraDistance=2666.67 layers=4
+comp id=1 name="SpatialAe PoC 1" 1920x1080 par=1/1 fps=30 frame=1024/30720 duration=10s defaultCameraDistance=2666.67 layers=4
   layer 0 id=19 name="PoC Light" type=light flags=0x2801 3d=1 null=0 parentId=0 in=0s offset=0s stretch=1/1
     light type=1
     toWorld[0] = 0.811534 0 -0.584305 0
@@ -88,15 +88,15 @@ PASS  camera and light object types
 PASS  layer ids are distinct  camera 18 light 19
 PASS  read camera zoom  2666.67
 PASS  read light intensity  100
--- undo group "RAF 3D PoC: write transform"
+-- undo group "SpatialAe PoC: write transform"
 PASS  write position, read back  (100, 200, 300)
 PASS  write rotation X, read back  (30, 0, 0)
 PASS  write orientation, read back  (10, 20, 30)
 PASS  write camera zoom, read back  (1500, 0, 0)
   null toWorld row3 = 100 200 300 1
--- undo group "RAF 3D PoC: parent light to null"
+-- undo group "SpatialAe PoC: parent light to null"
 PASS  set parent, read back
--- undo group "RAF 3D PoC: write keyframes"
+-- undo group "SpatialAe PoC: write keyframes"
 PASS  batch-add 3 position keys
 PASS  batch-add 2 scale keys
 PASS  batch-add 2 opacity keys
@@ -125,25 +125,25 @@ PASS  per-dimension ease round trip on scale
   opacity key 0 t=0 v=(100, 0, 0) in=linear out=hold flags=0x0 d0 in(0,0.166667) out(0,0.166667)
   opacity key 1 t=0.5 v=(0, 0, 0) in=bezier out=bezier flags=0x0 d0 in(0,1) out(0,0)
 PASS  hold keyframe  value at frame 14 = 100
--- undo group "RAF 3D PoC: change one key value"
+-- undo group "SpatialAe PoC: change one key value"
   position after value edit key 0 t=0 v=(0, 0, 0) in=linear out=bezier flags=0x4 d0 in(0,0.166667) out(0,0.5) inTan=(0, 0, 0) outTan=(0, -200, 0)
   position after value edit key 1 t=1 v=(600, 50, 0) in=bezier out=bezier flags=0x4 d0 in(0,0.75) out(200,0.33) inTan=(0, 0, 0) outTan=(0, 0, 0)
   position after value edit key 2 t=2 v=(500, 300, 0) in=bezier out=hold flags=0x4 d0 in(0,0) out(0,0.166667) inTan=(0, 0, 0) outTan=(0, 0, 0)
 PASS  editing a key value preserves interpolation, ease, flags and tangents of all keys
--- undo group "RAF 3D PoC: separate dimensions"
+-- undo group "SpatialAe PoC: separate dimensions"
 PASS  separate position dimensions
 PASS  X follower match name  ADBE Position_0
--- undo group "RAF 3D PoC: keys on separated X"
+-- undo group "SpatialAe PoC: keys on separated X"
 PASS  keys on separated X
   position_0 key 0 t=0 v=(0, 0, 0) in=linear out=linear flags=0x0 d0 in(0,0.166667) out(800,0.166667)
   position_0 key 1 t=1 v=(800, 0, 0) in=linear out=linear flags=0x0 d0 in(800,0.166667) out(0,0.166667)
 PASS  separated X interpolates  x@0.5s=400
   leader position after separation: GetStreamNumKFs err=0 keys=0
--- undo group "RAF 3D PoC: set expression"
+-- undo group "SpatialAe PoC: set expression"
 PASS  set expression, read text and state  value + time * 10
 PASS  AE evaluates the expression (post vs pre-expression value)  post 10 pre 0
 == final state
-comp id=1 name="RAF3D PoC 1" 1920x1080 par=1/1 fps=30 frame=1024/30720 duration=10s defaultCameraDistance=2666.67 layers=4
+comp id=1 name="SpatialAe PoC 1" 1920x1080 par=1/1 fps=30 frame=1024/30720 duration=10s defaultCameraDistance=2666.67 layers=4
   layer 0 id=19 name="PoC Light" type=light flags=0x2801 3d=1 null=0 parentId=15 in=0s offset=0s stretch=1/1
     light type=1
     toWorld[0] = 0.350088 0.764406 -0.541407 0

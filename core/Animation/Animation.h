@@ -11,7 +11,7 @@
 #include <array>
 #include <optional>
 
-namespace raf3d::anim {
+namespace spatialae::anim {
 
 // Animation containers.
 //
@@ -19,11 +19,11 @@ namespace raf3d::anim {
 // animation without flattening it (interpolation per side, temporal ease per
 // dimension, spatial tangents, hold keys, separated dimensions, expressions).
 // Sampling is in Animation/Sampling.h, time conversion in Animation/Time.h.
-// Expressions are stored, never evaluated: RAF 3D has no expression engine.
+// Expressions are stored, never evaluated: SpatialAe has no expression engine.
 // See docs/animation.md.
 
 // Property paths of channels SceneData knows about. Other paths are allowed
-// and preserved (for example AE properties RAF 3D does not edit).
+// and preserved (for example AE properties SpatialAe does not edit).
 namespace property {
 inline constexpr QLatin1StringView kPosition{"transform.position"};
 inline constexpr QLatin1StringView kRotation{"transform.rotation"};
@@ -109,7 +109,7 @@ struct ExpressionSample
 //
 // AE keeps `enabled` true for an expression that fails and reports the
 // failure in `error`; it then uses the pre-expression value (measured).
-// `hostSamples` caches values AE evaluated, so RAF can show the real result
+// `hostSamples` caches values AE evaluated, so SpatialAe can show the real result
 // at those times without evaluating anything itself.
 struct Expression
 {
@@ -191,4 +191,4 @@ bool interpolationFromName(QStringView name, Interpolation *out);
 QString channelKindName(ChannelKind kind);
 bool channelKindFromName(QStringView name, ChannelKind *out);
 
-} // namespace raf3d::anim
+} // namespace spatialae::anim

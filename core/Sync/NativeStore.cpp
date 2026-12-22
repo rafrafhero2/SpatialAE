@@ -14,11 +14,11 @@
 #include <algorithm>
 #include <cmath>
 
-namespace raf3d::sync {
+namespace spatialae::sync {
 
 namespace {
 
-constexpr auto kFormat = "raf3d-native";
+constexpr auto kFormat = "spatialae-native";
 
 QString unsavedKey(const NativeCompFingerprint &f)
 {
@@ -60,7 +60,7 @@ int rigCountOf(const QList<AeLayer> &layers)
     QSet<QString> rigs;
     for (const AeLayer &l : layers)
         for (const QString &f : l.flags)
-            if (f.startsWith(QLatin1String("raf:rig=")))
+            if (f.startsWith(QLatin1String("spatialae:rig=")))
                 rigs.insert(f);
     return static_cast<int>(rigs.size());
 }
@@ -140,7 +140,7 @@ std::optional<NativeCompData> nativeCompDataFromJson(const QJsonObject &json, QS
         return std::nullopt;
     };
     if (json.value(QStringLiteral("format")).toString() != QLatin1String(kFormat))
-        return fail(QStringLiteral("not a RAF 3D native layer file"));
+        return fail(QStringLiteral("not a SpatialAe native layer file"));
     const int version = json.value(QStringLiteral("version")).toInt();
     if (version < 1 || version > kNativeStoreVersion)
         return fail(QStringLiteral("version %1 is not supported (this build reads 1-%2)")
@@ -178,7 +178,7 @@ std::optional<NativeCompData> nativeCompDataFromJson(const QJsonObject &json, QS
             return fail(QStringLiteral("invalid After Effects layer tags \"%1\"").arg(it.key()));
         QStringList tags;
         for (const QJsonValue &t : it.value().toArray()) {
-            if (!t.isString() || !t.toString().startsWith(QLatin1String("raf:")))
+            if (!t.isString() || !t.toString().startsWith(QLatin1String("spatialae:")))
                 return fail(QStringLiteral("invalid tag of After Effects layer %1").arg(id));
             tags << t.toString();
         }
@@ -309,7 +309,7 @@ QString NativeStore::attach(const QString &uuid, const AeComp &comp)
     if (const QString own = find(comp); !own.isEmpty() && own != uuid) {
         const std::optional<NativeCompData> mine = load(own);
         if (mine && !mine->layers.isEmpty())
-            return QStringLiteral("this comp has RAF 3D layers of its own");
+            return QStringLiteral("this comp has SpatialAe layers of its own");
     }
     QString why;
     std::optional<NativeCompData> d = load(uuid, &why);
@@ -324,4 +324,4 @@ QString NativeStore::attach(const QString &uuid, const AeComp &comp)
     return save(*d);
 }
 
-} // namespace raf3d::sync
+} // namespace spatialae::sync

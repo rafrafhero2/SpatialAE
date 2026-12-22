@@ -4,9 +4,9 @@
 #include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
 
-using raf3d::diagnostics::ErrorReport;
-using raf3d::diagnostics::ErrorReporter;
-using raf3d::diagnostics::Severity;
+using spatialae::diagnostics::ErrorReport;
+using spatialae::diagnostics::ErrorReporter;
+using spatialae::diagnostics::Severity;
 
 class TestErrorReporter : public QObject
 {

@@ -60,7 +60,7 @@ Rectangle {
             font.letterSpacing: 0.7
         }
     }
-    component Toggle: CheckBox {
+    component Toggle: StyledCheckBox {
         height: 22
         padding: 0
         font.family: Theme.fontFamily
@@ -157,15 +157,16 @@ Rectangle {
     Flickable {
         anchors.fill: parent
         anchors.margins: Theme.spacingMd
+        anchors.rightMargin: 0 // the scroll bar is in the margin
         contentHeight: content.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         interactive: contentHeight > height
-        ScrollBar.vertical: ScrollBar { policy: parent.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+        ScrollBar.vertical: StyledScrollBar { policy: parent.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
 
         Column {
             id: content
-            width: parent.width
+            width: parent.width - Theme.spacingMd
             spacing: Theme.spacingXs
 
             Item {
@@ -256,7 +257,7 @@ Rectangle {
                     onCommitted: v => seconds = Math.max(0.01, v)
                 }
                 Label { x: 86; anchors.verticalCenter: parent.verticalCenter; text: qsTr("s from playhead") }
-                ComboBox {
+                StyledComboBox {
                     id: easeBox
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
@@ -329,7 +330,7 @@ Rectangle {
                             .arg((root.cam.farBlur || 0).toFixed(1))
             }
             Note {
-                text: qsTr("The plane's distance is exact. Blur is a lens estimate: RAF 3D does not show After Effects' "
+                text: qsTr("The plane's distance is exact. Blur is a lens estimate: SpatialAe does not show After Effects' "
                            + "depth of field, and Focus Area Width and Near / Far Blur Level cannot be read. Check the look in "
                            + "After Effects.")
             }

@@ -41,18 +41,18 @@ for Alt's part (Houdini: Space).
 Built-in presets are read-only. Changing one and pressing OK keeps the changes
 in use, marked *(modified)*; *Save As* makes a preset of them. Changes to one of
 your own presets are saved in it by OK. Files are in
-`%APPDATA%\RAF3D\shortcuts`: one JSON file per preset, and `active.json` (the one
+`%APPDATA%\SpatialAe\shortcuts`: one JSON file per preset, and `active.json` (the one
 in use). A file that cannot be read is left alone and ignored; a damaged
 `active.json` is set aside. Keys changed in versions before presets become the
 preset *My Shortcuts* once, unless the default has them anyway.
 
 ### Not one to one
 
-| Preset | Key | There | In RAF 3D |
+| Preset | Key | There | In SpatialAe |
 | --- | --- | --- | --- |
-| After Effects, Maya, 3ds Max, Houdini | V / Q / Q / S | Select tool | Move: RAF 3D has no tool that only selects, every tool selects |
+| After Effects, Maya, 3ds Max, Houdini | V / Q / Q / S | Select tool | Move: SpatialAe has no tool that only selects, every tool selects |
 | After Effects | P, R, S | show that property in the Timeline | the Move, Rotate and Scale tool |
-| After Effects | T | show Opacity | none: RAF 3D has no opacity tool |
+| After Effects | T | show Opacity | none: SpatialAe has no opacity tool |
 | After Effects | 4, 5, 6 | position, scale, rotation gizmo | bookmarks 4 to 6, as 1 to 9 are bookmarks |
 | Blender | G, R, S | start moving at once | choose the tool; then drag the gizmo |
 | 3ds Max | P | perspective view | switches perspective and orthographic |

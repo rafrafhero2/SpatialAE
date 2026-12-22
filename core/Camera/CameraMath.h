@@ -4,12 +4,12 @@
 #include "Math/Mat4.h"
 #include "Math/Vec3.h"
 
-namespace raf3d::camera {
+namespace spatialae::camera {
 
-// After Effects camera optics in RAF space. See docs/coordinate-systems.md.
+// After Effects camera optics in SpatialAe space. See docs/coordinate-systems.md.
 //
-// A camera's RAF world matrix (from math::aeTransformToRaf or
-// math::aeWorldMatrixToRaf with AeObjectSpace::CameraOrLight) uses the Qt
+// A camera's SpatialAe world matrix (from math::aeTransformToSpatial or
+// math::aeWorldMatrixToSpatial with AeObjectSpace::CameraOrLight) uses the Qt
 // Quick 3D convention directly: the camera looks down its local -Z with +Y up.
 //
 // Zoom is AE's Camera Options > Zoom: the distance, in square pixels, at
@@ -19,7 +19,7 @@ namespace raf3d::camera {
 //     comp_x = W/2 + zoom * x / depth / PAR
 //     comp_y = H/2 - zoom * y / depth
 //
-// with (x, y, -depth) the point in camera-local RAF coordinates.
+// with (x, y, -depth) the point in camera-local SpatialAe coordinates.
 
 using math::CompFrame;
 using math::Mat4;
@@ -48,7 +48,7 @@ struct CompProjection
     bool inFront = false;
 };
 
-// Projects a RAF world point to AE comp pixels through a camera. Returns
+// Projects a SpatialAe world point to AE comp pixels through a camera. Returns
 // inFront = false also for a singular camera matrix.
 CompProjection projectToComp(const Mat4 &cameraWorld, double zoom, const CompFrame &comp, const Vec3 &worldPoint);
 
@@ -58,14 +58,14 @@ struct Ray
     Vec3 direction; // unit length
 };
 
-// The RAF world ray through a comp pixel (inverse of projectToComp).
+// The SpatialAe world ray through a comp pixel (inverse of projectToComp).
 // Returns a zero direction for a singular camera matrix or invalid input.
 Ray compPixelRay(const Mat4 &cameraWorld, double zoom, const CompFrame &comp, double compX, double compY);
 
-// OpenGL-style projection matrix (clip z in [-1, 1]) for camera-local RAF
+// OpenGL-style projection matrix (clip z in [-1, 1]) for camera-local SpatialAe
 // coordinates, consistent with projectToComp: NDC (-1, -1) is the comp's
 // bottom-left corner, (1, 1) its top-right. Requires 0 < nearPlane < farPlane.
 // Returns identity for invalid input.
 Mat4 perspectiveProjection(double zoom, const CompFrame &comp, double nearPlane, double farPlane);
 
-} // namespace raf3d::camera
+} // namespace spatialae::camera

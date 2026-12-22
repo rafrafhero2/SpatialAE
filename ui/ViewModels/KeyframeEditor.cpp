@@ -13,9 +13,9 @@
 #include <map>
 #include <numeric>
 
-Q_LOGGING_CATEGORY(lcKeys, "raf3d.keys")
+Q_LOGGING_CATEGORY(lcKeys, "spatialae.keys")
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 using anim::ChannelKind;
 using anim::GraphMode;
@@ -1531,4 +1531,4 @@ void KeyframeEditor::cancelHandleDrag()
     bump();
 }
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

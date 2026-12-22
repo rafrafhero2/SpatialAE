@@ -1,5 +1,5 @@
 // The comp at another time than the read (sync/AeTimeSampling): keyed
-// properties follow their keyframes with AE's interpolation, what RAF 3D
+// properties follow their keyframes with AE's interpolation, what SpatialAe
 // cannot know (expressions, unlisted keys) keeps its read value and is
 // counted, and the imported scene moves accordingly.
 
@@ -11,15 +11,15 @@
 #include <QtCore/QJsonDocument>
 #include <QtTest/QtTest>
 
-using namespace raf3d;
-using namespace raf3d::sync;
+using namespace spatialae;
+using namespace spatialae::sync;
 using math::Vec3;
 
 namespace {
 
 AeCompSnapshot load()
 {
-    QFile file(QString::fromUtf8(RAF3D_AE_COMPS_DIR) + QStringLiteral("/live-ae26.3-read-test-hd.json"));
+    QFile file(QString::fromUtf8(SPATIALAE_AE_COMPS_DIR) + QStringLiteral("/live-ae26.3-read-test-hd.json"));
     if (!file.open(QIODevice::ReadOnly))
         qFatal("cannot open the HD capture");
     const AeParseResult parsed = parseAeComp(QJsonDocument::fromJson(file.readAll()).object());
@@ -169,7 +169,7 @@ private slots:
         const auto eye = [](const AeImportResult &r) {
             return r.scene.worldMatrix(r.objectForLayer.value(42))->mapPoint({0, 0, 0});
         };
-        QVERIFY(std::abs((eye(at2) - eye(at0)).x - 400.0) < 1e-6); // AE +X is RAF +X
+        QVERIFY(std::abs((eye(at2) - eye(at0)).x - 400.0) < 1e-6); // AE +X is SpatialAe +X
         QCOMPARE(at2.scene.object(at2.objectForLayer.value(42))->camera()->zoom, 2500.0);
         QCOMPARE(at2.sampleTime, 2.0);
     }

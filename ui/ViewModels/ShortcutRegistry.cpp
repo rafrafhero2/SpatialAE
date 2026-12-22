@@ -12,7 +12,7 @@
 
 #include <algorithm>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 using shortcuts::Command;
 using shortcuts::Preset;
@@ -205,4 +205,4 @@ QString ShortcutRegistry::keysFromPress(int key, Qt::KeyboardModifiers modifiers
         QKeySequence(QKeyCombination(mods, static_cast<Qt::Key>(key))).toString(QKeySequence::PortableText));
 }
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

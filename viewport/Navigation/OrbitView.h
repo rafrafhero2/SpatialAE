@@ -2,12 +2,12 @@
 
 // The viewport's navigation camera: an orbit rig around a pivot.
 //
-// This is the *viewport* camera only. It is not a scene object, not a RAF
+// This is the *viewport* camera only. It is not a scene object, not a SpatialAe
 // camera rig and never an After Effects camera: moving it changes nothing in
 // the scene or in AE. "Look through" copies a scene camera's pose into it;
 // navigating afterwards moves only the view.
 //
-// RAF world conventions (docs/coordinate-systems.md): +Y up, the camera
+// SpatialAe world conventions (docs/coordinate-systems.md): +Y up, the camera
 // looks down its local -Z.
 
 #include "Math/Quat.h"
@@ -18,7 +18,7 @@
 
 #include <optional>
 
-namespace raf3d::viewport {
+namespace spatialae::viewport {
 
 struct ViewPose
 {
@@ -81,10 +81,10 @@ private:
 
 // After Effects' fixed views, named as in AE: Front looks along AE +Z (the
 // default camera's direction), Top looks down (AE +Y), Left looks along AE
-// +X, and so on. RAF 3D shows them in perspective.
+// +X, and so on. SpatialAe shows them in perspective.
 enum class ViewPreset { Front, Back, Left, Right, Top, Bottom };
 
-// The view rotation (camera local -> RAF world) of a preset.
+// The view rotation (camera local -> SpatialAe world) of a preset.
 math::Quat presetRotation(ViewPreset preset);
 
 // One After Effects axis as the view shows it, for the axis indicator:
@@ -111,4 +111,4 @@ std::optional<ViewPose> cameraViewPose(const scene::SceneData &scene, scene::Obj
 // viewport of `viewportAspect` (letterboxed when the shapes differ).
 double fitVerticalFovDegrees(const scene::SceneSettings &settings, double zoom, double viewportAspect);
 
-} // namespace raf3d::viewport
+} // namespace spatialae::viewport

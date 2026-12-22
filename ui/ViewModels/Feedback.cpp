@@ -16,7 +16,7 @@
 
 #include <utility>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 namespace {
 
@@ -104,7 +104,7 @@ QString Feedback::logTail(const QString &path, int lines, const QString &home)
 void Feedback::refreshDiagnostics(const QString &category)
 {
     QStringList lines{
-        QStringLiteral("RAF 3D: %1").arg(m_environment.version),
+        QStringLiteral("SpatialAe: %1").arg(m_environment.version),
         QStringLiteral("After Effects: %1")
             .arg(m_environment.afterEffects ? m_environment.afterEffects() : QStringLiteral("Not connected")),
         QStringLiteral("OS: %1 (%2, %3)")
@@ -155,7 +155,7 @@ bool Feedback::send(const QString &category, const QString &name, const QString 
         return false;
     }
     const QString kind = categoryName(category);
-    QJsonObject body{{QStringLiteral("_subject"), QStringLiteral("RAF 3D feedback: %1").arg(kind)},
+    QJsonObject body{{QStringLiteral("_subject"), QStringLiteral("SpatialAe feedback: %1").arg(kind)},
                      {QStringLiteral("category"), kind},
                      {QStringLiteral("message"), message.trimmed()}};
     if (const QString n = name.simplified().left(kMaxNameLength); !n.isEmpty())
@@ -172,7 +172,7 @@ bool Feedback::send(const QString &category, const QString &name, const QString 
         m_network = new QNetworkAccessManager(this);
     QNetworkRequest request(m_endpoint);
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("RAF3D"));
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("SpatialAe"));
     request.setRawHeader("Accept", "application/json");
     // A redirect would turn the POST into a GET: it is an error instead.
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
@@ -232,4 +232,4 @@ void Feedback::reset()
     setStatus(QStringLiteral("idle"));
 }
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

@@ -22,8 +22,8 @@
 
 #include <cmath>
 
-using namespace raf3d;
-using namespace raf3d::math;
+using namespace spatialae;
+using namespace spatialae::math;
 using camera::CameraRig;
 using camera::RigMode;
 
@@ -508,7 +508,7 @@ void TestNativeRigs::renameAndTargetTags()
     after.name = QStringLiteral("Hero Orbit");
     after.flyStep = 250.0;
     after.target.layerId = 1;
-    const Vec3 layerPoint = aeCompPointToRaf(f.comp, {960, 540, 0});
+    const Vec3 layerPoint = aeCompPointToSpatial(f.comp, {960, 540, 0});
     QVERIFY(sync::writeNativeRig(f.session, *f.rig(), *f.read(), after, layerPoint, f.comp, f.write()).isEmpty());
     const std::optional<sync::NativeRig> info = f.rig();
     QCOMPARE(info->targetLayer, qint64(1));
@@ -665,7 +665,7 @@ QTEST_APPLESS_MAIN(TestNativeRigs)
 namespace {
 
 // What After Effects would hold after a commit that did exactly what was
-// asked: the view's preview, new layers under positive ids, without RAF 3D's
+// asked: the view's preview, new layers under positive ids, without SpatialAe's
 // own flags.
 sync::AeCompSnapshot simulatedAe(const sync::AeEditSession &view, QHash<qint64, qint64> *created)
 {
@@ -677,7 +677,7 @@ sync::AeCompSnapshot simulatedAe(const sync::AeEditSession &view, QHash<qint64, 
     for (sync::AeLayer &l : after.layers) {
         l.id = created->value(l.id, l.id);
         l.parentId = created->value(l.parentId, l.parentId);
-        l.flags.removeIf([](const QString &f) { return f == QLatin1String("native") || f.startsWith(QLatin1String("raf:")); });
+        l.flags.removeIf([](const QString &f) { return f == QLatin1String("native") || f.startsWith(QLatin1String("spatialae:")); });
     }
     return after;
 }
@@ -709,7 +709,7 @@ void TestNativeRigs::commitMakesRigLayersAeLayers()
 
     const sync::AeEditSession view = f.session.withNativeAsNew();
     QCOMPARE(view.nativeLayerCount(), 0);
-    const sync::AeCommitPlan plan = view.plan(QStringLiteral("RAF 3D Edit"));
+    const sync::AeCommitPlan plan = view.plan(QStringLiteral("SpatialAe Edit"));
     const QStringList ops = opNames(plan);
     QCOMPARE(ops.count(QStringLiteral("createLayer")), nativeCount);
     QVERIFY(ops.contains(QStringLiteral("setKey")));

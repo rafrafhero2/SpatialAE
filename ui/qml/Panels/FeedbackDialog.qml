@@ -3,7 +3,7 @@ import QtQuick.Controls
 
 // Help > Send Feedback: a bug report, an idea or a question, sent by
 // Feedback (C++) in the background. What was typed stays until it is sent.
-Dialog {
+StyledDialog {
     id: root
 
     required property Feedback feedback
@@ -25,13 +25,7 @@ Dialog {
     }
 
     title: qsTr("Send Feedback")
-    modal: true
-    anchors.centerIn: Overlay.overlay
     width: 520
-    padding: Theme.spacingLg
-    topPadding: 0
-    // Clicking beside the dialog must not throw a message away.
-    closePolicy: Popup.CloseOnEscape
 
     onOpened: {
         root.tried = false
@@ -44,33 +38,10 @@ Dialog {
         root.feedback.reset() // also stops a send in progress
     }
 
-    background: Rectangle {
-        color: Theme.panelBackground
-        radius: Theme.radiusMd
-        border.width: 1
-        border.color: Theme.divider
-    }
-
-    header: Text {
-        text: root.title
-        padding: Theme.spacingLg
-        color: Theme.textPrimary
-        font.family: Theme.fontFamily
-        font.pixelSize: Theme.fontSizeXl
-        font.weight: Font.DemiBold
-    }
-
     component Label: Text {
         color: Theme.textSecondary
         font.family: Theme.fontFamily
         font.pixelSize: Theme.fontSizeSm
-    }
-    component FieldBackground: Rectangle {
-        property bool active
-        color: Theme.surfaceSunken
-        radius: Theme.radiusSm
-        border.width: 1
-        border.color: active ? Theme.accent : Theme.border
     }
     component Field: Column {
         id: field
@@ -80,16 +51,10 @@ Dialog {
         property alias maximumLength: input.maximumLength
         spacing: Theme.spacingXs
         Label { text: field.label }
-        TextField {
+        StyledTextField {
             id: input
             width: field.width
-            selectByMouse: true
-            color: Theme.textPrimary
-            placeholderTextColor: Theme.textDisabled
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.fontSizeMd
             Accessible.name: field.label
-            background: FieldBackground { active: input.activeFocus }
         }
     }
 
@@ -133,13 +98,11 @@ Dialog {
                 width: parent.width
                 spacing: Theme.spacingXs
                 Label { text: qsTr("Category") }
-                ComboBox {
+                StyledComboBox {
                     id: categoryBox
                     width: parent.width
                     textRole: "name"
                     valueRole: "key"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontSizeMd
                     Accessible.name: qsTr("Category")
                     model: [{ name: qsTr("Bug Report"), key: "bug" }, { name: qsTr("Feature Idea"), key: "idea" },
                             { name: qsTr("Question"), key: "question" }]
@@ -178,23 +141,15 @@ Dialog {
                         color: count > root.feedback.maxMessageLength ? Theme.warning : Theme.textSecondary
                     }
                 }
-                ScrollView {
+                StyledScrollView {
                     width: parent.width
                     height: root.compact ? 84 : 130
-                    background: FieldBackground { active: messageArea.activeFocus }
-                    TextArea {
+                    active: messageArea.activeFocus
+                    StyledTextArea {
                         id: messageArea
-                        wrapMode: TextArea.Wrap
-                        selectByMouse: true
-                        textFormat: TextEdit.PlainText
-                        color: Theme.textPrimary
-                        placeholderTextColor: Theme.textDisabled
                         placeholderText: root.category === "bug" ? qsTr("What happened, and what were you doing just before?")
-                                       : root.category === "idea" ? qsTr("What would you like RAF 3D to do?")
+                                       : root.category === "idea" ? qsTr("What would you like SpatialAe to do?")
                                        : qsTr("What would you like to know?")
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSizeMd
-                        background: null
                         Accessible.name: qsTr("Message")
                         KeyNavigation.priority: KeyNavigation.BeforeItem
                         KeyNavigation.tab: includeBox
@@ -205,34 +160,26 @@ Dialog {
             Column {
                 width: parent.width
                 spacing: Theme.spacingXs
-                CheckBox {
+                StyledCheckBox {
                     id: includeBox
-                    padding: 0
                     checked: true
-                    text: qsTr("Include diagnostic info (RAF 3D version, AE version, OS, GPU)")
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontSizeMd
+                    text: qsTr("Include diagnostic info (SpatialAe version, AE version, OS, GPU)")
                 }
                 ToolbarButton {
                     enabled: includeBox.checked
                     text: root.previewShown ? qsTr("Hide what is sent") : qsTr("Show what is sent")
                     onClicked: root.previewShown = !root.previewShown
                 }
-                ScrollView {
+                StyledScrollView {
                     visible: root.previewShown && includeBox.checked
                     width: parent.width
                     height: root.compact ? 84 : 130
-                    background: FieldBackground {}
-                    TextArea {
+                    StyledTextArea {
                         readOnly: true
-                        selectByMouse: true
-                        textFormat: TextEdit.PlainText
-                        wrapMode: TextArea.Wrap
                         text: root.feedback.diagnostics
                         color: Theme.textSecondary
                         font.family: Theme.monoFamily
                         font.pixelSize: Theme.fontSizeXs
-                        background: null
                         Accessible.name: qsTr("Diagnostic info")
                     }
                 }
@@ -267,21 +214,19 @@ Dialog {
             anchors.rightMargin: Theme.spacingLg
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.spacingSm
-            BusyIndicator {
+            StyledBusyIndicator {
                 visible: root.sending
                 running: root.sending
-                width: 24
-                height: 24
                 anchors.verticalCenter: parent.verticalCenter
             }
-            Button {
+            StyledButton {
                 text: root.sent ? qsTr("Close") : qsTr("Cancel")
                 onClicked: root.close()
             }
-            Button {
+            StyledButton {
                 visible: !root.sent
                 enabled: !root.sending
-                highlighted: true
+                primary: true
                 text: root.sending ? qsTr("Sending\u2026") : qsTr("Send Feedback")
                 onClicked: root.send()
             }

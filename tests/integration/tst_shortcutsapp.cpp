@@ -16,6 +16,7 @@
 
 #include <QtCore/QFile>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QPointer>
 #include <QtCore/QRegularExpression>
 #include <QtQml/QQmlApplicationEngine>
 #include <QtQml/QQmlExtensionPlugin>
@@ -23,10 +24,10 @@
 #include <QtQuick/QQuickWindow>
 #include <QtTest/QTest>
 
-Q_IMPORT_QML_PLUGIN(RAF3D_UIPlugin)
+Q_IMPORT_QML_PLUGIN(SpatialAe_UIPlugin)
 
 using namespace Qt::StringLiterals;
-using namespace raf3d;
+using namespace spatialae;
 
 class TestShortcutsApp : public QObject
 {
@@ -70,7 +71,7 @@ private slots:
         m_scene = std::make_unique<ui::SceneViewModel>(nullptr);
         m_settings = std::make_unique<ui::AppSettings>(QString());
         m_registry = std::make_unique<ui::ShortcutRegistry>(QString());
-        QFile file(QStringLiteral(RAF3D_AE_COMPS_DIR "/live-ae26.3-read-test-hd.json"));
+        QFile file(QStringLiteral(SPATIALAE_AE_COMPS_DIR "/live-ae26.3-read-test-hd.json"));
         QVERIFY(file.open(QIODevice::ReadOnly));
         QVERIFY(m_scene->loadAeComp(QJsonDocument::fromJson(file.readAll()).object()));
 
@@ -84,7 +85,7 @@ private slots:
                                         {u"settings"_s, QVariant::fromValue(m_settings.get())},
                                         {u"shortcuts"_s, QVariant::fromValue(m_registry.get())},
                                         {u"feedback"_s, QVariant::fromValue(m_feedback.get())}});
-        m_engine->loadFromModule("RAF3D.UI", "Main");
+        m_engine->loadFromModule("SpatialAe.UI", "Main");
         QVERIFY2(!m_engine->rootObjects().isEmpty(), qPrintable(m_warnings.join(u'\n')));
         m_window = qobject_cast<QQuickWindow *>(m_engine->rootObjects().first());
         QVERIFY(QTest::qWaitForWindowActive(m_window));
@@ -183,7 +184,7 @@ private slots:
     {
         key(Qt::Key_Apostrophe, Qt::ControlModifier | Qt::AltModifier);
         QTRY_VERIFY(m_window->findChild<QQuickItem *>(u"searchField"_s)->hasActiveFocus());
-        if (const QString shot = qEnvironmentVariable("RAF3D_SHORTCUTS_SHOT"); !shot.isEmpty()) {
+        if (const QString shot = qEnvironmentVariable("SPATIALAE_SHORTCUTS_SHOT"); !shot.isEmpty()) {
             QTest::qWait(300);
             m_window->grabWindow().save(shot + u"/app.png"_s);
         }
@@ -208,6 +209,88 @@ private slots:
                 QVERIFY2(m_scene->view()->tool() == tool, qPrintable(p.name + u' ' + command));
             }
         }
+    }
+
+    // Every dialog and menu opens without a warning; SPATIALAE_SHORTCUTS_SHOT
+    // saves a picture of each.
+    void everyDialogAndMenuOpens()
+    {
+        const QString shot = qEnvironmentVariable("SPATIALAE_SHORTCUTS_SHOT");
+        const auto picture = [&](const QString &name) {
+            QTest::qWait(shot.isEmpty() ? 20 : 350);
+            if (!shot.isEmpty())
+                m_window->grabWindow().save(shot + u"/ui-"_s + name + u".png"_s);
+        };
+        QStringList opened;
+        // Opening one may rebuild others' entries.
+        const auto all = [&] {
+            QList<QPointer<QObject>> list;
+            for (QObject *o : m_window->findChildren<QObject *>())
+                list << o;
+            return list;
+        };
+        for (const QPointer<QObject> &o : all()) {
+            if (!o)
+                continue;
+            const QString type = QString::fromLatin1(o->metaObject()->className()).section(u"_QML"_s, 0, 0);
+            if (!type.endsWith(u"Dialog"_s) || !o->property("standardButtons").isValid())
+                continue;
+            // One inside another opens over it.
+            QObject *outer = o->parent();
+            while (outer && !outer->property("standardButtons").isValid())
+                outer = outer->parent();
+            if (outer)
+                QMetaObject::invokeMethod(outer, "open");
+            QVERIFY(QMetaObject::invokeMethod(o, "open"));
+            picture(type + (type == u"SmallDialog"_s ? o->property("title").toString() : QString()));
+            QVERIFY2(o->property("opened").toBool() || o->property("visible").toBool(), qPrintable(type));
+            // Its drop-downs too.
+            for (QQuickItem *box : o->property("contentItem").value<QQuickItem *>()->findChildren<QQuickItem *>()) {
+                QObject *popup = box->property("popup").value<QObject *>();
+                if (!popup || !box->isVisible())
+                    continue;
+                QMetaObject::invokeMethod(popup, "open");
+                picture(type + u"-list"_s);
+                QMetaObject::invokeMethod(popup, "close");
+                break;
+            }
+            QMetaObject::invokeMethod(o, "close");
+            if (outer)
+                QMetaObject::invokeMethod(outer, "close");
+            QTRY_VERIFY(!o->property("visible").toBool() && (!outer || !outer->property("visible").toBool()));
+            opened << type;
+        }
+        for (const char *name : {"AboutDialog", "CloseDialog", "FeedbackDialog", "PreferencesDialog", "ShortcutsDialog"})
+            QVERIFY2(opened.contains(QLatin1String(name)), name);
+
+        int menus = 0;
+        for (const QPointer<QObject> &o : all()) {
+            if (!o || !o->property("cascade").isValid())
+                continue;
+            if (!qobject_cast<QQuickItem *>(o->property("parent").value<QObject *>()))
+                continue;
+            QMetaObject::invokeMethod(o, "open");
+            picture(u"menu-%1"_s.arg(++menus, 2, 10, u'0'));
+            for (int i = 0; o && i < o->property("count").toInt(); ++i) {
+                QQuickItem *entry = nullptr;
+                QMetaObject::invokeMethod(o, "itemAt", Q_RETURN_ARG(QQuickItem *, entry), Q_ARG(int, i));
+                QTRY_VERIFY2(!entry || entry->width() >= std::min(entry->implicitWidth(), 480.0),
+                             qPrintable(u"cut off: "_s + (entry ? entry->property("text").toString() : QString())));
+            }
+            if (o)
+                QMetaObject::invokeMethod(o, "close");
+        }
+        QVERIFY(menus >= 8);
+        m_scene->view()->rigs()->setSelectedRig(m_scene->view()->rigs()->rigs().first().toMap().value(u"id"_s).toString());
+        picture(u"rig"_s);
+        m_scene->view()->rigs()->setSelectedRig({});
+        m_window->requestActivate(); // shortcuts need the window in front
+        QVERIFY(QTest::qWaitForWindowActive(m_window));
+        key(Qt::Key_F, Qt::ShiftModifier); // the Focus Panel
+        key(Qt::Key_A, Qt::ControlModifier);
+        picture(u"inspector"_s);
+        key(Qt::Key_F, Qt::ShiftModifier);
+        key(Qt::Key_F2);
     }
 
     void noWarnings() { QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.join(u'\n'))); }

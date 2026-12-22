@@ -9,7 +9,7 @@ import QtQuick.Layouts
 ApplicationWindow {
     id: window
 
-    // Provided by C++ (raf3d::app::Application) through initial properties.
+    // Provided by C++ (spatialae::app::Application) through initial properties.
     required property AppViewModel appModel
     required property SceneViewModel sceneModel
     required property AppSettings settings
@@ -127,10 +127,9 @@ ApplicationWindow {
 
     // Each CommandAction gets its keys from the ShortcutRegistry (Edit >
     // Keyboard Shortcuts) through CommandKeys, below.
-    menuBar: MenuBar {
-        Menu {
+    menuBar: StyledMenuBar {
+        StyledMenu {
             title: qsTr("&File")
-            delegate: ShortcutMenuItem {}
             CommandAction {
                 text: qsTr("&Read Active Comp")
                 command: "file.read"
@@ -143,16 +142,15 @@ ApplicationWindow {
                 enabled: window.sceneModel.hasScene
                 onTriggered: modelDialog.open()
             }
-            MenuSeparator {}
+            StyledMenuSeparator {}
             CommandAction {
                 text: qsTr("E&xit")
                 command: "file.exit"
                 onTriggered: window.close()
             }
         }
-        Menu {
+        StyledMenu {
             title: qsTr("&Edit")
-            delegate: ShortcutMenuItem {}
             CommandAction {
                 text: qsTr("&Undo Edit")
                 command: "edit.undo"
@@ -165,7 +163,7 @@ ApplicationWindow {
                 enabled: window.sceneModel.canRedoEdit
                 onTriggered: window.sceneModel.redoEdit()
             }
-            MenuSeparator {}
+            StyledMenuSeparator {}
             CommandAction {
                 text: qsTr("Select &All")
                 command: "edit.selectAll"
@@ -190,7 +188,7 @@ ApplicationWindow {
                 enabled: window.canDelete
                 onTriggered: window.deleteSelection()
             }
-            MenuSeparator {}
+            StyledMenuSeparator {}
             CommandAction {
                 text: qsTr("&Commit to After Effects")
                 command: "edit.commit"
@@ -203,7 +201,7 @@ ApplicationWindow {
                 enabled: window.sceneModel.editCount > 0 && !window.sceneModel.committing
                 onTriggered: window.sceneModel.discardEdits()
             }
-            MenuSeparator {}
+            StyledMenuSeparator {}
             CommandAction {
                 text: qsTr("&Keyboard Shortcuts\u2026")
                 command: "edit.shortcuts"
@@ -215,16 +213,15 @@ ApplicationWindow {
                 onTriggered: preferencesDialog.open()
             }
         }
-        Menu {
+        StyledMenu {
             title: qsTr("&Layer")
-            delegate: ShortcutMenuItem {}
             CommandAction {
                 text: qsTr("&Rename")
                 command: "layer.rename"
                 enabled: window.sceneModel.selectionCount === 1
                 onTriggered: hierarchyPanel.renameSelection()
             }
-            MenuSeparator {}
+            StyledMenuSeparator {}
             CommandAction {
                 text: qsTr("&Video (Show)")
                 command: "layer.video"
@@ -250,9 +247,8 @@ ApplicationWindow {
                 onTriggered: window.report(window.sceneModel.setParents(window.sceneModel.selectedIds, 0,
                                                                         window.settings.parentKeepsPosition))
             }
-            Menu {
+            StyledMenu {
                 title: qsTr("&Arrange")
-                delegate: ShortcutMenuItem {}
                 enabled: window.sceneModel.selectionCount > 0
                 CommandAction {
                     text: qsTr("Bring Layer to &Front")
@@ -280,9 +276,8 @@ ApplicationWindow {
                 }
             }
         }
-        Menu {
+        StyledMenu {
             title: qsTr("&View")
-            delegate: ShortcutMenuItem {}
             CommandAction {
                 text: qsTr("&Comp View")
                 command: "view.compView"
@@ -307,7 +302,7 @@ ApplicationWindow {
                 enabled: window.sceneModel.hasScene
                 onTriggered: viewportPanel.lookThrough()
             }
-            MenuSeparator {}
+            StyledMenuSeparator {}
             CommandAction {
                 text: qsTr("&Orthographic")
                 command: "view.orthographic"
@@ -322,7 +317,7 @@ ApplicationWindow {
             CommandAction { text: qsTr("Right"); command: "view.right"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.showPreset("right", qsTr("Right")) }
             CommandAction { text: qsTr("Top"); command: "view.top"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.showPreset("top", qsTr("Top")) }
             CommandAction { text: qsTr("Bottom"); command: "view.bottom"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.showPreset("bottom", qsTr("Bottom")) }
-            MenuSeparator {}
+            StyledMenuSeparator {}
             CommandAction {
                 text: qsTr("&Grid and Axes")
                 command: "view.grid"
@@ -344,7 +339,7 @@ ApplicationWindow {
                 checked: window.settings.showLabels
                 onTriggered: window.settings.showLabels = !window.settings.showLabels
             }
-            MenuSeparator {}
+            StyledMenuSeparator {}
             CommandAction {
                 text: qsTr("&Textured View")
                 command: "view.textured"
@@ -362,7 +357,7 @@ ApplicationWindow {
                 text: qsTr("Clear Texture Cache")
                 onTriggered: window.sceneModel.assets.clearCache()
             }
-            MenuSeparator {}
+            StyledMenuSeparator {}
             CommandAction {
                 text: qsTr("Ma&ximize Viewport")
                 command: "view.maximize"
@@ -371,9 +366,8 @@ ApplicationWindow {
                 onTriggered: window.viewportMaximized = !window.viewportMaximized
             }
         }
-        Menu {
+        StyledMenu {
             title: qsTr("&Transform")
-            delegate: ShortcutMenuItem {}
             CommandAction {
                 text: qsTr("&Move")
                 command: "transform.move"
@@ -398,7 +392,7 @@ ApplicationWindow {
                 checked: window.sceneModel.view.tool === "scale"
                 onTriggered: window.sceneModel.view.tool = "scale"
             }
-            MenuSeparator {}
+            StyledMenuSeparator {}
             CommandAction {
                 text: qsTr("&Local Axes")
                 command: "transform.localAxes"
@@ -408,16 +402,15 @@ ApplicationWindow {
                 onTriggered: window.sceneModel.view.localSpace = !window.sceneModel.view.localSpace
             }
         }
-        Menu {
+        StyledMenu {
             title: qsTr("T&ime")
-            delegate: ShortcutMenuItem {}
             CommandAction {
                 text: window.sceneModel.playing ? qsTr("&Pause") : qsTr("&Play")
                 command: "time.play"
                 enabled: window.sceneModel.hasScene
                 onTriggered: window.sceneModel.playing = !window.sceneModel.playing
             }
-            MenuSeparator {}
+            StyledMenuSeparator {}
             CommandAction {
                 text: qsTr("&Next Frame")
                 command: "time.nextFrame"
@@ -442,7 +435,7 @@ ApplicationWindow {
                 enabled: window.sceneModel.hasScene
                 onTriggered: window.sceneModel.stepFrames(-10)
             }
-            MenuSeparator {}
+            StyledMenuSeparator {}
             CommandAction {
                 text: qsTr("Go to &Start")
                 command: "time.start"
@@ -463,10 +456,9 @@ ApplicationWindow {
             }
         }
         // Keyframes selected in the Timeline or the Graph Editor (KeyframeEditor):
-        // After Effects keys as pending edits, rig keys as RAF 3D's own.
-        Menu {
+        // After Effects keys as pending edits, rig keys as SpatialAe's own.
+        StyledMenu {
             title: qsTr("&Keyframes")
-            delegate: ShortcutMenuItem {}
             CommandAction {
                 text: qsTr("&Easy Ease")
                 command: "keys.easyEase"
@@ -497,7 +489,7 @@ ApplicationWindow {
                 enabled: window.sceneModel.keys.selectionCount > 0
                 onTriggered: window.keyEdit(window.sceneModel.keys.applyEase("hold"))
             }
-            MenuSeparator {}
+            StyledMenuSeparator {}
             CommandAction {
                 text: qsTr("&Copy Keyframes")
                 command: "keys.copy"
@@ -521,7 +513,7 @@ ApplicationWindow {
                 enabled: window.sceneModel.hasScene
                 onTriggered: timelinePanel.revealAnimated()
             }
-            MenuSeparator {}
+            StyledMenuSeparator {}
             CommandAction {
                 text: qsTr("Copy E&ase")
                 command: "keys.copyEase"
@@ -540,7 +532,7 @@ ApplicationWindow {
                 enabled: window.sceneModel.keys.selectionCount > 0
                 onTriggered: window.sceneModel.keys.clearSelection()
             }
-            MenuSeparator {}
+            StyledMenuSeparator {}
             CommandAction {
                 text: qsTr("&Graph Editor")
                 command: "keys.graphEditor"
@@ -550,9 +542,8 @@ ApplicationWindow {
                 onTriggered: timelinePanel.graphOpen = !timelinePanel.graphOpen
             }
         }
-        Menu {
+        StyledMenu {
             title: qsTr("&Camera")
-            delegate: ShortcutMenuItem {}
             CommandAction {
                 text: qsTr("&Next Camera")
                 command: "camera.next"
@@ -573,7 +564,7 @@ ApplicationWindow {
                 checked: window.sceneModel.view.camera === "free"
                 onTriggered: viewportPanel.freeView()
             }
-            MenuSeparator {}
+            StyledMenuSeparator {}
             CommandAction {
                 text: qsTr("New Free &Rig")
                 command: "camera.newFree"
@@ -600,7 +591,7 @@ ApplicationWindow {
                 onTriggered: viewportPanel.aimRigAtSelection()
             }
             // Sets an AE camera to the rig's view as pending edits (Commit writes them).
-            Menu {
+            StyledMenu {
                 id: applyRigMenu
                 title: qsTr("Apply Rig to AE &Camera")
                 readonly property var aeCameras: window.sceneModel.view.cameraChoices.filter(c => c.kind === "ae" && c.layerId > 0)
@@ -608,7 +599,7 @@ ApplicationWindow {
                          && aeCameras.length > 0
                 Instantiator {
                     model: applyRigMenu.aeCameras
-                    delegate: MenuItem {
+                    delegate: StyledMenuItem {
                         required property var modelData
                         text: modelData.name
                         onTriggered: viewportPanel.applyRig(window.sceneModel.view.activeRig, modelData.layerId)
@@ -618,13 +609,13 @@ ApplicationWindow {
                 }
             }
             // A new Path rig from an animation preset, from the current view at the playhead.
-            Menu {
+            StyledMenu {
                 id: newPathMenu
                 title: qsTr("New Rig from Animation &Preset")
                 enabled: window.sceneModel.hasScene
                 Instantiator {
                     model: window.sceneModel.view.rigs.pathPresets
-                    delegate: MenuItem {
+                    delegate: StyledMenuItem {
                         required property var modelData
                         text: modelData.name
                         onTriggered: viewportPanel.newPath(modelData.id)
@@ -639,7 +630,7 @@ ApplicationWindow {
                 enabled: window.sceneModel.view.activeRig.length > 0
                 onTriggered: window.sceneModel.view.rigs.selectedRig = window.sceneModel.view.activeRig
             }
-            MenuSeparator {}
+            StyledMenuSeparator {}
             CommandAction {
                 text: qsTr("Focus Pane&l")
                 command: "camera.focusPanel"
@@ -678,16 +669,15 @@ ApplicationWindow {
                 checked: window.sceneModel.focus.peakingShown
                 onTriggered: window.sceneModel.focus.peakingShown = !window.sceneModel.focus.peakingShown
             }
-            MenuSeparator {}
+            StyledMenuSeparator {}
             CommandAction {
                 text: qsTr("Add &Bookmark")
                 command: "camera.addBookmark"
                 enabled: window.sceneModel.hasScene
                 onTriggered: viewportPanel.addBookmark()
             }
-            Menu {
+            StyledMenu {
                 title: qsTr("&Go to Bookmark")
-                delegate: ShortcutMenuItem {}
                 CommandAction { text: qsTr("Bookmark &1"); command: "camera.bookmark1"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(1) }
                 CommandAction { text: qsTr("Bookmark &2"); command: "camera.bookmark2"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(2) }
                 CommandAction { text: qsTr("Bookmark &3"); command: "camera.bookmark3"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(3) }
@@ -699,9 +689,8 @@ ApplicationWindow {
                 CommandAction { text: qsTr("Bookmark &9"); command: "camera.bookmark9"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(9) }
             }
         }
-        Menu {
+        StyledMenu {
             title: qsTr("&Sync")
-            delegate: ShortcutMenuItem {}
             CommandAction {
                 text: qsTr("&Live Sync with After Effects")
                 command: "sync.live"
@@ -715,9 +704,8 @@ ApplicationWindow {
                 onTriggered: window.sceneModel.readActiveComp()
             }
         }
-        Menu {
+        StyledMenu {
             title: qsTr("&Help")
-            delegate: ShortcutMenuItem {}
             Action {
                 text: qsTr("&Keyboard Shortcuts\u2026")
                 onTriggered: shortcutsDialog.open()
@@ -727,23 +715,22 @@ ApplicationWindow {
                 command: "help.feedback"
                 onTriggered: feedbackDialog.open()
             }
-            MenuSeparator {}
+            StyledMenuSeparator {}
             CommandAction {
                 text: qsTr("Open &Log Folder")
                 command: "help.logFolder"
                 onTriggered: window.appModel.openLogFolder()
             }
-            Menu {
+            StyledMenu {
                 title: qsTr("&Diagnostics")
-                delegate: ShortcutMenuItem {}
                 Action {
                     text: qsTr("Raise &Test Error")
                     onTriggered: window.appModel.raiseTestError()
                 }
             }
-            MenuSeparator {}
+            StyledMenuSeparator {}
             CommandAction {
-                text: qsTr("&About RAF 3D")
+                text: qsTr("&About SpatialAe")
                 command: "help.about"
                 onTriggered: aboutDialog.open()
             }

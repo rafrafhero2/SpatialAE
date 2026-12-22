@@ -8,7 +8,7 @@
 #include <QtCore/QVariant>
 #include <QtQml/qqmlregistration.h>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 // Edit > Keyboard Shortcuts: a working copy of the keys in use. Nothing
 // changes for the app until accept(); cancel() drops the copy. Presets saved,
@@ -192,4 +192,4 @@ private:
     bool m_problem = false;
 };
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

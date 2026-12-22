@@ -30,22 +30,14 @@ Rectangle {
         Row {
             Layout.rightMargin: Theme.spacingSm
             spacing: Theme.spacingSm
-            Rectangle {
+            Image {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 22
                 height: 22
-                radius: Theme.radiusSm
-                gradient: Gradient {
-                    GradientStop { position: 0; color: Theme.accentHover }
-                    GradientStop { position: 1; color: Theme.accentPressed }
-                }
-                Icon {
-                    anchors.centerIn: parent
-                    name: "model"
-                    size: 14
-                    strokeWidth: 1.6
-                    color: Theme.textOnAccent
-                }
+                source: "qrc:/qt/qml/SpatialAe/UI/logo.png"
+                fillMode: Image.PreserveAspectFit
+                smooth: true
+                mipmap: true
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
@@ -143,14 +135,14 @@ Rectangle {
             visible: root.sceneModel.hasScene
             iconName: "undo"
             enabled: root.sceneModel.canUndoEdit
-            toolTipText: qsTr("Undo the last edit in RAF 3D%1. After Effects is not affected.").arg(Keymap.hint("edit.undo"))
+            toolTipText: qsTr("Undo the last edit in SpatialAe%1. After Effects is not affected.").arg(Keymap.hint("edit.undo"))
             onClicked: root.sceneModel.undoEdit()
         }
         ToolbarButton {
             visible: root.sceneModel.hasScene
             iconName: "redo"
             enabled: root.sceneModel.canRedoEdit
-            toolTipText: qsTr("Redo the last undone edit in RAF 3D%1. After Effects is not affected.").arg(Keymap.hint("edit.redo"))
+            toolTipText: qsTr("Redo the last undone edit in SpatialAe%1. After Effects is not affected.").arg(Keymap.hint("edit.redo"))
             onClicked: root.sceneModel.redoEdit()
         }
         ToolbarButton {

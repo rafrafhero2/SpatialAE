@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace raf3d::sync {
+namespace spatialae::sync {
 
 namespace {
 
@@ -99,7 +99,7 @@ AeTimeSample aeSnapshotAtTime(const AeCompSnapshot &snapshot, double seconds, st
     if (readTime)
         r.snapshot.comp.currentTimeExact = exact ? exact : snapshot.comp.currentTimeExact;
     for (AeLayer &layer : r.snapshot.layers) {
-        // At the read time AE's values are exact as read; RAF 3D's own
+        // At the read time AE's values are exact as read; SpatialAe's own
         // layers were never read: their keys give their values at any time.
         if (readTime && !layer.isNative())
             continue;
@@ -143,4 +143,4 @@ AeTimeSample aeSnapshotAtTime(const AeCompSnapshot &snapshot, double seconds, st
     return r;
 }
 
-} // namespace raf3d::sync
+} // namespace spatialae::sync

@@ -30,26 +30,26 @@
 #include <memory>
 #include <span>
 
-namespace raf3d::ae {
+namespace spatialae::ae {
 class AeRouter;
 class AeCompReader;
 class AeCompWriter;
 class AeCompWatcher;
-} // namespace raf3d::ae
+} // namespace spatialae::ae
 
-namespace raf3d::sync {
+namespace spatialae::sync {
 struct AeCompState;
 struct AeSyncPlan;
-} // namespace raf3d::sync
+} // namespace spatialae::sync
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 // The scene the editor shows, reading it from After Effects and committing
 // edits back.
 //
-// Owns the SceneData (the authoritative scene in RAF 3D). Reading a comp
-// replaces it with a snapshot built by raf3d::sync::importAeComp. Edits made
-// in RAF 3D are pending (sync::AeEditSession): the scene shows them as a
+// Owns the SceneData (the authoritative scene in SpatialAe). Reading a comp
+// replaces it with a snapshot built by spatialae::sync::importAeComp. Edits made
+// in SpatialAe are pending (sync::AeEditSession): the scene shows them as a
 // preview and nothing reaches After Effects until commitEdits(). A commit is
 // one ae.applyEdits transaction (one AE undo step), followed by a fresh read
 // that is compared with what was asked and with everything else
@@ -59,8 +59,8 @@ namespace raf3d::ui {
 // changes and re-reads only changed layers. AE is the source of truth: its
 // changes replace the read; pending edits they touch become conflicts the
 // user resolves (keep mine / take AE's) before committing. Pending edits pin
-// the comp: while they exist RAF 3D stays on their comp, and when that comp
-// or its project is gone they are kept as stale until discarded. RAF 3D
+// the comp: while they exist SpatialAe stays on their comp, and when that comp
+// or its project is gone they are kept as stale until discarded. SpatialAe
 // never writes in response to a change it reads, so no sync loop can form.
 // Pending edits are saved to a recovery file and offered again after a
 // restart.
@@ -94,7 +94,7 @@ class SceneViewModel final : public QObject
     // keys AE reported without their times (older reads, truncated lists).
     // A key is `edited` when the base read has no identical key there.
     Q_PROPERTY(QVariantMap timeline READ timelineInfo NOTIFY sceneChanged)
-    // --- RAF 3D's playhead (After Effects' current time is not changed).
+    // --- SpatialAe's playhead (After Effects' current time is not changed).
     // The scene, viewport and inspector show the comp at `time`, sampled
     // from its keyframes (sync::aeSnapshotAtTime); value edits of keyed
     // properties become keys there. Snapped to frames.
@@ -103,7 +103,7 @@ class SceneViewModel final : public QObject
     Q_PROPERTY(double readTime READ readTime NOTIFY sceneChanged)
     Q_PROPERTY(double frameDuration READ frameDuration NOTIFY sceneChanged)
     Q_PROPERTY(bool playing READ playing WRITE setPlaying NOTIFY playingChanged)
-    // What the scene at `time` cannot show exactly (expressions RAF 3D does
+    // What the scene at `time` cannot show exactly (expressions SpatialAe does
     // not evaluate, unlisted keys, paths read without tangents), or empty.
     Q_PROPERTY(QString timeNote READ timeNote NOTIFY timeChanged)
     Q_PROPERTY(bool reading READ reading NOTIFY readingChanged)
@@ -144,7 +144,7 @@ class SceneViewModel final : public QObject
     // was made last.
     Q_PROPERTY(bool canUndoEdit READ canUndoEdit NOTIFY undoChanged)
     Q_PROPERTY(bool canRedoEdit READ canRedoEdit NOTIFY undoChanged)
-    // RAF 3D's own layers (camera rigs): where they are kept, and problems.
+    // SpatialAe's own layers (camera rigs): where they are kept, and problems.
     Q_PROPERTY(QString nativeProblem READ nativeProblem NOTIFY nativeChanged)
     Q_PROPERTY(QVariantList unattachedNative READ unattachedNative NOTIFY nativeChanged)
     Q_PROPERTY(bool canCommit READ canCommit NOTIFY editsChanged)
@@ -164,7 +164,7 @@ class SceneViewModel final : public QObject
     Q_PROPERTY(QString syncStatus READ syncStatus NOTIFY syncChanged)
     // Non-empty: the comp the pending edits belong to cannot be reached.
     Q_PROPERTY(QString staleReason READ staleReason NOTIFY syncChanged)
-    // Edits saved by an earlier RAF 3D session: what they are, and whether
+    // Edits saved by an earlier SpatialAe session: what they are, and whether
     // they can be restored now (the right comp is shown, no edits pending).
     Q_PROPERTY(QString recoveryOffer READ recoveryOffer NOTIFY syncChanged)
     Q_PROPERTY(bool canRestoreRecovery READ canRestoreRecovery NOTIFY syncChanged)
@@ -198,8 +198,8 @@ public:
     [[nodiscard]] FocusTools *focus() const { return m_focus.get(); }
     // A layer's Opacity at the playhead, 0-1 (1 for objects without one).
     [[nodiscard]] double layerOpacity(qint64 objectId) const;
-    // Adds a RAF 3D layer that shows a local model file (.glb, .gltf, .obj,
-    // .fbx) at the comp centre, as one undo step. It stays in RAF 3D: the
+    // Adds a SpatialAe layer that shows a local model file (.glb, .gltf, .obj,
+    // .fbx) at the comp centre, as one undo step. It stays in SpatialAe: the
     // commit does not send it to After Effects. Returns why not, or "".
     Q_INVOKABLE QString importModel(const QUrl &file);
     // Reads the comp again and, in the textured view, refreshes its
@@ -370,14 +370,14 @@ public:
     [[nodiscard]] bool selectionLocked() const;
     Q_INVOKABLE void undoEdit();
     Q_INVOKABLE void redoEdit();
-    // Gives stored RAF 3D layers of another comp to this one (the
-    // "Unattached RAF 3D data" list); this comp must have none.
+    // Gives stored SpatialAe layers of another comp to this one (the
+    // "Unattached SpatialAe data" list); this comp must have none.
     Q_INVOKABLE QString attachNative(const QString &uuid);
     // The camera rig an object's layer belongs to (empty: none).
     Q_INVOKABLE QString rigOfObject(qint64 objectId) const;
     // The Delete key on selected layers: one undo step
     // (sync::deleteLayersWithRigs). After Effects layers are deleted by the
-    // next Commit; RAF 3D's own (rig) layers at once. Returns why not, or "".
+    // next Commit; SpatialAe's own (rig) layers at once. Returns why not, or "".
     Q_INVOKABLE QString deleteSelected();
     Q_INVOKABLE void discardEdits();
     // Sends the pending edits to After Effects as one undo step.
@@ -397,10 +397,10 @@ public:
     // Where pending edits are saved for recovery; empty (the default)
     // disables recovery (tests, the smoke test). Reads an earlier file.
     void setRecoveryFile(const QString &path);
-    // Where RAF 3D's own layers are kept (one file per comp); empty: kept
+    // Where SpatialAe's own layers are kept (one file per comp); empty: kept
     // only while the comp is open (tests, the smoke test).
     void setNativeStore(const QString &directory);
-    // Changes RAF 3D's own layers (docs/decisions/0002) as one undo step:
+    // Changes SpatialAe's own layers (docs/decisions/0002) as one undo step:
     // `edit` gets the edit session and the next native id to give out.
     // Changes with the same mergeKey less than a second apart (a steering
     // gesture) join one step. Refreshes the scene and saves.
@@ -411,12 +411,12 @@ public:
     [[nodiscard]] const sync::AeCompSnapshot &sampledSnapshot() const { return m_snapshot; }
     [[nodiscard]] const sync::AeEditSession &editSession() const { return m_edits; }
     [[nodiscard]] scene::ObjectId objectForLayer(qint64 layerId) const { return m_objectForLayer.value(layerId); }
-    // Writes RAF 3D's own layers now (before the comp changes, on close).
+    // Writes SpatialAe's own layers now (before the comp changes, on close).
     void flushNative();
     // Makes the native layers as they are now the start of their history
     // (a one-time move of older rigs is not an undo step).
     void settleNative();
-    // Takes RAF 3D layers out (they became single rigs) and sets the tags of
+    // Takes SpatialAe layers out (they became single rigs) and sets the tags of
     // After Effects layers; not an undo step.
     void replaceNativeLayers(const QSet<qint64> &removed, const QMap<qint64, QStringList> &aeTags);
     // One user action that changed a rig and After Effects edits: Undo takes
@@ -583,7 +583,7 @@ private:
     QStringList m_commitDeletedRigs; // deleted rigs whose After Effects layers this commit deletes
     int m_commitChanges = 0; // what it was announced as
     QList<sync::AeLayer> m_commitExpandedNative; // native layers created when expanding rigs in this commit
-    QMap<qint64, QStringList> m_commitExtraTags; // temp cam id -> raf:rig tags for expanded Path rigs
+    QMap<qint64, QStringList> m_commitExtraTags; // temp cam id -> spatialae:rig tags for expanded Path rigs
     QJsonObject m_commitResult; // the Bridge's answer
     QStringList m_commitReport;
     bool m_commitReportOk = true;
@@ -652,7 +652,7 @@ private:
     QVariantMap m_timeline;
     void rebuildTimeline();
 
-    // RAF 3D's own layers, kept per comp (docs/decisions/0002, D7).
+    // SpatialAe's own layers, kept per comp (docs/decisions/0002, D7).
     sync::NativeStore m_nativeStore;
     QString m_nativeUuid;      // the open comp's data; empty: none yet
     qint64 m_nativeNextId = sync::kAeNativeIdMax;
@@ -687,4 +687,4 @@ private:
     QVariantList m_inspectorSections;
 };
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

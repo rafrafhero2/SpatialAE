@@ -14,8 +14,8 @@
 #include <cmath>
 #include <numbers>
 
-using namespace raf3d::camera;
-using namespace raf3d::math;
+using namespace spatialae::camera;
+using namespace spatialae::math;
 
 namespace {
 
@@ -31,7 +31,7 @@ Mat4 defaultCamera(const CompFrame &comp, double zoom)
 {
     AeTransformValues v;
     v.position = {comp.width * 0.5, comp.height * 0.5, -zoom};
-    return aeTransformToRaf(comp, v, AeParenting::TopLevel).toMatrix();
+    return aeTransformToSpatial(comp, v, AeParenting::TopLevel).toMatrix();
 }
 
 std::array<double, 4> multiply(const Mat4 &m, const Vec3 &p)
@@ -79,8 +79,8 @@ private slots:
         }
     }
 
-    // The RAF camera matrix uses Qt Quick 3D's convention: looks down local
-    // -Z with +Y up. AE's default camera looks into the comp (RAF -Z).
+    // The SpatialAe camera matrix uses Qt Quick 3D's convention: looks down local
+    // -Z with +Y up. AE's default camera looks into the comp (SpatialAe -Z).
     void cameraConventionMatchesQt()
     {
         const Mat4 cam = defaultCamera(kHd, 2666.67);
@@ -98,7 +98,7 @@ private slots:
             const Mat4 cam = defaultCamera(comp, zoom);
             for (const Vec3 &p : {Vec3{0, 0, 0}, Vec3{comp.width, comp.height, 0}, Vec3{17, 300, 0},
                                   Vec3{comp.width * 0.5, comp.height * 0.5, 0}}) {
-                const CompProjection proj = projectToComp(cam, zoom, comp, aeCompPointToRaf(comp, p));
+                const CompProjection proj = projectToComp(cam, zoom, comp, aeCompPointToSpatial(comp, p));
                 QVERIFY(proj.inFront);
                 QVERIFY(std::abs(proj.x - p.x) < 1e-9 && std::abs(proj.y - p.y) < 1e-9);
                 QVERIFY(std::abs(proj.depth - zoom) < 1e-9);

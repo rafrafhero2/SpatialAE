@@ -1,6 +1,6 @@
 # \# CLAUDE.md
 
-# \# RAF 3D Development Instructions
+# \# SpatialAe Development Instructions
 
 # 
 
@@ -8,7 +8,7 @@
 
 # 
 
-# RAF 3D is a professional native 3D editor designed specifically for Adobe After Effects workflows.
+# SpatialAe is a professional native 3D editor designed specifically for Adobe After Effects workflows.
 
 # 
 
@@ -16,7 +16,7 @@
 
 # 
 
-# RAF 3D is not intended to be a general-purpose Blender replacement.
+# SpatialAe is not intended to be a general-purpose Blender replacement.
 
 # 
 
@@ -302,7 +302,7 @@
 
 # \- Reporting errors.
 
-# \- Communicating with the standalone RAF 3D application.
+# \- Communicating with the standalone SpatialAe application.
 
 # 
 
@@ -350,7 +350,7 @@
 
 # ```text
 
-# RAF3D/
+# SpatialAe/
 
 # ├── CLAUDE.md
 
@@ -478,7 +478,7 @@
 
 # 
 
-# SceneData is the authoritative scene representation inside RAF 3D.
+# SceneData is the authoritative scene representation inside SpatialAe.
 
 # 
 
@@ -558,9 +558,9 @@
 
 # Maintain documented conversion functions for:
 
-# \- After Effects to RAF 3D.
+# \- After Effects to SpatialAe.
 
-# \- RAF 3D to After Effects.
+# \- SpatialAe to After Effects.
 
 # \- Local to world.
 
@@ -662,7 +662,7 @@
 
 # 
 
-# RAF 3D maintains a synchronized representation.
+# SpatialAe maintains a synchronized representation.
 
 # 
 
@@ -762,7 +762,7 @@
 
 # 
 
-# Never overwrite properties that RAF 3D did not intentionally modify.
+# Never overwrite properties that SpatialAe did not intentionally modify.
 
 # 
 
@@ -912,7 +912,7 @@
 
 # \- AE restarting.
 
-# \- RAF 3D reconnecting.
+# \- SpatialAe reconnecting.
 
 # 
 
@@ -1038,7 +1038,7 @@
 
 # \- Viewport navigation camera.
 
-# \- RAF 3D camera rig.
+# \- SpatialAe camera rig.
 
 # \- Actual After Effects camera.
 
@@ -1308,7 +1308,7 @@
 
 # 
 
-# Keep local RAF 3D history separate from After Effects history.
+# Keep local SpatialAe history separate from After Effects history.
 
 # 
 
@@ -1588,7 +1588,7 @@
 
 # \### Milestone 4: Real scene editing
 
-# RAF 3D can read a real AE composition and commit supported edits.
+# SpatialAe can read a real AE composition and commit supported edits.
 
 # 
 
@@ -1648,7 +1648,7 @@
 
 # 
 
-# RAF 3D must become a reliable professional tool for After Effects editors.
+# SpatialAe must become a reliable professional tool for After Effects editors.
 
 # 
 

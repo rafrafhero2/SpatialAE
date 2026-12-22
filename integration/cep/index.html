@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>RAF 3D</title>
+<title>SpatialAe</title>
 <style>
-  html, body { margin: 0; background: #232323; color: #d6d6d6; font: 12px "Segoe UI", sans-serif; }
+  html, body { margin: 0; background: #1d1d1d; color: #d6d6d6; font: 12px "Segoe UI", sans-serif; }
   main { padding: 10px 12px; }
   .row { display: flex; align-items: center; gap: 8px; }
   .dot { width: 8px; height: 8px; border-radius: 4px; background: #6b6b6b; flex: none; }
@@ -13,14 +13,27 @@
   #state { font-weight: 600; }
   #detail, #stats, .note { color: #9a9a9a; margin-top: 6px; line-height: 1.4; }
   .note { margin-top: 10px; }
+  /* Colours as in SpatialAe's Theme.qml. */
+  #launch { display: block; box-sizing: border-box; width: 100%; max-width: 320px; height: 32px; margin-top: 10px;
+    padding: 0 12px; border: 1px solid transparent; border-radius: 4px; background: #2d8ceb; color: #fff;
+    font: 600 12px "Segoe UI", sans-serif; cursor: pointer; transition: background 120ms ease-out; }
+  #launch:hover { background: #4096f3; }
+  #launch:active { background: #066ce7; }
+  #launch:focus-visible { outline: 2px solid #4096f3; outline-offset: 2px; }
+  #launch:disabled { background: #282828; border-color: #303030; color: #9a9a9a; cursor: default; }
+  #launch.connected { color: #3fb97a; }
+  #error { margin-top: 8px; color: #e5534b; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-line; }
+  #error:empty { display: none; }
 </style>
 </head>
 <body>
 <main>
   <div class="row"><span id="dot" class="dot"></span><span id="state">Starting&hellip;</span></div>
+  <button id="launch" type="button">Launch SpatialAe</button>
+  <div id="error" role="alert"></div>
   <div id="detail"></div>
   <div id="stats"></div>
-  <div class="note">Keep this panel open while you use RAF 3D. It only reads the project; RAF 3D writes through
+  <div class="note">Keep this panel open while you use SpatialAe. It only reads the project; SpatialAe writes through
     its After Effects plug-in.</div>
 </main>
 <script src="js/panel.js"></script>

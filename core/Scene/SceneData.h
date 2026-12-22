@@ -14,7 +14,7 @@
 #include <optional>
 #include <unordered_map>
 
-namespace raf3d::scene {
+namespace spatialae::scene {
 
 enum class SceneError {
     None,
@@ -76,7 +76,7 @@ struct CreateResult
     [[nodiscard]] bool ok() const { return error == SceneError::None; }
 };
 
-// The authoritative scene inside RAF 3D.
+// The authoritative scene inside SpatialAe.
 //
 // Pure data and rules, no UI: depends on Qt Core only (strings, JSON) and is
 // fully usable without QML, the renderer or After Effects.
@@ -209,4 +209,4 @@ private:
     ChangeSet m_changes;
 };
 
-} // namespace raf3d::scene
+} // namespace spatialae::scene

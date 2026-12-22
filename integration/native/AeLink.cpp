@@ -5,9 +5,9 @@
 #include <QtCore/QCoreApplication>
 #include <QtCore/QMetaObject>
 
-namespace raf3d::ae {
+namespace spatialae::ae {
 
-Q_LOGGING_CATEGORY(lcAeLink, "raf3d.ae")
+Q_LOGGING_CATEGORY(lcAeLink, "spatialae.ae")
 
 namespace {
 
@@ -59,7 +59,7 @@ AeLink::AeLink(Options options, QObject *parent) : QObject(parent), m_options(st
 
 AeLink::~AeLink()
 {
-    stop(QStringLiteral("RAF 3D is closing"));
+    stop(QStringLiteral("SpatialAe is closing"));
 }
 
 void AeLink::start()
@@ -156,4 +156,4 @@ void AeLink::deliver()
     }
 }
 
-} // namespace raf3d::ae
+} // namespace spatialae::ae

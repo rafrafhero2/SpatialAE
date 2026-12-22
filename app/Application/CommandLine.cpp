@@ -6,7 +6,7 @@
 // shellapi.h must come after windows.h.
 #include <shellapi.h>
 
-namespace raf3d::app {
+namespace spatialae::app {
 
 namespace {
 
@@ -32,17 +32,17 @@ struct ParserOptions
         QStringLiteral("seconds")};
     QCommandLineOption aeCepTest{
         QStringList{QStringLiteral("ae-cep-test")},
-        QStringLiteral("Read the active After Effects comp through the native Bridge and through the RAF 3D CEP "
+        QStringLiteral("Read the active After Effects comp through the native Bridge and through the SpatialAe CEP "
                        "panel, compare, report and exit.")};
     QCommandLineOption aeWriteTest{
         QStringList{QStringLiteral("ae-write-test")},
-        QStringLiteral("Commit test edits to the open After Effects comp \"RAF 3D Write Test\" (built by "
+        QStringLiteral("Commit test edits to the open After Effects comp \"SpatialAe Write Test\" (built by "
                        "build-write-test.jsx; no other comp), verify them, report and exit.")};
     QCommandLineOption aeComp{QStringList{QStringLiteral("ae-comp")},
                               QStringLiteral("Show a composition saved with --save-ae-comp."),
                               QStringLiteral("file")};
     QCommandLineOption dataDir{QStringList{QStringLiteral("data-dir")},
-                               QStringLiteral("Keep camera rigs and RAF 3D's own layers in <directory> (also in test "
+                               QStringLiteral("Keep camera rigs and SpatialAe's own layers in <directory> (also in test "
                                               "runs, which otherwise keep none)."),
                                QStringLiteral("directory")};
     QCommandLineOption saveAeComp{QStringList{QStringLiteral("save-ae-comp")},
@@ -66,7 +66,7 @@ struct ParserOptions
 void configure(QCommandLineParser &parser, const ParserOptions &o)
 {
     parser.setApplicationDescription(
-        QStringLiteral("RAF 3D - native 3D editor for After Effects workflows"));
+        QStringLiteral("SpatialAe - native 3D editor for After Effects workflows"));
     parser.addOptions({o.verbose, o.logStderr, o.smokeTest, o.logDir, o.noAeLink, o.aeLinkTest, o.aeLinkSoak,
                        o.aeWriteTest, o.aeCepTest, o.aeComp, o.saveAeComp, o.smokeScreenshot, o.smokeLayer, o.smokeModel, o.smokeProfile,
                        o.dataDir});
@@ -147,4 +147,4 @@ QStringList processArguments()
     return result;
 }
 
-} // namespace raf3d::app
+} // namespace spatialae::app

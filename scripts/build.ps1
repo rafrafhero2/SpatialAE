@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Configures, builds and optionally tests RAF 3D with MSVC.
+    Configures, builds and optionally tests SpatialAe with MSVC.
 
 .DESCRIPTION
     Sets up a Visual Studio x64 developer environment (located with vswhere),
@@ -17,7 +17,7 @@ param(
     [string] $Config = 'Debug',
 
     # Qt installation (the folder that contains bin/ and lib/cmake/Qt6).
-    [string] $QtDir = $env:RAF3D_QT_ROOT,
+    [string] $QtDir = $env:SPATIALAE_QT_ROOT,
 
     # Run CTest after building.
     [switch] $Test,
@@ -75,7 +75,7 @@ function Resolve-QtDir([string] $candidate) {
         Where-Object { Test-Path (Join-Path $_ 'lib/cmake/Qt6') } |
         Select-Object -First 1
     if (-not $found) {
-        throw 'Qt 6 (msvc2022_64) not found. Pass -QtDir or set RAF3D_QT_ROOT.'
+        throw 'Qt 6 (msvc2022_64) not found. Pass -QtDir or set SPATIALAE_QT_ROOT.'
     }
     return $found
 }
@@ -98,8 +98,8 @@ function Invoke-Checked([string] $exe, [string[]] $arguments) {
 Push-Location $repoRoot
 try {
     Import-MsvcEnvironment
-    $env:RAF3D_QT_ROOT = Resolve-QtDir $QtDir
-    Write-Host "Using Qt at $env:RAF3D_QT_ROOT"
+    $env:SPATIALAE_QT_ROOT = Resolve-QtDir $QtDir
+    Write-Host "Using Qt at $env:SPATIALAE_QT_ROOT"
 
     if ($Clean -and (Test-Path $buildDir)) {
         Write-Host "Removing $buildDir"
@@ -115,7 +115,7 @@ try {
         if ($Test) {
             Invoke-Checked ctest @('--preset', $preset)
         }
-        Write-Host "Built $c -> $buildDir/bin/$c/RAF3D.exe" -ForegroundColor Green
+        Write-Host "Built $c -> $buildDir/bin/$c/SpatialAe.exe" -ForegroundColor Green
     }
 }
 finally {

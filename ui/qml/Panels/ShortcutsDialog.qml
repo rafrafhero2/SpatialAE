@@ -6,7 +6,7 @@ import QtQuick.Layouts
 // and scope on top, the keyboard, then every command with its keys (left)
 // and what the selected key does with each modifier (right). Edits are a
 // copy (ShortcutEditor) until OK.
-Dialog {
+StyledDialog {
     id: root
 
     required property ShortcutRegistry registry
@@ -18,8 +18,6 @@ Dialog {
     }
 
     title: qsTr("Keyboard Shortcuts")
-    modal: true
-    anchors.centerIn: Overlay.overlay
     width: Math.min(1240, (parent ? parent.width : 1240) - 32)
     height: Math.min(860, (parent ? parent.height : 860) - 32)
     padding: Theme.spacingMd
@@ -40,12 +38,6 @@ Dialog {
             root.close()
     }
 
-    background: Rectangle {
-        color: Theme.panelBackground
-        radius: Theme.radiusMd
-        border.width: 1
-        border.color: Theme.border
-    }
     header: Item {
         implicitHeight: 38
         Text {
@@ -115,7 +107,7 @@ Dialog {
             Layout.fillWidth: true
             spacing: Theme.spacingSm
             Label { text: qsTr("Preset:") }
-            ComboBox {
+            StyledComboBox {
                 id: presetBox
                 objectName: "presetBox"
                 Layout.fillWidth: true
@@ -133,38 +125,35 @@ Dialog {
                     currentIndex = Qt.binding(() => editor.presets.findIndex(p => p.id === editor.presetId))
                 }
             }
-            Button {
+            StyledButton {
                 text: qsTr("Save As\u2026")
                 onClicked: nameDialog.ask(false)
             }
-            Button {
+            StyledButton {
                 text: qsTr("Rename\u2026")
                 enabled: !editor.presetBuiltIn
-                opacity: enabled ? 1 : 0.4
                 onClicked: nameDialog.ask(true)
             }
-            Button {
+            StyledButton {
                 text: qsTr("Delete")
                 enabled: !editor.presetBuiltIn
-                opacity: enabled ? 1 : 0.4
                 onClicked: deleteDialog.open()
             }
-            Button {
+            StyledButton {
                 text: qsTr("Reset")
                 enabled: editor.modified
-                opacity: enabled ? 1 : 0.4
                 ToolTip.visible: hovered
                 ToolTip.delay: 600
                 ToolTip.text: qsTr("Back to %1 as it was saved").arg(editor.presetName)
                 onClicked: editor.selectPreset(editor.presetId)
             }
-            Button {
+            StyledButton {
                 text: qsTr("Copy to Clipboard")
                 onClicked: editor.copyToClipboard()
             }
             Item { Layout.fillWidth: true; Layout.preferredWidth: 0 }
             Label { text: qsTr("Commands:") }
-            ComboBox {
+            StyledComboBox {
                 Layout.preferredWidth: 124
                 model: editor.scopes
                 textRole: "label"
@@ -208,7 +197,7 @@ Dialog {
                 Layout.minimumWidth: 380
                 Layout.preferredWidth: 700
                 spacing: Theme.spacingXs
-                TextField {
+                StyledTextField {
                     id: searchField
                     objectName: "searchField"
                     Layout.preferredWidth: 280
@@ -242,7 +231,7 @@ Dialog {
                         reuseItems: true
                         readonly property real keysWidth: Math.min(270, width * 0.5)
                         boundsBehavior: Flickable.StopAtBounds
-                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                        ScrollBar.vertical: StyledScrollBar { policy: ScrollBar.AsNeeded }
                         delegate: Rectangle {
                             id: entry
                             required property string type
@@ -426,7 +415,7 @@ Dialog {
                         clip: true
                         model: editor.keyRows
                         boundsBehavior: Flickable.StopAtBounds
-                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                        ScrollBar.vertical: StyledScrollBar { policy: ScrollBar.AsNeeded }
                         delegate: Rectangle {
                             id: keyEntry
                             required property var modelData
@@ -483,20 +472,18 @@ Dialog {
                 Layout.alignment: Qt.AlignBottom
                 Layout.fillWidth: false
                 Layout.preferredWidth: 84
-                Button {
+                StyledButton {
                     Layout.fillWidth: true
                     text: qsTr("Undo")
                     enabled: editor.canUndo
-                    opacity: enabled ? 1 : 0.4
-                    onClicked: editor.undo()
+                        onClicked: editor.undo()
                 }
-                Button {
+                StyledButton {
                     Layout.fillWidth: true
                     text: qsTr("Clear")
                     enabled: !!keyRow.picked && keyRow.picked.commandId.length > 0
                              && !keyRow.picked.inherited && !keyRow.picked.fixed
-                    opacity: enabled ? 1 : 0.4
-                    ToolTip.visible: hovered
+                        ToolTip.visible: hovered
                     ToolTip.delay: 600
                     ToolTip.text: qsTr("Takes the key from the selected command")
                     onClicked: editor.removeKeys(keyRow.picked.commandId, keyRow.picked.keys)
@@ -521,42 +508,33 @@ Dialog {
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeMd
             }
-            Button {
+            StyledButton {
                 objectName: "reassignButton"
+                primary: true
                 visible: editor.conflict.id !== undefined
                 text: qsTr("Reassign")
                 onClicked: editor.resolveConflict(true)
             }
-            Button {
+            StyledButton {
                 visible: editor.conflict.id !== undefined
                 text: qsTr("Keep as It Was")
                 onClicked: editor.resolveConflict(false)
             }
-            ToolbarButton {
+            StyledButton {
                 objectName: "okButton"
                 primary: true
-                implicitWidth: 76
                 text: qsTr("OK")
                 onClicked: root.finish()
             }
-            Button {
+            StyledButton {
                 text: qsTr("Cancel")
                 onClicked: root.close()
             }
         }
     }
 
-    component SmallDialog: Dialog {
-        modal: true
-        anchors.centerIn: Overlay.overlay
+    component SmallDialog: StyledDialog {
         width: 380
-        closePolicy: Popup.CloseOnEscape
-        background: Rectangle {
-            color: Theme.surfaceRaised
-            radius: Theme.radiusMd
-            border.width: 1
-            border.color: Theme.border
-        }
     }
 
     // Save As and Rename.
@@ -580,7 +558,7 @@ Dialog {
         title: nameDialog.renaming ? qsTr("Rename Preset") : qsTr("Save Preset As")
         contentItem: Column {
             spacing: Theme.spacingSm
-            TextField {
+            StyledTextField {
                 id: nameField
                 width: parent.width
                 selectByMouse: true
@@ -597,16 +575,15 @@ Dialog {
                 font.pixelSize: Theme.fontSizeSm
             }
         }
-        footer: DialogButtonBox {
-            background: null
-            Button {
+        footer: StyledButtonBox {
+            StyledButton {
+                primary: true
                 text: nameDialog.renaming ? qsTr("Rename") : qsTr("Save")
                 enabled: nameField.text.trim().length > 0
-                opacity: enabled ? 1 : 0.4
                 DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
                 onClicked: nameDialog.save()
             }
-            Button {
+            StyledButton {
                 text: qsTr("Cancel")
                 DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
                 onClicked: nameDialog.close()
@@ -624,9 +601,8 @@ Dialog {
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSizeMd
         }
-        footer: DialogButtonBox {
-            background: null
-            Button {
+        footer: StyledButtonBox {
+            StyledButton {
                 text: qsTr("Delete")
                 DialogButtonBox.buttonRole: DialogButtonBox.DestructiveRole
                 onClicked: {
@@ -634,7 +610,7 @@ Dialog {
                     editor.deletePreset()
                 }
             }
-            Button {
+            StyledButton {
                 text: qsTr("Cancel")
                 DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
                 onClicked: deleteDialog.close()

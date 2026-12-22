@@ -4,7 +4,7 @@
 #include <QtCore/QDateTime>
 #include <QtCore/QFileInfo>
 
-namespace raf3d::assets {
+namespace spatialae::assets {
 
 QStringList supportedModelExtensions()
 {
@@ -43,4 +43,4 @@ QString modelCacheKey(const QString &path)
     return QString::fromLatin1(h.result().toHex().left(20));
 }
 
-} // namespace raf3d::assets
+} // namespace spatialae::assets

@@ -7,7 +7,7 @@
 #include <array>
 #include <cmath>
 
-namespace raf3d::anim {
+namespace spatialae::anim {
 
 namespace {
 
@@ -325,4 +325,4 @@ Sample sampleChannel(const Channel &channel, double time)
     return s;
 }
 
-} // namespace raf3d::anim
+} // namespace spatialae::anim

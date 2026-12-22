@@ -11,12 +11,12 @@ camera rigs; the proofs (D4 to D6) and the store (D7) stay in use.
 
 - A rig is one object (`camera::CameraRig`), shown as one layer in the Scene
   panel and the Timeline, with every control on it, keyed there, and trimmed
-  by its in and out points. It is not a chain of RAF 3D layers any more.
+  by its in and out points. It is not a chain of SpatialAe layers any more.
 - Commit expands it into the null hierarchy and camera of D2
   (`sync::expandRigForCommit`) and the rig itself stays as it was. A later
   commit replaces those layers.
-- Only layers RAF 3D created and tagged (`raf:bakedOutput`, by layer id, in
-  RAF 3D's own store) are hidden. The tag is not in the AE project: a comp
+- Only layers SpatialAe created and tagged (`spatialae:bakedOutput`, by layer id, in
+  SpatialAe's own store) are hidden. The tag is not in the AE project: a comp
   opened on another computer shows them as ordinary layers.
 - Cost: a rig cannot be parented, picked in the viewport or moved with the
   gizmo; navigating while looking through it, and its Inspector, move it.
@@ -38,7 +38,7 @@ proofs and validation rules it rests on, and the migration plan.
 
 ## Audit: how it works today
 
-### Scene state is derived from After Effects, not owned by RAF 3D
+### Scene state is derived from After Effects, not owned by SpatialAe
 
 `SceneViewModel` keeps the last AE read (`sync::AeCompSnapshot`) and the
 pending edits (`sync::AeEditSession`). Every edit and every playhead change
@@ -46,7 +46,7 @@ rebuilds the whole `scene::SceneData` from them:
 `aeSnapshotAtTime` → `importAeComp` (all layers, matrix checks) → tree reset
 when needed → `rebuildDrawing` → `rebuildTimeline` → `sceneChanged` →
 `rebuildInspector`. `SceneData` is a *view* of "AE snapshot + pending edits".
-The one RAF 3D-made thing it can show is a **pending new layer**
+The one SpatialAe-made thing it can show is a **pending new layer**
 (`AeEditSession::createLayer`: a camera or null with a negative id, added to
 the snapshot before import, taking the same edits as real layers) — but those
 are cleared by the next read and committed with every other pending edit.
@@ -55,7 +55,7 @@ are cleared by the next read and committed with every other pending edit.
 
 | Concern | AE layers | Camera rigs |
 | --- | --- | --- |
-| Store | `AeCompSnapshot` + `AeEditSession` → `SceneData` | `camera::CameraSetup` in `ui::CameraRigs`, `%LOCALAPPDATA%\RAF3D\cameras.json`, keyed `<project path>#<comp id>` |
+| Store | `AeCompSnapshot` + `AeEditSession` → `SceneData` | `camera::CameraSetup` in `ui::CameraRigs`, `%LOCALAPPDATA%\SpatialAe\cameras.json`, keyed `<project path>#<comp id>` |
 | Pose | AE transform values, parent | derived from mode parameters; **no transform, no parent, no rotation** |
 | Selection, Scene panel, Inspector | shared | separate (`selectedRig`, "Camera Rigs" list, `RigInspector`) |
 | Viewport | picking, box select, gizmo | none: steered only by looking through it |
@@ -112,19 +112,19 @@ tangents, flags) in AE units and AE spaces, with a parent id.
   the edit session's temporary new-layer ids.
 - Every rebuild adds them to the snapshot before import, the way pending new
   layers are added today. From there **everything is shared**: AE sampling
-  rules, `aeTransformToRaf`, matrix composition, `SceneData` objects,
+  rules, `aeTransformToSpatial`, matrix composition, `SceneData` objects,
   selection, picking, box select, gizmo, Scene panel, Inspector rows,
   Timeline keys, `KeyframeEditor`, undo.
 - Edits use the same operations as AE layers (value, key, delete key,
   interpolation, parent, name, switches), applied by the same code to the
   native store.
-- **Why AE values and not RAF values:** a top-level layer's RAF local
+- **Why AE values and not SpatialAe values:** a top-level layer's SpatialAe local
   transform includes the comp-centre offset and a parented one's does not, so
-  re-parenting changes RAF numbers while AE numbers stay the same (proved in
+  re-parenting changes SpatialAe numbers while AE numbers stay the same (proved in
   `tst_controlnullmath`, `identityAtRest`). Storing AE values makes
   re-parenting, commit and re-commit copies, not conversions.
 - **Commit is a copy**: the generated AE layers receive the native layers'
-  values and keys verbatim. What RAF 3D previews is what AE gets, by
+  values and keys verbatim. What SpatialAe previews is what AE gets, by
   construction; validation (D4) checks the remaining assumptions.
 - No AE connection needed: a "local comp" (settings only, its own identity,
   D7) holds native layers like an AE comp.
@@ -193,7 +193,7 @@ stopwatch is on.
   keys (D4, "Progress"), and regenerated whenever either changes.
 - **Animation presets** write ordinary keys on the selected rig's controls
   (Orbit → Azimuth; Dolly In → Distance; Truck → Position; Flyover → a path
-  plus Progress). They never change the mode. Preview plays the RAF 3D
+  plus Progress). They never change the mode. Preview plays the SpatialAe
   timeline only.
 
 ### D4. Commit validation: what is exact, what is not
@@ -208,12 +208,12 @@ mapping the keys and sampling the property, at every frame, to 1e-9.
 **V2 — the rig's controls give the camera pose the layer chain gives**
 (unit test, every frame of each test rig, PAR 1.0 / 0.9091 / 1.3333):
 the camera world matrix from the rig maths (`camera::rigPose`, the
-navigation formulas) equals the product of the native layers' RAF matrices
-(`aeTransformToRaf`, plus the measured two-node look-at rule), position to
+navigation formulas) equals the product of the native layers' SpatialAe matrices
+(`aeTransformToSpatial`, plus the measured two-node look-at rule), position to
 1e-6 px, orientation to 1e-6°, Zoom to 1e-9 relative. Rotation orders, with
 `R_ae = Rx(o.x)·Ry(o.y)·Rz(o.z)·Rx(r.x)·Ry(r.y)·Rz(r.z)` per layer (measured):
 
-| Mode | RAF rig rotation (camera local → world) | Chain in AE axes |
+| Mode | SpatialAe rig rotation (camera local → world) | Chain in AE axes |
 | --- | --- | --- |
 | Free | `Ry(pan)·Rx(tilt)·Rz(roll)` | Root `R_root` · Pan `Ry(−pan)` · Camera `Rx(tilt)·Rz(−roll)` |
 | Free, look-at | look-at (horizontal X) · `Rz(roll)` | two-node rule `[x y z]` · Camera `Rz(−roll)` |
@@ -222,14 +222,14 @@ navigation formulas) equals the product of the native layers' RAF matrices
 
 Two layers are needed where AE's per-layer order (X outermost) cannot give
 `Ry·Rx`: azimuth before elevation, pan before tilt, head pan before head
-tilt. The look-at case also needs: RAF's look-at equals AE's measured rule,
+tilt. The look-at case also needs: SpatialAe's look-at equals AE's measured rule,
 including AE's exact-vertical convention (`x = +X` when the view is exactly
 parallel to Y), tested on both sides of the singularity.
 
 **V3 — After Effects agrees** (after Commit, from the Bridge's read-back):
 every written value and key reads back equal (existing verify step; AE stores
 single precision, so 1e-3 px and 1e-4°), and each generated layer's AE
-`toWorld()` matrix equals RAF's chain to 1e-3 px. Failures are reported per
+`toWorld()` matrix equals SpatialAe's chain to 1e-3 px. Failures are reported per
 layer and property.
 
 **Exact (no approximation):** Free, Orbit and Advanced rigs and their Root
@@ -248,7 +248,7 @@ non-uniform scale and shear for layers, non-square pixels).
 | A target that follows a layer (look-at, or "follow position" pivot) | the layer does not move relative to the rig's parent | Point of Interest / pivot keys per frame, with consent; or, as an option, an expression (not tested) |
 | Pivot **parented** to a layer | always (it inherits that layer's rotation and scale, as AE parenting does) | — |
 | Path aim "along the path" | at the path's keys | between keys an approximation; per-frame keys with consent |
-| Camera under a scaled parent (Root Scale ≠ 100 %, or a scaled ancestor) | after the measurement below confirms RAF's rule | until then: committed as is, flagged "not verified in AE" |
+| Camera under a scaled parent (Root Scale ≠ 100 %, or a scaled ancestor) | after the measurement below confirms SpatialAe's rule | until then: committed as is, flagged "not verified in AE" |
 | Key times not on frames | — | moved to the nearest frame, listed |
 | Values beyond single precision | — | AE rounds to float (≈ 1e-4 px at 1000 px) |
 
@@ -269,11 +269,11 @@ the user agreeing.
 5. On failure: delete the layers this commit created (`AEGP_DeleteLayer`,
    UNDOABLE in `AE_GeneralPlug.h`) in the same group and report the failed
    step. The SDK has no programmatic undo, so changes to layers that already
-   existed cannot be rolled back by RAF 3D; the report says so, and AE's
+   existed cannot be rolled back by SpatialAe; the report says so, and AE's
    Edit > Undo undoes the whole group.
 6. Record the mapping (D7).
 
-**Re-commit** updates the same layers: only properties RAF 3D generates are
+**Re-commit** updates the same layers: only properties SpatialAe generates are
 written; keys are replaced only on those properties. A generated layer
 changed in AE since the last commit is a conflict, shown before writing. A
 deleted one marks the rig "missing in AE"; the next commit offers to recreate
@@ -337,7 +337,7 @@ directly; a rotation offset on a null is not exact for them in general.
    only the first when before — unless `C` has keys there already.
 3. The key at `t`: `C`'s local matrix `Pinv · W_requested · B(t)⁻¹`,
    decomposed with the pivot fixed at the Anchor Point (`math::decompose`) and
-   converted to AE values (`rafTransformToAe`, Euler solution nearest the
+   converted to AE values (`spatialTransformToAe`, Euler solution nearest the
    previous key). Refused, with the reason shown, when the decomposition is
    not exact (shear: a turn under a non-uniformly scaled parent) or its scale
    is not 100 %.
@@ -361,14 +361,14 @@ There is no limitation compared with AE hierarchies:
   parented to any layer, scaled or not. Below the Root, the mode layers have
   no Scale control (AE cameras have none; scaling the Azimuth or Elevation
   null would only duplicate Root Scale).
-- Because a rig **is** its layer chain (D1), RAF 3D evaluates scaled parents
+- Because a rig **is** its layer chain (D1), SpatialAe evaluates scaled parents
   with the same verified rules as any layer: positions below the scale are
   scaled (Root Scale 200 % doubles Distance, Truck and Pedestal in world
   space); non-uniform scale shears rotated children, as in AE. Zoom is a lens
   property and is not scaled.
 - **One open fact**: how AE builds a *camera's* view under a scaled parent is
   not measured (`coordinate-systems.md`: "Cameras and lights under a scaled
-  parent: Not tested"). RAF 3D currently projects through the full matrix.
+  parent: Not tested"). SpatialAe currently projects through the full matrix.
   Before rigs claim exactness there, a reference measurement is needed (a
   comp with a camera under 50 %, 200 % and (200, 100, 100) % nulls; the
   Bridge's read of `toWorld` and a few projected points). Until then the
@@ -378,17 +378,17 @@ There is no limitation compared with AE hierarchies:
 
 ### D7. Persistence: native data stays with the right comp
 
-**Identity.** Each comp that holds native data gets a **RAF comp id** (a
+**Identity.** Each comp that holds native data gets a **SpatialAe comp id** (a
 random UUID). Native data is stored under that UUID, never under a path or an
 AE item id alone. The UUID is kept in two places:
 
-- in the AE project: a tag line `[RAF3D comp <uuid> item <id>]` appended to
+- in the AE project: a tag line `[SpatialAe comp <uuid> item <id>]` appended to
   the comp's **comment** (`AEGP_SetItemComment`, UNDOABLE; the only
   per-item text the AEGP API offers — there is no XMP or metadata call). The
   rest of the comment is kept byte for byte. It is written the first time a
   native object is created in that comp, after a one-time explanation, and
   is visible in AE's Project panel "Comment" column;
-- in the local store (`%LOCALAPPDATA%\RAF3D\native\<uuid>.json`, one file per
+- in the local store (`%LOCALAPPDATA%\SpatialAe\native\<uuid>.json`, one file per
   comp, written atomically with `QSaveFile`, with the previous version kept as
   a backup), together with a fingerprint: project path and name at the last
   save, comp item id, name, size, PAR, frame rate, duration, and the AE layer
@@ -409,7 +409,7 @@ Switching projects or comps only changes which UUID is loaded; a comp is
 never given data stored under another UUID without the user choosing it.
 
 **Nothing disappears silently.** Native data is never deleted automatically.
-Data whose comp is not found is listed in "Unattached RAF 3D data" with Attach
+Data whose comp is not found is listed in "Unattached SpatialAe data" with Attach
 to this comp, Export and Delete. Local comps (no AE) have their own UUID.
 
 **Limits, stated:** the data travels with the AE project only as its UUID;
@@ -467,12 +467,12 @@ the docs before the next.
 | D2 / D4 V1–V2: rig layer chains, control maps, `anim::affineKeys` (`core/Sync/AeRigLayers`, `tst_rigaelayers`) | done; passes; mutation-checked (azimuth sign) |
 | D1 core: native layers in `AeEditSession` (kept through Discard and new reads, out of plan / verify / count / recovery file, no AE child of a native layer), redo, merged steps (`beginGroup(true)`), `dropLastStep` | done; unit-tested |
 | D7 store: one file per comp (`core/Sync/NativeStore`, `<data>/native/<uuid>.json`, `.bak` fallback), fingerprint match (project path + comp id + size + PAR; a renamed comp still matches), Attach (`SceneViewModel::attachNative`) | done; unit-tested (`tst_nativerigs`, `tst_sceneviewmodel`); the AE comp comment tag is **not implemented** (needs a Bridge op), so Save As, a duplicated comp and unsaved projects across sessions need Attach; Attach has an API but no panel yet |
-| Rig descriptors on native layers (`core/Sync/NativeRigs`: `raf:` tags, read, create, write per control with keys, mode change with a stash, remove) | done; unit-tested (`tst_nativerigs`, 25 cases at three pixel aspects) |
+| Rig descriptors on native layers (`core/Sync/NativeRigs`: `spatialae:` tags, read, create, write per control with keys, mode change with a stash, remove) | done; unit-tested (`tst_nativerigs`, 25 cases at three pixel aspects) |
 | Editor wiring: `CameraRigs` reads native rigs from the layers at the playhead and writes every change through to them (one undo history with AE edits; steering merged per gesture); stopwatch and key buttons key the mapped layer property; Apply / Write Keys bake through the layer chain; native rigs drawn by the scene, not as rig overlays; Timeline shows their layers instead of rig rows | done; unit-tested (`tst_sceneviewmodel`); checked in the app (create, edit, undo / redo, reload) |
 | v2 migration: non-Path rigs in `cameras.json` become native layers once, after a copy `cameras.v2-backup.json`, as no undo step; postponed while AE edits are pending; Path rigs stay in `cameras.json` (Phase C) | done; unit-tested |
 | UI: Edit > Redo Edit (Ctrl+Shift+Z) and a toolbar Redo; double-click on a rig's layer opens the rig; `--data-dir` keeps rigs in test runs | done; checked in the app |
 | Known limits of Phase B: a layer target is placed where the layer is (aim again to follow it); a parented rig cannot change mode or be steered by position / target (its gizmo moves it); point keys convert exactly only when all axes share one ease; the "Camera Rigs" list, `RigInspector` and Write Keys are still there (Phase C / D replace them) | documented |
-| Unified commit (Phase F, first part): the main Commit copies every rig layer to AE as new layers with all values, keys and parents (`AeEditSession::withNativeAsNew`, one plan and verify with the other edits); afterwards the rig lives on the AE layers, its `raf:` tags kept beside them (`AeEditSession::aeLayerTags`, saved per comp as `aeTags`, `sync::committedLayerTags`); edits to a committed rig are ordinary pending AE edits; Write Keys and Apply removed from the rig Inspector for layer rigs (kept for Path rigs, which are not layers yet). Bridge: `createLayer` `twoNode` / `separatePosition`, `deleteLayer` | done; unit-tested against a simulated AE (`tst_nativerigs`); Bridge built, **not tested in AE**. Not built: rollback of a partly applied commit (AE's own Undo reverts it), the plan confirmation dialog, the comment tag |
+| Unified commit (Phase F, first part): the main Commit copies every rig layer to AE as new layers with all values, keys and parents (`AeEditSession::withNativeAsNew`, one plan and verify with the other edits); afterwards the rig lives on the AE layers, its `spatialae:` tags kept beside them (`AeEditSession::aeLayerTags`, saved per comp as `aeTags`, `sync::committedLayerTags`); edits to a committed rig are ordinary pending AE edits; Write Keys and Apply removed from the rig Inspector for layer rigs (kept for Path rigs, which are not layers yet). Bridge: `createLayer` `twoNode` / `separatePosition`, `deleteLayer` | done; unit-tested against a simulated AE (`tst_nativerigs`); Bridge built, **not tested in AE**. Not built: rollback of a partly applied commit (AE's own Undo reverts it), the plan confirmation dialog, the comment tag |
 | Delete (layers, rigs, keys): `AeEditSession::deleteLayers` (pending AE deletion, undoable; native layers removed), `sync::deleteLayersWithRigs` (a rig part takes its rig; children unparented keeping their place; a rig aimed at a deleted layer keeps its point) | done; unit-tested; checked in the app |
 | Phases C, D, E and the rest of F | not started |
 

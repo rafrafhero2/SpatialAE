@@ -9,9 +9,9 @@
 
 #include <optional>
 
-namespace raf3d::scene {
+namespace spatialae::scene {
 
-// Reads and writes SceneData as JSON (format "raf3d.scene", see
+// Reads and writes SceneData as JSON (format "spatialae.scene", see
 // docs/scene-data.md for the schema).
 //
 // Loading is all-or-nothing: the document is parsed into a separate scene,
@@ -32,11 +32,11 @@ public:
     static bool fromBytes(const QByteArray &bytes, SceneData *target, QString *error = nullptr);
 
     // One object's animation in the same JSON as scene files (also used for
-    // RAF 3D camera rigs). Reading validates every channel; on error
+    // SpatialAe camera rigs). Reading validates every channel; on error
     // nothing is returned and `error` says why.
     static QJsonArray animationToJson(const anim::AnimationContainer &animation);
     static std::optional<anim::AnimationContainer> animationFromJson(const QJsonArray &json,
                                                                      QString *error = nullptr);
 };
 
-} // namespace raf3d::scene
+} // namespace spatialae::scene

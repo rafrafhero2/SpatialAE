@@ -9,7 +9,7 @@ link Qt Core only:
 | `core/Animation/Sampling.h` | `sampleChannel` / `sampleKeyframes`: the value at a time, using AE's interpolation rules |
 | `core/Animation/Time.h` | frame rates, frames ↔ seconds, AE rational time, SMPTE timecode (incl. drop-frame) |
 
-The storage format is described in [scene-data.md](scene-data.md#file-format-raf3dscene-version-2).
+The storage format is described in [scene-data.md](scene-data.md#file-format-spatialaescene-version-2).
 
 ## Source of truth: measured in After Effects
 
@@ -106,7 +106,7 @@ in (time, value) through:
 - Arc length uses 64 Gauss-Legendre segments (8 points each), inverted by
   bisection. This is accurate to about 1e-9 px.
 - AE's own arc-length approximation differs from the exact path by up to
-  0.016 px, even on straight paths with linear timing. RAF follows the exact
+  0.016 px, even on straight paths with linear timing. SpatialAe follows the exact
   path, and the tests allow 0.02 px.
 
 ### Orientation
@@ -120,7 +120,7 @@ in (time, value) through:
 
 ### Expressions
 
-RAF 3D has **no expression engine** and never claims to evaluate one.
+SpatialAe has **no expression engine** and never claims to evaluate one.
 `Expression` stores:
 
 | Field | Meaning |
@@ -180,7 +180,7 @@ When the expression is active, `sampleChannel` does one of two things:
 
 - Writing animation back to AE, and reading it through the AEGP plugin. The
   probe used ExtendScript.
-- Recomputing AE's auto-Bezier and continuous tangents and eases when RAF edits
+- Recomputing AE's auto-Bezier and continuous tangents and eases when SpatialAe edits
   keys.
 - Roving keyframe retiming.
 - Layer time: start offset, time stretch, time remapping.

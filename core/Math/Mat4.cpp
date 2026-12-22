@@ -2,7 +2,7 @@
 
 #include <cmath>
 
-namespace raf3d::math {
+namespace spatialae::math {
 
 Mat4 Mat4::translation(const Vec3 &t)
 {
@@ -125,4 +125,4 @@ bool fuzzyEqual(const Mat4 &a, const Mat4 &b, double epsilon)
     return true;
 }
 
-} // namespace raf3d::math
+} // namespace spatialae::math

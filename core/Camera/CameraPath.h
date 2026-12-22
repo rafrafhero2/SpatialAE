@@ -1,6 +1,6 @@
 #pragma once
 
-// Camera paths: a camera movement designed in RAF 3D and previewed before it
+// Camera paths: a camera movement designed in SpatialAe and previewed before it
 // is committed to After Effects.
 //
 // A path is a list of points in After Effects comp space (pixels, origin at
@@ -12,7 +12,7 @@
 // with anim::sampleKeyframes, which follows After Effects' interpolation, so
 // the previewed movement is the movement After Effects will play.
 //
-// Paths are RAF 3D's own: they are saved with the comp's rigs and bookmarks
+// Paths are SpatialAe's own: they are saved with the comp's rigs and bookmarks
 // (CameraSetup) and change nothing in After Effects until committed.
 
 #include "Animation/Animation.h"
@@ -26,7 +26,7 @@
 
 #include <optional>
 
-namespace raf3d::camera {
+namespace spatialae::camera {
 
 // How a point's spatial tangents are chosen.
 enum class PathTangents {
@@ -184,4 +184,4 @@ QString pathAimName(PathAim aim);
 QString pathTimingName(PathTiming timing);
 QString pathTangentsName(PathTangents tangents);
 
-} // namespace raf3d::camera
+} // namespace spatialae::camera

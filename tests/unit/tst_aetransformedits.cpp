@@ -3,7 +3,7 @@
 // Each test computes new AE values for a layer of a comp read from After
 // Effects 26.3, writes them into a copy of the read, imports it again with
 // the same code the app uses, and checks the object moved, turned or scaled
-// in RAF world space exactly as asked.
+// in SpatialAe world space exactly as asked.
 
 #include "Math/Mat4.h"
 #include "Math/Quat.h"
@@ -18,15 +18,15 @@
 #include <QtCore/QJsonDocument>
 #include <QtTest/QtTest>
 
-using namespace raf3d;
-using namespace raf3d::sync;
+using namespace spatialae;
+using namespace spatialae::sync;
 using math::Vec3;
 
 namespace {
 
 AeCompSnapshot load()
 {
-    QFile file(QString::fromUtf8(RAF3D_AE_COMPS_DIR) + QStringLiteral("/live-ae26.3-read-test-hd.json"));
+    QFile file(QString::fromUtf8(SPATIALAE_AE_COMPS_DIR) + QStringLiteral("/live-ae26.3-read-test-hd.json"));
     if (!file.open(QIODevice::ReadOnly))
         qFatal("cannot open the HD capture");
     const AeParseResult parsed = parseAeComp(QJsonDocument::fromJson(file.readAll()).object());
@@ -194,7 +194,7 @@ private slots:
         const AeTransformEdit edit =
             aeMoveLayer(before.scene, before.objectForLayer.value(30), layerOf(s, 30), {10.0, 0.0, -20.0});
         QVERIFY(edit.ok());
-        // RAF +X is AE +X; RAF -Z is AE +Z; Y does not change.
+        // SpatialAe +X is AE +X; SpatialAe -Z is AE +Z; Y does not change.
         QCOMPARE(edit.changes.size(), 2);
         QCOMPARE(edit.changes[0].target.dimension, 0);
         QCOMPARE(edit.changes[0].value, QList<double>{410.0});
@@ -235,7 +235,7 @@ private slots:
             aeMoveLayer(before.scene, before.objectForLayer.value(22), layerOf(s, 22), {10.0, 10.0, 99.0});
         QVERIFY(edit.ok());
         QCOMPARE(edit.changes.size(), 1);
-        // AE Y points down: RAF +10 Y is AE -10 Y; Z is not touched.
+        // AE Y points down: SpatialAe +10 Y is AE -10 Y; Z is not touched.
         QCOMPARE(edit.changes[0].value, (QList<double>{970.0, 130.0, 0.0}));
     }
 
@@ -263,7 +263,7 @@ private slots:
         AeCompSnapshot s = load();
         const AeImportResult before = importAeComp(s);
         const scene::ObjectId title = before.objectForLayer.value(22);
-        // AE +Z is RAF -Z: a right-handed turn about it is AE's positive Rotation.
+        // AE +Z is SpatialAe -Z: a right-handed turn about it is AE's positive Rotation.
         const AeTransformEdit edit = aeRotateLayer(before.scene, title, layerOf(s, 22), {0, 0, -1}, 30.0);
         QVERIFY(edit.ok());
         QCOMPARE(edit.changes.size(), 1);

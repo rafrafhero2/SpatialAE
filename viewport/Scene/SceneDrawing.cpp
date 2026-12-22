@@ -10,11 +10,11 @@
 #include <cmath>
 #include <numbers>
 
-namespace raf3d::viewport {
+namespace spatialae::viewport {
 
 using math::Mat4;
 using math::Vec3;
-using namespace raf3d::scene;
+using namespace spatialae::scene;
 
 void VertexList::add(const Vec3 &p, const Rgba &c)
 {
@@ -138,13 +138,13 @@ ObjectShape objectShape(const SceneData &scene, const SceneObject &o, const Draw
         const auto *d = std::get_if<LayerData>(&o.data);
         if (!d)
             break;
-        // AE layer pixels (+Y down) -> RAF local (A * S, the same mapping
-        // aeWorldMatrixToRaf uses for layer space).
+        // AE layer pixels (+Y down) -> SpatialAe local (A * S, the same mapping
+        // aeWorldMatrixToSpatial uses for layer space).
         const Vec3 corners[4] = {
-            math::aeOffsetToRaf(frame, {d->left, d->top + d->height, 0}),
-            math::aeOffsetToRaf(frame, {d->left + d->width, d->top + d->height, 0}),
-            math::aeOffsetToRaf(frame, {d->left + d->width, d->top, 0}),
-            math::aeOffsetToRaf(frame, {d->left, d->top, 0}),
+            math::aeOffsetToSpatial(frame, {d->left, d->top + d->height, 0}),
+            math::aeOffsetToSpatial(frame, {d->left + d->width, d->top + d->height, 0}),
+            math::aeOffsetToSpatial(frame, {d->left + d->width, d->top, 0}),
+            math::aeOffsetToSpatial(frame, {d->left, d->top, 0}),
         };
         shape.hasQuad = true;
         for (int i = 0; i < 4; ++i) {
@@ -341,7 +341,7 @@ std::optional<std::array<Vec3, 4>> textureQuad(const SceneData &scene, const Sce
     const Vec3 ae[4] = {{t.left, t.top, 0}, {t.right, t.top, 0}, {t.right, t.bottom, 0}, {t.left, t.bottom, 0}};
     std::array<Vec3, 4> out;
     for (int i = 0; i < 4; ++i)
-        out[static_cast<size_t>(i)] = world->mapPoint(math::aeOffsetToRaf(frame, ae[i]));
+        out[static_cast<size_t>(i)] = world->mapPoint(math::aeOffsetToSpatial(frame, ae[i]));
     return out;
 }
 
@@ -393,4 +393,4 @@ VertexList drawGrid(const SceneSettings &, double spacing, int halfCount)
     return v;
 }
 
-} // namespace raf3d::viewport
+} // namespace spatialae::viewport

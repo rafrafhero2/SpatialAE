@@ -1,20 +1,20 @@
-// RAF 3D Bridge: the After Effects side of the RAF 3D <-> After Effects link.
+// SpatialAe Bridge: the After Effects side of the SpatialAe <-> After Effects link.
 //
-// An AEGP that serves the named pipe the RAF 3D application connects to
+// An AEGP that serves the named pipe the SpatialAe application connects to
 // (docs/ipc-protocol.md): handshake, identity checks, heartbeats, test
 // messages, read-only queries (ae.getProjectInfo, ae.readComp in
 // CompReader.cpp) and validated, undoable edits (ae.applyEdits in
 // EditWriter.cpp). It changes the project only through ae.applyEdits.
 //
 // Threading (docs/ae-sdk.md):
-// - The pipe runs on its own I/O thread (raf3d::ipc::win::PipeServer). That
+// - The pipe runs on its own I/O thread (spatialae::ipc::win::PipeServer). That
 //   thread never calls an After Effects API, with one documented exception:
 //   AEGP_CauseIdleRoutinesToBeCalled, to wake the main thread.
 // - Every other SDK call happens on After Effects' main thread: in the entry
 //   point, the idle hook (which answers queued requests) and the death hook.
-// - The main thread never waits for the pipe or for RAF 3D.
+// - The main thread never waits for the pipe or for SpatialAe.
 //
-// Log: %TEMP%\RAF3D\ae-bridge.log, one per After Effects session; the
+// Log: %TEMP%\SpatialAe\ae-bridge.log, one per After Effects session; the
 // previous session's log is kept as ae-bridge.previous.log. A session that
 // ends without "bridge stopped" ended without the death hook (crash or kill).
 
@@ -24,7 +24,7 @@
 #include "LayerSnapshot.h"
 
 #include "PipeServer.h"
-#include "raf3d/BuildInfo.h"
+#include "spatialae/BuildInfo.h"
 
 #include <windows.h>
 
@@ -34,14 +34,14 @@
 
 extern "C" DllExport AEGP_PluginInitFuncPrototype EntryPointFunc;
 
-using namespace raf3d::bridge;
+using namespace spatialae::bridge;
 
 namespace {
 
-using raf3d::ipc::ErrorCode;
-using raf3d::ipc::Json;
-namespace ipc = raf3d::ipc;
-namespace pipe = raf3d::ipc::win;
+using spatialae::ipc::ErrorCode;
+using spatialae::ipc::Json;
+namespace ipc = spatialae::ipc;
+namespace pipe = spatialae::ipc::win;
 
 // ---------------------------------------------------------------------------
 // State. Suites (g_suites) and SDK handles: main thread only.
@@ -327,7 +327,7 @@ A_Err EntryPointFunc(struct SPBasicSuite *pica_basicP, A_long major_versionL, A_
         g_suites.id = aegp_plugin_id;
         g_mainThread = GetCurrentThreadId();
         openLog();
-        logLine(format("RAF 3D Bridge %s loaded: AEGP API %ld.%ld, protocol %d", raf3d::build::kVersion,
+        logLine(format("SpatialAe Bridge %s loaded: AEGP API %ld.%ld, protocol %d", spatialae::build::kVersion,
                        static_cast<long>(major_versionL), static_cast<long>(minor_versionL), ipc::kProtocolVersion));
 
         if (!g_basic || !acquireSuites()) {
@@ -341,7 +341,7 @@ A_Err EntryPointFunc(struct SPBasicSuite *pica_basicP, A_long major_versionL, A_
         config.allowedClientImages = {pipe::kClientImage};
         Json server(Json::Object{});
         server.set("name", ipc::kServerName);
-        server.set("version", raf3d::build::kVersion);
+        server.set("version", spatialae::build::kVersion);
         server.set("pid", static_cast<std::int64_t>(GetCurrentProcessId()));
         config.session.serverInfo = server;
         Json host(Json::Object{});

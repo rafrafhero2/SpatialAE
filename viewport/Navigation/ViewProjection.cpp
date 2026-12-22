@@ -3,7 +3,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace raf3d::viewport {
+namespace spatialae::viewport {
 
 using math::Vec3;
 
@@ -72,4 +72,4 @@ double ViewProjection::unitsPerPixel(const Vec3 &world) const
     return 2.0 * depth * m_tanHalf / m_height;
 }
 
-} // namespace raf3d::viewport
+} // namespace spatialae::viewport

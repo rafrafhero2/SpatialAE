@@ -15,9 +15,9 @@
 #include <cmath>
 #include <numbers>
 
-using namespace raf3d;
-using namespace raf3d::scene;
-using namespace raf3d::viewport;
+using namespace spatialae;
+using namespace spatialae::scene;
+using namespace spatialae::viewport;
 using math::Quat;
 using math::Vec3;
 
@@ -59,11 +59,11 @@ private slots:
             {ViewPreset::Right, {-1, 0, 0}}, {ViewPreset::Top, {0, 1, 0}},  {ViewPreset::Bottom, {0, -1, 0}},
         };
         for (const auto &c : cases) {
-            const Vec3 forward = math::rafAxesToAe(viewport::presetRotation(c.preset).rotate({0, 0, -1}));
+            const Vec3 forward = math::spatialAxesToAe(viewport::presetRotation(c.preset).rotate({0, 0, -1}));
             QVERIFY(near(forward, c.aeForward, 1e-12));
         }
         // Top keeps AE +Z towards the top of the screen (screen up = AE +Z).
-        const Vec3 up = math::rafAxesToAe(viewport::presetRotation(ViewPreset::Top).rotate({0, 1, 0}));
+        const Vec3 up = math::spatialAxesToAe(viewport::presetRotation(ViewPreset::Top).rotate({0, 1, 0}));
         QVERIFY(near(up, {0, 0, 1}, 1e-12));
     }
 
@@ -94,7 +94,7 @@ private slots:
     void layerQuadUsesAeLayerSpace()
     {
         // AE layer pixels (+Y down): the rectangle (0,0)-(200,100) with the
-        // object at the origin spans x 0..200 and y 0..-100 in RAF.
+        // object at the origin spans x 0..200 and y 0..-100 in SpatialAe.
         SceneData s;
         const ObjectId id = addLayer(s, {});
         const ObjectShape shape = objectShape(s, *s.object(id));
@@ -224,7 +224,7 @@ private slots:
         math::Transform ct;
         ct.rotation = Quat::fromAxisAngleDegrees({0, 0, 1}, 45);
         s.setLocalTransform(child, ct);
-        const Vec3 corner = s.worldMatrix(child)->mapPoint(math::aeOffsetToRaf({}, {50, -50, 0}));
+        const Vec3 corner = s.worldMatrix(child)->mapPoint(math::aeOffsetToSpatial({}, {50, -50, 0}));
         const Vec3 inside = corner * 0.95;
         QCOMPARE(pickObject(s, {{inside.x, inside.y, 1000}, {0, 0, -1}}).id, child);
         const Vec3 outside = corner * 1.05;
@@ -393,7 +393,7 @@ private slots:
             v.resetToComp(s.settings(), 2666.67, 1.6);
             v.setOrthographic(ortho);
             const ViewProjection view(v.pose(), ortho, v.orthoHeight(), 1600, 1000);
-            const auto pa = view.project({-200, -50, 0}); // inside layer a (AE's Y points down: RAF -Y)
+            const auto pa = view.project({-200, -50, 0}); // inside layer a (AE's Y points down: SpatialAe -Y)
             QVERIFY(pa);
             QCOMPARE(pickObjectAt(s, view, pa->x, pa->y).id, a);
             const auto pb = view.project({300, 0, 0}); // b's corner (its anchor)

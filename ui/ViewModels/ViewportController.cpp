@@ -13,7 +13,7 @@
 #include <limits>
 #include <numbers>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 using camera::CameraRig;
 using math::Vec3;
@@ -520,8 +520,8 @@ double ViewportController::presetDefaultAmount(const QString &preset) const
         return 0.0;
     const math::CompFrame frame = m_rigs->compFrame();
     camera::PresetStart from;
-    from.camera = math::rafPointToAeComp(frame, perspectiveEye());
-    from.target = math::rafPointToAeComp(frame, m_view.pivot());
+    from.camera = math::spatialPointToAeComp(frame, perspectiveEye());
+    from.target = math::spatialPointToAeComp(frame, m_view.pivot());
     return camera::pathPresetDefaultAmount(*p, from);
 }
 
@@ -532,8 +532,8 @@ QString ViewportController::newPath(const QString &preset, double amount, double
         return {};
     const math::CompFrame frame = m_rigs->compFrame();
     camera::PresetStart from;
-    from.camera = math::rafPointToAeComp(frame, perspectiveEye());
-    from.target = math::rafPointToAeComp(frame, m_view.pivot());
+    from.camera = math::spatialPointToAeComp(frame, perspectiveEye());
+    from.target = math::spatialPointToAeComp(frame, m_view.pivot());
     from.zoom = m_fitZoom > 0.0 ? m_fitZoom : m_scene.defaultCameraDistance();
     from.start = m_scene.time();
     from.duration = std::isfinite(duration) && duration > 0.0 ? duration : 5.0;
@@ -558,7 +558,7 @@ QVariantMap ViewportController::pathHandleAt(double x, double y) const
     // The nearest on screen; of handles drawn on top of each other (within
     // a pixel), the one nearest the camera.
     const auto consider = [&](const Vec3 &ae, int index, const char *part) {
-        const auto s = view.project(math::aeCompPointToRaf(frame, ae));
+        const auto s = view.project(math::aeCompPointToSpatial(frame, ae));
         if (!s)
             return;
         const double d = std::hypot(s->x - x, s->y - y);
@@ -609,7 +609,7 @@ bool ViewportController::beginPathDrag(double x, double y)
         ae = pt->target;
     else
         ae = p->target;
-    d.startWorld = math::aeCompPointToRaf(m_rigs->compFrame(), ae);
+    d.startWorld = math::aeCompPointToSpatial(m_rigs->compFrame(), ae);
     d.mergeKey = QStringLiteral("pathDrag:%1").arg(++m_pathDragCount);
     m_pathDrag = d;
     if (d.index >= 0)
@@ -633,7 +633,7 @@ void ViewportController::dragPath(double x, double y, bool breakHandles)
     const Vec3 hit = ray.origin + ray.direction * t;
     if (!hit.isFinite())
         return;
-    const Vec3 delta = math::rafOffsetToAe(m_rigs->compFrame(), hit - d.startWorld);
+    const Vec3 delta = math::spatialOffsetToAe(m_rigs->compFrame(), hit - d.startWorld);
     camera::CameraPath p = d.startPath;
     if (d.part == QLatin1String("aim")) {
         p.target = d.startPath.target + delta;
@@ -1074,7 +1074,7 @@ void ViewportController::dragGizmo(double x, double y, bool snap)
     switch (m_tool) {
     case GizmoTool::Move: {
         // In AE's comp axes and pixels.
-        const Vec3 ae = math::rafOffsetToAe(m_scene.scene().settings().compFrame(), d.translation);
+        const Vec3 ae = math::spatialOffsetToAe(m_scene.scene().settings().compFrame(), d.translation);
         readout = tr("X %1  Y %2  Z %3 px").arg(signedNumber(ae.x), signedNumber(ae.y), signedNumber(ae.z));
         break;
     }
@@ -1128,4 +1128,4 @@ void ViewportController::setReadout(const QString &readout, const QString &probl
     emit gizmoReadoutChanged();
 }
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

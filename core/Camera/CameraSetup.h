@@ -2,8 +2,8 @@
 
 // The camera rigs and viewport bookmarks of one composition, and their JSON.
 //
-// All are RAF 3D's own: they are saved by RAF 3D (per comp, outside the AE
-// project). A rig remains a single unified layer inside RAF 3D and expands to
+// All are SpatialAe's own: they are saved by SpatialAe (per comp, outside the AE
+// project). A rig remains a single unified layer inside SpatialAe and expands to
 // After Effects layers only through Commit (or Apply for a single-frame pose
 // match). A camera path is a rig in Path mode (CameraRig::path).
 //
@@ -33,7 +33,7 @@
 #include <QtCore/QList>
 #include <QtCore/QStringList>
 
-namespace raf3d::camera {
+namespace spatialae::camera {
 
 // A saved viewport view: where the camera is, where it looks, and its lens.
 struct CameraBookmark
@@ -79,4 +79,4 @@ QString newCameraId();
 // `base` followed by the first number not in use: "Orbit Rig 1", "Orbit Rig 2"...
 QString nextFreeName(const QStringList &taken, const QString &base);
 
-} // namespace raf3d::camera
+} // namespace spatialae::camera

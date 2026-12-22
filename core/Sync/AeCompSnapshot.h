@@ -11,11 +11,11 @@
 #include <array>
 #include <optional>
 
-namespace raf3d::sync {
+namespace spatialae::sync {
 
 // One After Effects composition as read by the Bridge's ae.readComp
 // (docs/ipc-protocol.md), with all pages joined. Values are AE's, in AE
-// units and axes, sampled at the comp's current time. No RAF conversion
+// units and axes, sampled at the comp's current time. No SpatialAe conversion
 // happens here: that is AeSceneImport's job.
 //
 // The parser validates everything it reads: types, ranges, unique layer ids,
@@ -178,7 +178,7 @@ struct AeLayer
     AeProperty shadowDarkness;
     AeProperty shadowDiffusion;
 
-    // AE's layer-to-comp matrix at the read time, converted to RAF's matrix
+    // AE's layer-to-comp matrix at the read time, converted to SpatialAe's matrix
     // conventions (column vectors) but still in AE space.
     std::optional<math::Mat4> toWorld;
     QStringList readErrors; // non-fatal problems the Bridge reported
@@ -187,7 +187,7 @@ struct AeLayer
     // The name AE shows: the layer name, or the source name when it has none.
     [[nodiscard]] QString displayName() const;
     [[nodiscard]] bool isCamera() const { return kind == AeLayerKind::Camera; }
-    // A RAF 3D native layer (docs/decisions/0002): exists only in RAF 3D until a rig commit.
+    // A SpatialAe native layer (docs/decisions/0002): exists only in SpatialAe until a rig commit.
     [[nodiscard]] bool isNative() const { return flags.contains(QLatin1String("native")); }
     [[nodiscard]] bool isLight() const { return kind == AeLayerKind::Light; }
     // Active at comp time `t` (between in and out point).
@@ -233,7 +233,7 @@ struct AeParseResult
 // parse the whole comp again. The result is the same with or without it.
 AeParseResult parseAeComp(const QJsonObject &json, const AeCompSnapshot *previous = nullptr);
 
-// RAF 3D native layers (docs/decisions/0002): ids at most kAeNativeIdMax.
+// SpatialAe native layers (docs/decisions/0002): ids at most kAeNativeIdMax.
 inline constexpr qint64 kAeNativeIdMax = -1'000'000'000;
 // A layer as a record parseAeComp / parseNativeLayer read back (lights are
 // not written: native layers are nulls and cameras).
@@ -242,4 +242,4 @@ QJsonObject aeLayerToJson(const AeLayer &layer);
 // id and its parent may be native.
 std::optional<AeLayer> parseNativeLayer(const QJsonObject &json, QString *error = nullptr);
 
-} // namespace raf3d::sync
+} // namespace spatialae::sync

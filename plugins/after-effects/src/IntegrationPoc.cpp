@@ -1,17 +1,17 @@
-// RAF 3D integration proof of concept: an After Effects general plug-in
+// SpatialAe integration proof of concept: an After Effects general plug-in
 // (AEGP) that checks which parts of the native integration work in the
 // running After Effects. It is a test tool, not the integration.
 //
-// At launch it adds "RAF 3D Integration Probe" to the Window menu and
+// At launch it adds "SpatialAe Integration Probe" to the Window menu and
 // registers command, update-menu, idle and death hooks. A run starts from the
-// menu item, or from the idle hook when %TEMP%\RAF3D\poc-run.trigger exists
+// menu item, or from the idle hook when %TEMP%\SpatialAe\poc-run.trigger exists
 // (contents "full" or "read"; the file is deleted when read).
 //
 // "full" runs need an untitled project. They create a scratch comp, read and
 // write transforms, keyframes, interpolation, separated dimensions,
 // expressions and parenting, each write in its own named undo group. "read"
 // runs only list the project. Everything is logged with PASS / FAIL lines to
-// %TEMP%\RAF3D\aegp-poc.txt.
+// %TEMP%\SpatialAe\aegp-poc.txt.
 //
 // Every SDK call happens on After Effects' main thread (entry point and
 // hooks). The only call made from another thread is
@@ -96,7 +96,7 @@ std::wstring tempDir()
     wchar_t temp[MAX_PATH + 1] = {};
     const DWORD n = GetTempPathW(MAX_PATH + 1, temp);
     std::wstring dir = (n > 0 && n <= MAX_PATH) ? std::wstring(temp, n) : std::wstring(L".\\");
-    dir += L"RAF3D";
+    dir += L"SpatialAe";
     CreateDirectoryW(dir.c_str(), nullptr);
     return dir;
 }
@@ -703,13 +703,13 @@ void fullRun()
     AEGP_CompH comp = nullptr;
     AEGP_LayerH null3d = nullptr, separated = nullptr, camera = nullptr, light = nullptr;
     {
-        UndoGroup undo("RAF 3D PoC: create scratch comp");
+        UndoGroup undo("SpatialAe PoC: create scratch comp");
         AEGP_ItemH root = nullptr;
         CALL(g_proj->AEGP_GetProjectRootFolder(p, &root));
         const A_Ratio par = {1, 1};
         const A_Ratio fps = {30, 1};
         const A_Time duration = frames(300);
-        const std::u16string name = u"RAF3D PoC " + std::u16string(1, static_cast<char16_t>(u'0' + g_runs % 10));
+        const std::u16string name = u"SpatialAe PoC " + std::u16string(1, static_cast<char16_t>(u'0' + g_runs % 10));
         CALL(g_comps->AEGP_CreateComp(root, u16(name.c_str()), 1920, 1080, &par, &duration, &fps, &comp));
         if (!comp) {
             check(false, "create comp");
@@ -756,7 +756,7 @@ void fullRun()
 
     // --- Write transforms (no keyframes) -------------------------------------
     {
-        UndoGroup undo("RAF 3D PoC: write transform");
+        UndoGroup undo("SpatialAe PoC: write transform");
         Stream pos(null3d, AEGP_LayerStream_POSITION);
         AEGP_StreamValue2 v = makeValue(pos.h, {100, 200, 300});
         CALL(g_streams->AEGP_SetStreamValue(g_id, pos.h, &v));
@@ -795,7 +795,7 @@ void fullRun()
 
     // --- Parenting -----------------------------------------------------------
     {
-        UndoGroup undo("RAF 3D PoC: parent light to null");
+        UndoGroup undo("SpatialAe PoC: parent light to null");
         CALL(g_layers->AEGP_SetLayerParent(light, null3d));
     }
     {
@@ -810,7 +810,7 @@ void fullRun()
 
     // --- Write keyframes with interpolation ----------------------------------
     {
-        UndoGroup undo("RAF 3D PoC: write keyframes");
+        UndoGroup undo("SpatialAe PoC: write keyframes");
         Stream pos(null3d, AEGP_LayerStream_POSITION);
         check(addKeys(pos.h, {{0, {0, 0, 0}}, {30, {500, 0, 0}}, {60, {500, 300, 0}}}),
               "batch-add 3 position keys");
@@ -897,7 +897,7 @@ void fullRun()
         // eases, flags and tangents alone.
         const std::vector<KeyState> before = keys;
         {
-            UndoGroup undo("RAF 3D PoC: change one key value");
+            UndoGroup undo("SpatialAe PoC: change one key value");
             AEGP_StreamValue2 nv = makeValue(pos.h, {600, 50, 0});
             CALL(g_keys->AEGP_SetKeyframeValue(pos.h, 1, &nv));
         }
@@ -914,7 +914,7 @@ void fullRun()
     {
         Stream pos(separated, AEGP_LayerStream_POSITION);
         {
-            UndoGroup undo("RAF 3D PoC: separate dimensions");
+            UndoGroup undo("SpatialAe PoC: separate dimensions");
             CALL(g_dynamic->AEGP_SetDimensionsSeparated(pos.h, 1));
         }
         A_Boolean sep = 0;
@@ -925,7 +925,7 @@ void fullRun()
             const std::string mn = matchName(x);
             check(mn == "ADBE Position_0", "X follower match name", mn);
             {
-                UndoGroup undo("RAF 3D PoC: keys on separated X");
+                UndoGroup undo("SpatialAe PoC: keys on separated X");
                 check(addKeys(x, {{0, {0, 0, 0}}, {30, {800, 0, 0}}}), "keys on separated X");
             }
             const std::vector<KeyState> xk = readKeys(x);
@@ -945,7 +945,7 @@ void fullRun()
     {
         Stream rz(null3d, AEGP_LayerStream_ROTATE_Z);
         {
-            UndoGroup undo("RAF 3D PoC: set expression");
+            UndoGroup undo("SpatialAe PoC: set expression");
             CALL(g_streams->AEGP_SetExpression(g_id, rz.h, u16(u"value + time * 10")));
         }
         AEGP_MemHandle h = nullptr;
@@ -1076,7 +1076,7 @@ A_Err EntryPointFunc(struct SPBasicSuite *pica_basicP, A_long major_versionL, A_
     g_basic = pica_basicP;
     g_id = aegp_plugin_id;
     g_mainThread = GetCurrentThreadId();
-    logLine("\n######## RAF 3D integration PoC loaded: AE API %ld.%ld, plugin id %ld, main thread %lu",
+    logLine("\n######## SpatialAe integration PoC loaded: AE API %ld.%ld, plugin id %ld, main thread %lu",
             static_cast<long>(major_versionL), static_cast<long>(minor_versionL), static_cast<long>(aegp_plugin_id),
             g_mainThread);
     if (!g_basic || !acquireAll()) {
@@ -1086,7 +1086,7 @@ A_Err EntryPointFunc(struct SPBasicSuite *pica_basicP, A_long major_versionL, A_
     g_causeIdle = g_util->AEGP_CauseIdleRoutinesToBeCalled;
 
     bool good = CALL(g_commands->AEGP_GetUniqueCommand(&g_command));
-    good = good && CALL(g_commands->AEGP_InsertMenuCommand(g_command, "RAF 3D Integration Probe", AEGP_Menu_WINDOW,
+    good = good && CALL(g_commands->AEGP_InsertMenuCommand(g_command, "SpatialAe Integration Probe", AEGP_Menu_WINDOW,
                                                          AEGP_MENU_INSERT_SORTED));
     good = good && CALL(g_register->AEGP_RegisterCommandHook(g_id, AEGP_HP_BeforeAE, AEGP_Command_ALL, &commandHook,
                                                            nullptr));

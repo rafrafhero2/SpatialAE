@@ -142,7 +142,7 @@ AbstractButton {
             spacing: Theme.spacingMd
 
             DetailRow {
-                title: qsTr("RAF 3D plug-in")
+                title: qsTr("SpatialAe plug-in")
                 level: root.nativeLink ? "good" : root.appModel.hostState === "connecting" ? "busy" : "off"
                 stateText: root.nativeLink ? root.appModel.hostName
                      : root.appModel.hostState === "connecting" ? qsTr("Connecting") : qsTr("Not connected")
@@ -181,7 +181,7 @@ AbstractButton {
                         font.pixelSize: Theme.fontSizeSm
                     }
                 }
-                Switch {
+                StyledSwitch {
                     Layout.alignment: Qt.AlignTop
                     checked: root.sceneModel.liveSync
                     onToggled: root.sceneModel.liveSync = checked

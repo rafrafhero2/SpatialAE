@@ -3,7 +3,7 @@
 #include "BridgeCommon.h"
 #include "Json.h"
 
-namespace raf3d::bridge {
+namespace spatialae::bridge {
 
 // ae.applyEdits (docs/ipc-protocol.md): applies a list of transform,
 // keyframe and parenting changes to one composition as a single After
@@ -24,4 +24,4 @@ namespace raf3d::bridge {
 // or HostFailure.
 ipc::Json applyEdits(const ipc::Json &params);
 
-} // namespace raf3d::bridge
+} // namespace spatialae::bridge

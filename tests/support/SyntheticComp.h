@@ -10,7 +10,7 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 
-namespace raf3d::testing {
+namespace spatialae::testing {
 
 struct SyntheticOptions
 {
@@ -115,4 +115,4 @@ inline QJsonObject syntheticComp(const QString &compsDirectory, const SyntheticO
     return {{QStringLiteral("comp"), comp}, {QStringLiteral("layers"), layers}, {QStringLiteral("readMs"), 1.0}};
 }
 
-} // namespace raf3d::testing
+} // namespace spatialae::testing

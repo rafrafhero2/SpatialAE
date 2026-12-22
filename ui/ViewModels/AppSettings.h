@@ -9,11 +9,11 @@
 
 class QSettings;
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 // The application's preferences (Edit > Preferences), saved as they change.
 //
-// Stored in an INI file (Application: %LOCALAPPDATA%\RAF3D\settings.ini).
+// Stored in an INI file (Application: %LOCALAPPDATA%\SpatialAe\settings.ini).
 // With an empty path nothing is read or written: the defaults are used
 // (smoke test, unit tests). Values out of range are clamped when set and
 // when read, so a hand-edited file cannot break the editor.
@@ -27,7 +27,7 @@ class AppSettings final : public QObject
     QML_UNCREATABLE("AppSettings is provided by the application.")
 
     // General
-    // Live sync with After Effects when RAF 3D starts (and as last set).
+    // Live sync with After Effects when SpatialAe starts (and as last set).
     Q_PROPERTY(bool liveSync READ liveSync WRITE setLiveSync NOTIFY changed)
     // Parenting (Inspector, Scene panel drops): keep the layer where it is
     // (AE's pick whip) or keep its values.
@@ -108,4 +108,4 @@ private:
     double m_snapScale = 10.0;
 };
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

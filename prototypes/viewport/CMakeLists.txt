@@ -7,19 +7,19 @@
 find_package(Qt6 REQUIRED COMPONENTS Quick3D)
 
 # Pure math, no Qt Quick dependency: shared with the unit tests.
-qt_add_library(raf3d_viewport_math STATIC
+qt_add_library(spatialae_viewport_math STATIC
     src/GizmoMath.cpp
     src/GizmoMath.h
 )
-target_include_directories(raf3d_viewport_math PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(raf3d_viewport_math
+target_include_directories(spatialae_viewport_math PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(spatialae_viewport_math
     PUBLIC Qt6::Gui
-    PRIVATE raf3d::compile_options)
+    PRIVATE spatialae::compile_options)
 
-qt_add_executable(raf3d_viewport_prototype WIN32
+qt_add_executable(spatialae_viewport_prototype WIN32
     main.cpp
 )
-set_target_properties(raf3d_viewport_prototype PROPERTIES OUTPUT_NAME "RAF3D_ViewportPrototype")
+set_target_properties(spatialae_viewport_prototype PROPERTIES OUTPUT_NAME "SpatialAe_ViewportPrototype")
 
 set(PROTO_QML_FILES
     qml/Main.qml
@@ -41,10 +41,10 @@ set_source_files_properties(qml/ViewportState.qml PROPERTIES QT_QML_SINGLETON_TY
 set_source_files_properties(shaders/outline.vert PROPERTIES QT_RESOURCE_ALIAS "outline.vert")
 set_source_files_properties(shaders/outline.frag PROPERTIES QT_RESOURCE_ALIAS "outline.frag")
 
-qt_add_qml_module(raf3d_viewport_prototype
-    URI RAF3D.ViewportPrototype
+qt_add_qml_module(spatialae_viewport_prototype
+    URI SpatialAe.ViewportPrototype
     VERSION 1.0
-    OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/qml/RAF3D/ViewportPrototype"
+    OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/qml/SpatialAe/ViewportPrototype"
     QML_FILES ${PROTO_QML_FILES}
     RESOURCES
         shaders/outline.vert
@@ -65,12 +65,12 @@ qt_add_qml_module(raf3d_viewport_prototype
         src/PerfProbe.h
 )
 
-target_include_directories(raf3d_viewport_prototype PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_include_directories(spatialae_viewport_prototype PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
-target_link_libraries(raf3d_viewport_prototype PRIVATE
-    raf3d::compile_options
-    raf3d::core
-    raf3d_viewport_math
+target_link_libraries(spatialae_viewport_prototype PRIVATE
+    spatialae::compile_options
+    spatialae::core
+    spatialae_viewport_math
     Qt6::Gui
     Qt6::Qml
     Qt6::Quick
@@ -80,4 +80,4 @@ target_link_libraries(raf3d_viewport_prototype PRIVATE
     dxgi
 )
 
-raf3d_deploy_qt_runtime(raf3d_viewport_prototype QML_DIR "${CMAKE_CURRENT_SOURCE_DIR}/qml")
+spatialae_deploy_qt_runtime(spatialae_viewport_prototype QML_DIR "${CMAKE_CURRENT_SOURCE_DIR}/qml")

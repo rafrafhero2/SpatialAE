@@ -6,8 +6,8 @@
 #include <QtCore/QRegularExpression>
 #include <QtTest/QTest>
 
-using namespace raf3d::scene;
-using namespace raf3d;
+using namespace spatialae::scene;
+using namespace spatialae;
 using math::Quat;
 using math::Transform;
 using math::Vec3;
@@ -129,7 +129,7 @@ void buildFixture(Fixture &f)
     o1.value = anim::Value::vec3({0, 0, 10});
     orientation.keyframes = {o0, o1};
 
-    anim::Channel unknown; // a property RAF 3D does not model: preserved as-is
+    anim::Channel unknown; // a property SpatialAe does not model: preserved as-is
     unknown.property = QStringLiteral("ae.effect.Glow.radius");
     unknown.dimensions = 1;
     unknown.expression = {QStringLiteral("time * 10"), false};
@@ -285,7 +285,7 @@ private slots:
         QTest::newRow("not json") << QByteArray("{ nope") << QStringLiteral("invalid JSON");
         QTest::newRow("not an object") << QByteArray("[1, 2]") << QStringLiteral("JSON object");
         QTest::newRow("wrong format") << with(QStringLiteral("format"), QStringLiteral("other"))
-                                      << QStringLiteral("not a RAF 3D scene");
+                                      << QStringLiteral("not a SpatialAe scene");
         QTest::newRow("future version") << with(QStringLiteral("version"), 99)
                                         << QStringLiteral("unsupported version 99");
         QTest::newRow("missing objects") << [&] {

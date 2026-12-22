@@ -7,7 +7,7 @@
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 
-namespace raf3d {
+namespace spatialae {
 
 QString setAsideDamagedFile(const QString &path)
 {
@@ -26,4 +26,4 @@ QString setAsideDamagedFile(const QString &path)
     return target;
 }
 
-} // namespace raf3d
+} // namespace spatialae

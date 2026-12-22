@@ -4,7 +4,7 @@
 
 #include <cmath>
 
-namespace raf3d::anim {
+namespace spatialae::anim {
 
 namespace {
 
@@ -214,4 +214,4 @@ bool channelKindFromName(QStringView name, ChannelKind *out)
     return false;
 }
 
-} // namespace raf3d::anim
+} // namespace spatialae::anim

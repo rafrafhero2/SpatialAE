@@ -16,7 +16,7 @@
 #include <functional>
 #include <utility>
 
-namespace raf3d::sync {
+namespace spatialae::sync {
 
 namespace {
 
@@ -231,7 +231,7 @@ void setSwitchOf(AeLayer &l, AeLayerSwitch w, bool on)
         l.flags << flag;
 }
 
-// Every property of a layer RAF 3D reads, for the "nothing else changed"
+// Every property of a layer SpatialAe reads, for the "nothing else changed"
 // check after a commit.
 void forEachProperty(const AeLayer &l, const std::function<void(const QString &, const AeProperty &)> &fn)
 {
@@ -272,7 +272,7 @@ bool sameKeyList(const QList<AeKeyframe> &a, const QList<AeKeyframe> &b, bool fu
     return true;
 }
 
-// The target as RAF 3D read it, compared between two reads.
+// The target as SpatialAe read it, compared between two reads.
 bool sameTargetState(const AeProperty &a, const AeProperty &b, AeEditProperty property, int dimension)
 {
     return a.present == b.present && keyCountOf(a, dimension) == keyCountOf(b, dimension) &&
@@ -593,7 +593,7 @@ AeLayer newLayer(AeNewLayerKind kind, const QString &name, qint64 id, const AeCo
         l.zoom = prop("1d", {zoom});
         // Camera Options, so they can be edited before the camera exists in
         // AE: depth of field off, focus at the zoom distance, blur 100 %, and
-        // the aperture RAF 3D's rigs start with (camera::CameraRig). AE's own
+        // the aperture SpatialAe's rigs start with (camera::CameraRig). AE's own
         // defaults for a new camera are not measured; the commit writes only
         // the options that were edited.
         l.depthOfField = prop("1d", {0});
@@ -750,7 +750,7 @@ QString AeEditSession::setNativeTags(qint64 id, const QStringList &tags)
         if (!t.startsWith(QLatin1String(kNativeTagPrefix)))
             return QStringLiteral("invalid native layer tag \"%1\"").arg(t);
     if (!m_state.native.contains(id)) {
-        // An After Effects layer: RAF 3D's tags are kept beside it.
+        // An After Effects layer: SpatialAe's tags are kept beside it.
         if (id <= 0 || !baseLayer(id) || m_state.deleted.contains(id))
             return QStringLiteral("layer %1 is not in this composition").arg(id);
         if (m_state.tags.value(id) == tags)
@@ -786,7 +786,7 @@ QString AeEditSession::removeNativeLayers(const QList<qint64> &ids)
     const QSet<qint64> gone(ids.cbegin(), ids.cend());
     for (const qint64 id : gone)
         if (!m_state.native.contains(id))
-            return QStringLiteral("layer %1 is not a RAF 3D layer").arg(id);
+            return QStringLiteral("layer %1 is not a SpatialAe layer").arg(id);
     const AeCompSnapshot after = preview();
     for (const AeLayer &l : after.layers)
         if (!gone.contains(l.id) && gone.contains(l.parentId))
@@ -893,7 +893,7 @@ AeEditSession AeEditSession::withNativeAsNew() const
     // In creation order, so a parent is created before its children.
     for (const AeLayer &n : native) {
         if (models.contains(n.id))
-            continue; // RAF 3D's own model layers stay in RAF 3D
+            continue; // SpatialAe's own model layers stay in SpatialAe
         const bool camera = n.isCamera();
         AeLayer fresh = newLayer(camera ? AeNewLayerKind::Camera : AeNewLayerKind::Null, n.name, n.id, m_base.comp);
         if (camera && !n.lookAtPointOfInterest) {
@@ -1072,7 +1072,7 @@ QString AeEditSession::whyNotEditable(const AeTarget &t) const
     if (t.dimension >= 0 && (!p.separated || t.dimension >= p.dimensions.size()))
         return QStringLiteral("%1 does not have separated dimensions").arg(label());
     if (expressionOn(p, t.dimension))
-        return QStringLiteral("%1 is driven by an enabled expression; RAF 3D does not write under it").arg(label());
+        return QStringLiteral("%1 is driven by an enabled expression; SpatialAe does not write under it").arg(label());
     return {};
 }
 
@@ -1320,7 +1320,7 @@ QString AeEditSession::deleteKey(const AeTarget &t, AeTime time)
     if (keyAt(baseKeyframes(t), time))
         edits.insert(time, AeKeyEdit{true, std::nullopt, std::nullopt});
     else
-        edits.remove(time); // a key added in RAF 3D: just forget it
+        edits.remove(time); // a key added in SpatialAe: just forget it
     if (edits.isEmpty())
         next.keys.remove(t);
     commit(std::move(next));
@@ -1411,7 +1411,7 @@ QString AeEditSession::setParent(qint64 layerId, qint64 parentId, AeParentMode m
     if (parentId != 0 && !layer(parentId))
         return QStringLiteral("the new parent is not in this composition");
     if (parentId != 0 && m_state.native.contains(parentId) && !m_state.native.contains(layerId))
-        return QStringLiteral("\"%1\" cannot be parented to a RAF 3D layer: After Effects does not have it until "
+        return QStringLiteral("\"%1\" cannot be parented to a SpatialAe layer: After Effects does not have it until "
                               "it is committed")
             .arg(l.displayName());
     for (qint64 p = parentId; p != 0; p = parentAfterEdits(p))
@@ -1463,7 +1463,7 @@ QString AeEditSession::setParent(qint64 layerId, qint64 parentId, AeParentMode m
             return true;
         };
         if (!placedExactly(layerId) || (parentId != 0 && !placedExactly(parentId)))
-            return prefix + QStringLiteral("RAF 3D does not place this layer or its new parent exactly");
+            return prefix + QStringLiteral("SpatialAe does not place this layer or its new parent exactly");
         scene::SceneData scene = imported.scene;
         const scene::ObjectId obj = imported.objectForLayer.value(layerId);
         const scene::ObjectId newParent = parentId ? imported.objectForLayer.value(parentId) : scene::ObjectId{};
@@ -1472,16 +1472,16 @@ QString AeEditSession::setParent(qint64 layerId, qint64 parentId, AeParentMode m
             return prefix + QStringLiteral("it would need shear (a rotated layer under a non-uniformly scaled "
                                            "parent), which After Effects layers cannot express. Use Keep values.");
         if (!moved.ok())
-            return prefix + QStringLiteral("RAF 3D could not compute it");
+            return prefix + QStringLiteral("SpatialAe could not compute it");
         const AeLayer *previewLayer = nullptr;
         const AeCompSnapshot pv = preview();
         previewLayer = findLayer(pv, layerId);
-        const math::AeTransformResult ae = math::rafTransformToAe(
+        const math::AeTransformResult ae = math::spatialTransformToAe(
             scene.settings().compFrame(), scene.object(obj)->transform,
             parentId ? math::AeParenting::Parented : math::AeParenting::TopLevel,
             aeLayerTransformValues(*previewLayer));
         if (!ae.ok)
-            return prefix + QStringLiteral("RAF 3D could not express it in After Effects values");
+            return prefix + QStringLiteral("SpatialAe could not express it in After Effects values");
         const math::AeTransformValues &v = ae.values;
         if (!l.is3D && (!nearly(v.orientation.x, 0) || !nearly(v.orientation.y, 0) || !nearly(v.orientation.z, 0) ||
                         !nearly(v.rotation.x, 0) || !nearly(v.rotation.y, 0)))
@@ -1662,7 +1662,7 @@ QString AeEditSession::setSwitch(qint64 layerId, AeLayerSwitch which, bool on)
     if (!l)
         return QStringLiteral("the layer is not in this composition");
     // Locking and unlocking work on locked layers; the video switch does not
-    // (AE's UI refuses a locked layer's changes, and so does RAF 3D).
+    // (AE's UI refuses a locked layer's changes, and so does SpatialAe).
     if (which == AeLayerSwitch::Video) {
         const QString why = whyNotEditableLayer(layerId);
         if (!why.isEmpty())
@@ -1788,7 +1788,7 @@ bool AeEditSession::redo()
 void AeEditSession::discard()
 {
     m_groupPushed = false;
-    // Discard drops edits for After Effects; RAF 3D's own layers stay.
+    // Discard drops edits for After Effects; SpatialAe's own layers stay.
     const QList<AeLayer> native = nativeLayers();
     const QMap<qint64, QStringList> tags = m_state.tags;
     m_state = {};
@@ -1963,7 +1963,7 @@ AeCompSnapshot AeEditSession::preview() const
         const auto it = at.constFind(id);
         return it == at.cend() ? nullptr : &snap.layers[*it];
     };
-    // RAF 3D's tags of After Effects layers (rigs committed to AE).
+    // SpatialAe's tags of After Effects layers (rigs committed to AE).
     for (auto it = m_state.tags.cbegin(); it != m_state.tags.cend(); ++it)
         if (AeLayer *l = find(it.key())) {
             l->flags.removeIf([](const QString &f) { return f.startsWith(QLatin1String(kNativeTagPrefix)); });
@@ -2125,7 +2125,7 @@ AeCommitPlan AeEditSession::plan(const QString &label) const
         ops.push_back(op);
     }
     // 0. Unlocks first: everything after may touch those layers. A layer
-    // locked in AE that was unlocked, edited and locked again in RAF 3D is
+    // locked in AE that was unlocked, edited and locked again in SpatialAe is
     // unlocked for the commit and locked again at its end (as in AE's UI);
     // its lock is unchanged in the end.
     QList<qint64> relock;
@@ -2368,7 +2368,7 @@ AeVerification AeEditSession::verify(const AeCompSnapshot &afterRead, const QHas
         if (!a)
             v.notApplied << QStringLiteral("new layer \"%1\"").arg(l.name);
         else if (l.newSpan && (std::abs(a->inPoint - l.inPoint) > 1e-4 || std::abs(a->duration - l.duration) > 1e-4))
-            v.notApplied << QStringLiteral("new layer \"%1\" (in and out points; an older RAF 3D Bridge cannot trim)")
+            v.notApplied << QStringLiteral("new layer \"%1\" (in and out points; an older SpatialAe Bridge cannot trim)")
                                 .arg(l.name);
         else if ((l.isCamera() && a->lookAtPointOfInterest != l.lookAtPointOfInterest) ||
                  a->position.separated != l.position.separated)
@@ -2430,7 +2430,7 @@ AeVerification AeEditSession::verify(const AeCompSnapshot &afterRead, const QHas
             }
             if (!bp.present)
                 return;
-            // Expressions are never changed by RAF 3D, edited property or not.
+            // Expressions are never changed by SpatialAe, edited property or not.
             if (ap->hasExpression != bp.hasExpression || ap->expressionEnabled != bp.expressionEnabled ||
                 ap->expression != bp.expression || ap->separated != bp.separated)
                 v.unexpected << label + QStringLiteral(" expression");
@@ -2450,7 +2450,7 @@ AeVerification AeEditSession::verify(const AeCompSnapshot &afterRead, const QHas
                         v.unexpected << label + QStringLiteral(" value");
                     return;
                 }
-                // Edited: keys at times RAF 3D did not touch must remain.
+                // Edited: keys at times SpatialAe did not touch must remain.
                 const auto edits = m_state.keys.value(t);
                 for (const AeKeyframe &k : bk) {
                     if (edits.contains(k.t))
@@ -3032,7 +3032,7 @@ QJsonObject AeEditSession::exportEdits() const
     QJsonArray deleted;
     for (const qint64 id : state.deleted)
         deleted.push_back(static_cast<double>(id));
-    return QJsonObject{{QStringLiteral("format"), QStringLiteral("raf3d-ae-edits")},
+    return QJsonObject{{QStringLiteral("format"), QStringLiteral("spatialae-ae-edits")},
                        {QStringLiteral("version"), 3},
                        {QStringLiteral("created"), created},
                        {QStringLiteral("deleted"), deleted},
@@ -3056,9 +3056,9 @@ QStringList AeEditSession::importEdits(const QJsonObject &json, QString *error)
         return QStringList{};
     };
     const int version = json.value(QStringLiteral("version")).toInt();
-    if (json.value(QStringLiteral("format")).toString() != QLatin1String("raf3d-ae-edits") || version < 1 ||
+    if (json.value(QStringLiteral("format")).toString() != QLatin1String("spatialae-ae-edits") || version < 1 ||
         version > 3)
-        return fail(QStringLiteral("not a RAF 3D edit file of version 1-3"));
+        return fail(QStringLiteral("not a SpatialAe edit file of version 1-3"));
     const AeParseResult parsed = parseAeComp(json.value(QStringLiteral("base")).toObject());
     if (!parsed.snapshot)
         return fail(QStringLiteral("its composition data is invalid: %1").arg(parsed.error));
@@ -3096,7 +3096,7 @@ QStringList AeEditSession::importEdits(const QJsonObject &json, QString *error)
             const auto setting = settingFromName(o.value(QStringLiteral("setting")).toString());
             if (!setting || id == 0) {
                 if (!lockPass && !lockValue)
-                    failed << QStringLiteral("a layer setting RAF 3D cannot read");
+                    failed << QStringLiteral("a layer setting SpatialAe cannot read");
                 continue;
             }
             const QString what = QStringLiteral("\"%1\" %2").arg(layerLabel(id), settingName(*setting));
@@ -3123,7 +3123,7 @@ QStringList AeEditSession::importEdits(const QJsonObject &json, QString *error)
     for (const QJsonValue &v : json.value(QStringLiteral("values")).toArray()) {
         AeTarget t;
         if (!readTarget(v.toObject(), t)) {
-            failed << QStringLiteral("an edit RAF 3D cannot read");
+            failed << QStringLiteral("an edit SpatialAe cannot read");
             continue;
         }
         note(targetLabel(t), setValue(t, numbersFromJson(v.toObject().value(QStringLiteral("value")))));
@@ -3134,7 +3134,7 @@ QStringList AeEditSession::importEdits(const QJsonObject &json, QString *error)
         bool ok = false;
         const AeTime time = timeFromJson(o.value(QStringLiteral("time")), &ok);
         if (!readTarget(o, t) || !ok) {
-            failed << QStringLiteral("a keyframe edit RAF 3D cannot read");
+            failed << QStringLiteral("a keyframe edit SpatialAe cannot read");
             continue;
         }
         const QString what = QStringLiteral("%1 at %2").arg(targetLabel(t), timeLabel(time));
@@ -3203,4 +3203,4 @@ QStringList AeEditSession::importEdits(const QJsonObject &json, QString *error)
     return failed;
 }
 
-} // namespace raf3d::sync
+} // namespace spatialae::sync

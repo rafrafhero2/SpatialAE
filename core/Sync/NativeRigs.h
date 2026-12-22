@@ -4,10 +4,10 @@
 //
 // A rig is the chain of native layers rigLayerChain() describes. Each layer
 // carries tags (AeEditSession::kNativeTagPrefix):
-//   raf:rig=<rig id>   raf:part=<root|pan|azimuth|elevation|head|camera>
+//   spatialae:rig=<rig id>   spatialae:part=<root|pan|azimuth|elevation|head|camera>
 // and the camera layer also the rig's own settings:
-//   raf:mode=<free|orbit|advanced>   raf:lookAt   raf:flyStep=<px>
-//   raf:target=<AE layer id>   raf:stash=<JSON keys of controls the mode lacks>
+//   spatialae:mode=<free|orbit|advanced>   spatialae:lookAt   spatialae:flyStep=<px>
+//   spatialae:target=<AE layer id>   spatialae:stash=<JSON keys of controls the mode lacks>
 //
 // The rig's controls are read back from the layers through the D2 maps
 // (ae = a * control + b) and written to them the same way, so a rig needs no
@@ -38,7 +38,7 @@
 #include <optional>
 #include <utility>
 
-namespace raf3d::sync {
+namespace spatialae::sync {
 
 struct NativeRig
 {
@@ -61,9 +61,9 @@ struct NativeRig
 };
 
 // Tag placed strictly on AE camera/null layers created when committing a
-// unified RAF 3D camera rig (used to hide only generated baked outputs inside
-// RAF 3D without touching ordinary AE cameras/nulls or the editable rig).
-inline constexpr auto kBakedOutputTag = "raf:bakedOutput";
+// unified SpatialAe camera rig (used to hide only generated baked outputs inside
+// SpatialAe without touching ordinary AE cameras/nulls or the editable rig).
+inline constexpr auto kBakedOutputTag = "spatialae:bakedOutput";
 
 // The rigs among `snapshot`'s native layers whose chain is complete, in the
 // order their camera layers were created.
@@ -98,7 +98,7 @@ QString createNativeRig(AeEditSession &session, const camera::CameraRig &rig, co
 // Path/preset -> two-node AE camera with path keys, or baked when progress is
 // animated). Returns why it failed, or an empty string.
 // When `outPathCameraId` is non-null, a Path rig writes its created temp camera
-// layer id there so the caller can track its `raf:rig=<id>` tag after commit.
+// layer id there so the caller can track its `spatialae:rig=<id>` tag after commit.
 QString expandRigForCommit(AeEditSession &session, const camera::CameraRig &rig, const math::Vec3 &targetWorld,
                            const math::CompFrame &comp, const NativeRigWrite &write,
                            const camera::PathContext &pathContext, QString *outSummary = nullptr,
@@ -125,7 +125,7 @@ QString removeNativeRig(AeEditSession &session, const NativeRig &info);
 // After a commit made native layers After Effects layers (`created`: the
 // commit's temporary id, which is the native id, to AE's id; `after`: the
 // read after the commit): the tags of AE layers to keep from now on (the
-// committed layers' RAF 3D tags under their AE ids, a rig's target layer
+// committed layers' SpatialAe tags under their AE ids, a rig's target layer
 // mapped to AE's id too; tags of layers no longer in `after` dropped), and
 // in `stillNative` the native layers AE did not create.
 QMap<qint64, QStringList> committedLayerTags(const QList<AeLayer> &native, const QHash<qint64, qint64> &created,
@@ -150,4 +150,4 @@ std::optional<NativeControl> nativeRigControl(const NativeRig &info, const QStri
 // The control's property value in `snapshot` (AE units, as setValue takes it).
 QList<double> nativeControlValue(const AeCompSnapshot &snapshot, const NativeControl &control);
 
-} // namespace raf3d::sync
+} // namespace spatialae::sync

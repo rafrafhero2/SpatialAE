@@ -7,7 +7,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace raf3d::math {
+namespace spatialae::math {
 
 namespace {
 
@@ -152,4 +152,4 @@ Vec3 wrapDegrees360(const Vec3 &degrees)
     return {wrap(degrees.x), wrap(degrees.y), wrap(degrees.z)};
 }
 
-} // namespace raf3d::math
+} // namespace spatialae::math

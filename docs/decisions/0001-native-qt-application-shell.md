@@ -5,7 +5,7 @@
 
 ## Context
 
-RAF 3D replaces an earlier Electron / React / Three.js prototype with a native
+SpatialAe replaces an earlier Electron / React / Three.js prototype with a native
 Windows application (see `CLAUDE.md`, "Locked Architecture Decisions"). This
 first step establishes the build, the application shell and diagnostics only.
 
@@ -14,8 +14,8 @@ first step establishes the build, the application shell and diagnostics only.
 1. **CMake + Ninja Multi-Config + MSVC**, driven by `CMakePresets.json`. One
    configure produces both Debug and Release. `scripts/build.ps1` sets up the
    MSVC environment so a clean checkout builds with one command.
-2. **Three static layers**: `raf3d_core` (Qt Core only), `raf3d_ui` (QML
-   module `RAF3D.UI` + view models), `raf3d` executable. Keeps core logic
+2. **Three static layers**: `spatialae_core` (Qt Core only), `spatialae_ui` (QML
+   module `SpatialAe.UI` + view models), `spatialae` executable. Keeps core logic
    testable without a UI.
 3. **Static QML module with declarative registration** (`qt_add_qml_module`,
    `QML_ELEMENT`). Types are checked at build time by qmltyperegistrar and

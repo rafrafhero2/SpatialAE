@@ -3,7 +3,7 @@
 #include <QtQml/qqmlregistration.h>
 #include <QtQuick3D/QQuick3DGeometry>
 
-namespace raf3d::proto {
+namespace spatialae::proto {
 
 // Ground grid on the XZ plane (Qt Quick 3D is Y-up) as a line list.
 // `major` selects either the major lines (every `majorEvery` cells) or the
@@ -45,4 +45,4 @@ private:
     int m_lineCount = 0;
 };
 
-} // namespace raf3d::proto
+} // namespace spatialae::proto

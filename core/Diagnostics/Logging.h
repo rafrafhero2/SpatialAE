@@ -3,18 +3,18 @@
 #include <QtCore/QLoggingCategory>
 #include <QtCore/QString>
 
-// Logging categories used across RAF 3D.
+// Logging categories used across SpatialAe.
 //
-// Category names follow "raf3d.<area>". Enable debug output at runtime with
+// Category names follow "spatialae.<area>". Enable debug output at runtime with
 // `--verbose`, or with the standard Qt environment variable, for example:
-//   set QT_LOGGING_RULES=raf3d.*.debug=true
+//   set QT_LOGGING_RULES=spatialae.*.debug=true
 Q_DECLARE_LOGGING_CATEGORY(lcApp)   // Application lifecycle
 Q_DECLARE_LOGGING_CATEGORY(lcCore)  // Core / scene logic
 Q_DECLARE_LOGGING_CATEGORY(lcUi)    // C++ side of the UI layer
 Q_DECLARE_LOGGING_CATEGORY(lcQml)   // Messages coming from QML code
 Q_DECLARE_LOGGING_CATEGORY(lcError) // Reports from ErrorReporter
 
-namespace raf3d::diagnostics {
+namespace spatialae::diagnostics {
 
 struct LoggingOptions
 {
@@ -26,7 +26,7 @@ struct LoggingOptions
     // "<name>-earlier.log" (replacing the one before) and starts it again:
     // no session keeps more than twice this.
     qint64 maxFileBytes = 8 * 1024 * 1024;
-    // Enable raf3d.* debug messages.
+    // Enable spatialae.* debug messages.
     bool verbose = false;
     // Mirror messages to stderr (useful for console runs and tests).
     bool echoToStderr = false;
@@ -65,4 +65,4 @@ public:
     Logging() = delete;
 };
 
-} // namespace raf3d::diagnostics
+} // namespace spatialae::diagnostics

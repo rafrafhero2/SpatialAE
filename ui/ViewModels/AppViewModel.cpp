@@ -2,7 +2,7 @@
 
 #include "AeLink.h"
 #include "Diagnostics/Logging.h"
-#include "raf3d/BuildInfo.h"
+#include "spatialae/BuildInfo.h"
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDir>
@@ -15,7 +15,7 @@
 #include <algorithm>
 #include <memory>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 using diagnostics::ErrorReport;
 using diagnostics::ErrorReporter;
@@ -64,10 +64,10 @@ QString AppViewModel::cepDetail() const
 {
     const QString state = cepState();
     if (state == QLatin1String("connected"))
-        return tr("The RAF 3D panel in After Effects is connected: it reports AE's active camera, and reads the "
-                  "project when the RAF 3D plug-in is not loaded.");
+        return tr("The SpatialAe panel in After Effects is connected: it reports AE's active camera, and reads the "
+                  "project when the SpatialAe plug-in is not loaded.");
     if (state == QLatin1String("waiting"))
-        return tr("Waiting for the RAF 3D panel (Window > Extensions > RAF 3D in After Effects). Optional: the "
+        return tr("Waiting for the SpatialAe panel (Window > Extensions > SpatialAe in After Effects). Optional: the "
                   "plug-in does everything else.");
     return m_cepLink && !m_cepLink->detail().isEmpty() ? m_cepLink->detail() : tr("The CEP panel link is off.");
 }
@@ -244,7 +244,7 @@ QString AppViewModel::crashNotice() const
 {
     if (!m_crash || m_crashSeen)
         return {};
-    return tr("RAF 3D closed unexpectedly in the last session (%1). Reporting it helps to fix it: you see what is "
+    return tr("SpatialAe closed unexpectedly in the last session (%1). Reporting it helps to fix it: you see what is "
               "sent, and nothing is sent by itself.")
         .arg(m_crash->time);
 }
@@ -311,4 +311,4 @@ void AppViewModel::onReported(const ErrorReport &report)
     emit errorRaised(static_cast<int>(report.severity), report.source, report.message);
 }
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

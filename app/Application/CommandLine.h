@@ -3,11 +3,11 @@
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 
-namespace raf3d::app {
+namespace spatialae::app {
 
 struct CommandLineOptions
 {
-    // Enable raf3d.* debug logging.
+    // Enable spatialae.* debug logging.
     bool verbose = false;
     // Mirror log output to stderr.
     bool logToStderr = false;
@@ -21,7 +21,7 @@ struct CommandLineOptions
     // exit (0 = all checks passed). No user interface.
     bool aeLinkTest = false;
     bool aeCepTest = false;
-    // Connect to After Effects, commit test edits to the comp named "RAF 3D
+    // Connect to After Effects, commit test edits to the comp named "SpatialAe
     // Write Test" (only that comp), verify each by reading back, report and
     // exit (0 = all checks passed). No user interface.
     bool aeWriteTest = false;
@@ -33,7 +33,7 @@ struct CommandLineOptions
     // Save every composition read from After Effects to this file (to
     // capture test fixtures from real projects).
     QString saveAeCompFile;
-    // Where camera rigs and RAF 3D's own layers are kept instead of the
+    // Where camera rigs and SpatialAe's own layers are kept instead of the
     // user's data folder; set, they are kept also in test runs.
     QString dataDirectory;
     // With smokeTest: save the rendered window to this PNG before exiting.
@@ -58,7 +58,7 @@ struct CommandLineResult
     QString errorText;
 };
 
-// Parses RAF 3D's command line. Safe to call before QCoreApplication exists,
+// Parses SpatialAe's command line. Safe to call before QCoreApplication exists,
 // so logging can be configured before Qt starts up.
 CommandLineResult parseCommandLine(const QStringList &arguments);
 
@@ -68,4 +68,4 @@ QString commandLineHelpText();
 // The process arguments as UTF-16, read from the Windows command line.
 QStringList processArguments();
 
-} // namespace raf3d::app
+} // namespace spatialae::app

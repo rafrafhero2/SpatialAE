@@ -5,9 +5,9 @@
 #include "Math/Transform.h"
 #include "Math/Vec3.h"
 
-namespace raf3d::math {
+namespace spatialae::math {
 
-// Centralized After Effects <-> RAF 3D coordinate conversion.
+// Centralized After Effects <-> SpatialAe coordinate conversion.
 //
 // Every rule here was measured in After Effects 26.3 with toWorld()/toComp()
 // expressions; the measured values are test fixtures in
@@ -16,7 +16,7 @@ namespace raf3d::math {
 //
 // AE composition space:  origin top-left of the comp, +X right, +Y down,
 //                        +Z away from the viewer, units = comp pixels.
-// RAF world space:       origin at the comp centre (z = 0), +X right, +Y up,
+// SpatialAe world space:       origin at the comp centre (z = 0), +X right, +Y up,
 //                        +Z towards the viewer (Qt Quick 3D's camera looks
 //                        down -Z), units = square pixels.
 //
@@ -26,10 +26,10 @@ namespace raf3d::math {
 //
 // Non-square pixels: AE does its 3D math in square pixels. A comp point
 // (x, y, z) sits at (x * PAR, y, z) in that square space (measured: projection,
-// rotation and parenting in 0.9091 and 1.3333 comps). RAF works in the square
-// space, so a RAF scene never contains the PAR distortion.
+// rotation and parenting in 0.9091 and 1.3333 comps). SpatialAe works in the square
+// space, so a SpatialAe scene never contains the PAR distortion.
 //
-//     p_raf = A * (S * p_ae - S * c),  S = diag(PAR, 1, 1),  c = (W/2, H/2, 0)
+//     p_spatial = A * (S * p_ae - S * c),  S = diag(PAR, 1, 1),  c = (W/2, H/2, 0)
 struct CompFrame
 {
     double width = 1920.0;    // comp pixels
@@ -61,42 +61,42 @@ enum class AeParenting {
 
 // --- Axis change only (no origin, no pixel aspect) --------------------------
 // A = diag(1, -1, -1). Its own inverse, so the same function converts back.
-constexpr Vec3 aeAxesToRaf(const Vec3 &v)
+constexpr Vec3 aeAxesToSpatial(const Vec3 &v)
 {
     return {v.x, -v.y, -v.z};
 }
-constexpr Vec3 rafAxesToAe(const Vec3 &v)
+constexpr Vec3 spatialAxesToAe(const Vec3 &v)
 {
-    return aeAxesToRaf(v);
+    return aeAxesToSpatial(v);
 }
 // A * q * A^-1 for a rotation q.
-constexpr Quat aeRotationToRaf(const Quat &q)
+constexpr Quat aeRotationToSpatial(const Quat &q)
 {
     return {q.w, q.x, -q.y, -q.z};
 }
-constexpr Quat rafRotationToAe(const Quat &q)
+constexpr Quat spatialRotationToAe(const Quat &q)
 {
-    return aeRotationToRaf(q);
+    return aeRotationToSpatial(q);
 }
 
 // --- Points and offsets ---------------------------------------------------
-// A point in AE comp space <-> a point in RAF world space.
-Vec3 aeCompPointToRaf(const CompFrame &comp, const Vec3 &point);
-Vec3 rafPointToAeComp(const CompFrame &comp, const Vec3 &point);
-// The same conversions as matrices: p_raf = aeCompToRafMatrix(comp) * p_ae.
-Mat4 aeCompToRafMatrix(const CompFrame &comp);
-Mat4 rafToAeCompMatrix(const CompFrame &comp);
+// A point in AE comp space <-> a point in SpatialAe world space.
+Vec3 aeCompPointToSpatial(const CompFrame &comp, const Vec3 &point);
+Vec3 spatialPointToAeComp(const CompFrame &comp, const Vec3 &point);
+// The same conversions as matrices: p_spatial = aeCompToSpatialMatrix(comp) * p_ae.
+Mat4 aeCompToSpatialMatrix(const CompFrame &comp);
+Mat4 spatialToAeCompMatrix(const CompFrame &comp);
 // Vectors and points in a parent's local space (no comp-centre offset):
-// v_raf = A * S * v_ae.
-Vec3 aeOffsetToRaf(const CompFrame &comp, const Vec3 &offset);
-Vec3 rafOffsetToAe(const CompFrame &comp, const Vec3 &offset);
+// v_spatial = A * S * v_ae.
+Vec3 aeOffsetToSpatial(const CompFrame &comp, const Vec3 &offset);
+Vec3 spatialOffsetToAe(const CompFrame &comp, const Vec3 &offset);
 
 // --- Object matrices --------------------------------------------------------
-// Converts an AE object-to-comp matrix (what toWorld() applies) into a RAF
-// object-to-world matrix, and back. The RAF matrix maps RAF object-local
+// Converts an AE object-to-comp matrix (what toWorld() applies) into a SpatialAe
+// object-to-world matrix, and back. The SpatialAe matrix maps SpatialAe object-local
 // coordinates; it is a plain T * R * S product without PAR distortion.
-Mat4 aeWorldMatrixToRaf(const CompFrame &comp, const Mat4 &aeWorld, AeObjectSpace space);
-Mat4 rafWorldMatrixToAe(const CompFrame &comp, const Mat4 &rafWorld, AeObjectSpace space);
+Mat4 aeWorldMatrixToSpatial(const CompFrame &comp, const Mat4 &aeWorld, AeObjectSpace space);
+Mat4 spatialWorldMatrixToAe(const CompFrame &comp, const Mat4 &spatialWorld, AeObjectSpace space);
 
 // --- Transform property values ----------------------------------------------
 // The Transform group of an AE 3D layer, camera or light, in AE units.
@@ -124,31 +124,31 @@ Quat aeOrientationRotationQuat(const Vec3 &orientationDegrees, const Vec3 &rotat
 // rule. eye == target was not measured; the result is then identity.
 Quat aeLookAtQuat(const Vec3 &eyeSquare, const Vec3 &targetSquare);
 
-// AE transform values -> RAF local Transform (in the parent's RAF space, or
-// RAF world space for TopLevel). `pointOfInterest`, when given, is in the same
+// AE transform values -> SpatialAe local Transform (in the parent's SpatialAe space, or
+// SpatialAe world space for TopLevel). `pointOfInterest`, when given, is in the same
 // space as `values.position` and makes the object auto-orient as AE does:
 //     R = lookAt * orientation * rotation
-// Exact: the composed RAF world matrices match AE's toWorld() for nested
+// Exact: the composed SpatialAe world matrices match AE's toWorld() for nested
 // parents, non-uniform scale and non-square pixels.
-Transform aeTransformToRaf(const CompFrame &comp, const AeTransformValues &values, AeParenting parenting,
+Transform aeTransformToSpatial(const CompFrame &comp, const AeTransformValues &values, AeParenting parenting,
                            const Vec3 *pointOfInterest = nullptr);
 
 struct AeTransformResult
 {
     AeTransformValues values;
-    // False when the RAF transform cannot be expressed (invalid comp or
+    // False when the SpatialAe transform cannot be expressed (invalid comp or
     // transform, or eye == point of interest).
     bool ok = false;
 };
 
-// RAF local Transform -> AE transform values.
+// SpatialAe local Transform -> AE transform values.
 //
 // AE splits rotation over Orientation and X/Y/Z Rotation; any split is
 // valid. This keeps `reference.orientation` and solves X/Y/Z Rotation,
 // choosing the Euler solution closest to `reference.rotation` so animation
 // stays continuous. For auto-oriented objects pass the AE point of interest
 // that will be written with the result.
-AeTransformResult rafTransformToAe(const CompFrame &comp, const Transform &transform, AeParenting parenting,
+AeTransformResult spatialTransformToAe(const CompFrame &comp, const Transform &transform, AeParenting parenting,
                                    const AeTransformValues &reference, const Vec3 *pointOfInterest = nullptr);
 
-} // namespace raf3d::math
+} // namespace spatialae::math

@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <numbers>
 
-namespace raf3d::math {
+namespace spatialae::math {
 
 Quat Quat::fromAxisAngle(const Vec3 &axis, double radians)
 {
@@ -93,4 +93,4 @@ bool fuzzySameRotation(const Quat &a, const Quat &b, double epsilon)
            std::abs(na.y - s * nb.y) <= epsilon && std::abs(na.z - s * nb.z) <= epsilon;
 }
 
-} // namespace raf3d::math
+} // namespace spatialae::math

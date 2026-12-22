@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace raf3d::viewport {
+namespace spatialae::viewport {
 
 using math::Vec3;
 
@@ -63,4 +63,4 @@ void drawCameraRig(VertexList &lines, const camera::RigPose &pose, const math::C
     }
 }
 
-} // namespace raf3d::viewport
+} // namespace spatialae::viewport

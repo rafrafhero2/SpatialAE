@@ -20,7 +20,7 @@
 #include <dbghelp.h>
 #include <psapi.h>
 
-namespace raf3d::app {
+namespace spatialae::app {
 
 namespace {
 
@@ -101,7 +101,7 @@ DWORD WINAPI writeCrash(void *)
     SYSTEMTIME t;
     GetLocalTime(&t);
     wchar_t stem[64];
-    std::swprintf(stem, std::size(stem), L"raf3d-crash-%04u%02u%02u-%02u%02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour,
+    std::swprintf(stem, std::size(stem), L"spatialae-crash-%04u%02u%02u-%02u%02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour,
                   t.wMinute, t.wSecond);
     const DWORD thread = g_crashThread;
     const EXCEPTION_RECORD *record = g_exception ? g_exception->ExceptionRecord : nullptr;
@@ -125,14 +125,14 @@ DWORD WINAPI writeCrash(void *)
         std::swprintf(g_textPath, std::size(g_textPath), L"%ls\\%ls.txt", g_directory, stem);
         std::swprintf(g_dumpPath, std::size(g_dumpPath), L"%ls\\%ls.dmp", g_directory, stem);
         std::snprintf(g_text, sizeof g_text,
-                      "RAF 3D crash report\nversion: %s\ntime: %04u-%02u-%02u %02u:%02u:%02u\nreason: %s\nwhere: %s\n"
+                      "SpatialAe crash report\nversion: %s\ntime: %04u-%02u-%02u %02u:%02u:%02u\nreason: %s\nwhere: %s\n"
                       "thread: %lu%s\nlog: %s\n",
                       g_version, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, g_reason, where, thread,
                       thread == g_mainThread ? " (main)" : "", g_logFileUtf8);
         writeAll(g_textPath, GENERIC_WRITE, CREATE_ALWAYS, g_text);
     }
     if (g_logFile[0]) {
-        std::snprintf(g_text, sizeof g_text, "%04u-%02u-%02uT%02u:%02u:%02u.%03u [F] raf3d.app (%lx) Crashed: %s at %s\n",
+        std::snprintf(g_text, sizeof g_text, "%04u-%02u-%02uT%02u:%02u:%02u.%03u [F] spatialae.app (%lx) Crashed: %s at %s\n",
                       t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, thread, g_reason,
                       where);
         writeAll(g_logFile, FILE_APPEND_DATA, OPEN_EXISTING, g_text);
@@ -295,4 +295,4 @@ void installCrashHandler(const CrashHandlerOptions &options)
     qCDebug(lcApp).noquote() << "Crash handler installed; reports go to" << options.directory;
 }
 
-} // namespace raf3d::app
+} // namespace spatialae::app

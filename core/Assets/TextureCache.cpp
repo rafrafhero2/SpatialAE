@@ -14,7 +14,7 @@
 #include <cmath>
 #include <vector>
 
-namespace raf3d::assets {
+namespace spatialae::assets {
 
 namespace {
 
@@ -286,4 +286,4 @@ bool TextureCache::save(QString *why) const
     return true;
 }
 
-} // namespace raf3d::assets
+} // namespace spatialae::assets

@@ -12,7 +12,7 @@
 #include <optional>
 #include <vector>
 
-namespace raf3d::app {
+namespace spatialae::app {
 
 using ae::AeLink;
 using ipc::Json;
@@ -58,7 +58,7 @@ Reply call(AeLink &link, const char *method, Json params, int timeoutMs = 5000)
 Json payload(int seq, int bytes)
 {
     std::string pad;
-    const std::string unit = "RAF 3D \xC3\xA4\xC3\xB6\xC3\xBC \xE6\xBC\xA2\xE5\xAD\x97 \xF0\x9F\x8E\xA5 \"q\" \\ \n";
+    const std::string unit = "SpatialAe \xC3\xA4\xC3\xB6\xC3\xBC \xE6\xBC\xA2\xE5\xAD\x97 \xF0\x9F\x8E\xA5 \"q\" \\ \n";
     while (static_cast<int>(pad.size()) < bytes)
         pad += unit;
     Json p(Json::Object{});
@@ -336,4 +336,4 @@ int runAeLinkSelfTest(AeLink &link, const AeLinkSelfTestOptions &options)
     return checks.fail() == 0 ? 0 : 1;
 }
 
-} // namespace raf3d::app
+} // namespace spatialae::app

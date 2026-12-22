@@ -4,7 +4,7 @@
 #include <array>
 #include <cmath>
 
-namespace raf3d::bridge::png {
+namespace spatialae::bridge::png {
 
 namespace {
 
@@ -154,4 +154,4 @@ Image fit(const Image &image, int maxSide)
     return out;
 }
 
-} // namespace raf3d::bridge::png
+} // namespace spatialae::bridge::png

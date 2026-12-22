@@ -6,7 +6,7 @@ import QtQuick.Controls
 // depth of field, an animation preset, the path's spline, and the way to
 // After Effects.
 //
-// A rig is RAF 3D's own camera: inside RAF 3D it always lives as a single
+// A rig is SpatialAe's own camera: inside SpatialAe it always lives as a single
 // unified rig layer (Scene panel + Timeline) with all its controls and
 // keyframes directly on that layer. Values are those at the playhead
 // (CameraRigs.rig()); every change is one undo step (Ctrl+Z). A value with
@@ -511,7 +511,7 @@ Column {
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSizeSm
         }
-        ComboBox {
+        StyledComboBox {
             anchors.verticalCenter: parent.verticalCenter
             width: root.width - root.keyWidth - root.labelWidth - Theme.spacingXxs
             height: 24
@@ -526,7 +526,7 @@ Column {
             ToolTip.text: choiceRow.toolTip
         }
     }
-    component Check: CheckBox {
+    component Check: StyledCheckBox {
         x: root.keyWidth
         height: 24
         padding: 0
@@ -550,7 +550,7 @@ Column {
             name: root.isPath ? "path" : "rig"
             color: root.isPath ? Theme.cameraPath : Theme.cameraRig
         }
-        TextField {
+        StyledTextField {
             id: nameField
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - 16 - 4 * 26 - Theme.spacingXs * 5
@@ -606,7 +606,7 @@ Column {
     }
     Text {
         width: parent.width
-        text: qsTr("RAF 3D camera rig \u00b7 %1").arg(root.isPath ? qsTr("motion path")
+        text: qsTr("SpatialAe camera rig \u00b7 %1").arg(root.isPath ? qsTr("motion path")
                                                            : root.mode === "orbit" ? qsTr("orbit")
                                                            : root.mode === "advanced" ? qsTr("advanced") : qsTr("free"))
               + (root.rig.animated ? qsTr(" \u00b7 animated") : "")
@@ -681,7 +681,7 @@ Column {
         x: root.keyWidth
         width: root.width - root.keyWidth
         spacing: Theme.spacingXxs
-        ComboBox {
+        StyledComboBox {
             id: presetBox
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - amountField.width - applyPresetButton.width - Theme.spacingXxs * 2
@@ -759,7 +759,7 @@ Column {
         x: root.keyWidth
         width: root.width - root.keyWidth
         spacing: Theme.spacingXs
-        ComboBox {
+        StyledComboBox {
             id: targetBox
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - 26 - Theme.spacingXs
@@ -1154,15 +1154,15 @@ Column {
     SectionTitle { text: qsTr("After Effects") }
     Hint {
         text: root.rig.committedToAe
-              ? qsTr("Synced to After Effects. Generated AE camera/null layers stay hidden inside RAF 3D; editing this rig marks it ready to re-commit and replace them.")
-              : qsTr("Single unified rig layer inside RAF 3D. Trim its in/out bar or move keyframes freely in the Timeline; Commit compiles and expands it into the After Effects null hierarchy and camera as one undo step.")
+              ? qsTr("Synced to After Effects. Generated AE camera/null layers stay hidden inside SpatialAe; editing this rig marks it ready to re-commit and replace them.")
+              : qsTr("Single unified rig layer inside SpatialAe. Trim its in/out bar or move keyframes freely in the Timeline; Commit compiles and expands it into the After Effects null hierarchy and camera as one undo step.")
     }
     Row {
         visible: root.aeTargets.length > 0
         x: root.keyWidth
         width: root.width - root.keyWidth
         spacing: Theme.spacingXs
-        ComboBox {
+        StyledComboBox {
             id: aeTargetBox
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - applyButton.width - Theme.spacingXs

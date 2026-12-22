@@ -12,7 +12,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace raf3d::sync {
+namespace spatialae::sync {
 
 using anim::Keyframe;
 using camera::CameraRig;
@@ -21,13 +21,13 @@ using math::Vec3;
 
 namespace {
 
-constexpr auto kRig = "raf:rig=";
-constexpr auto kPart = "raf:part=";
-constexpr auto kMode = "raf:mode=";
-constexpr auto kLookAt = "raf:lookAt";
-constexpr auto kFlyStep = "raf:flyStep=";
-constexpr auto kTarget = "raf:target=";
-constexpr auto kStash = "raf:stash=";
+constexpr auto kRig = "spatialae:rig=";
+constexpr auto kPart = "spatialae:part=";
+constexpr auto kMode = "spatialae:mode=";
+constexpr auto kLookAt = "spatialae:lookAt";
+constexpr auto kFlyStep = "spatialae:flyStep=";
+constexpr auto kTarget = "spatialae:target=";
+constexpr auto kStash = "spatialae:stash=";
 
 QString tagValue(const AeLayer &l, const char *prefix)
 {
@@ -191,14 +191,14 @@ QString replaceKeys(AeEditSession &s, const AeTarget &target, const QList<Keyfra
     return {};
 }
 
-// Rig point keys (per-axis, RAF space) as AE spatial keys (comp space,
+// Rig point keys (per-axis, SpatialAe space) as AE spatial keys (comp space,
 // straight paths between keys). Exact when the axes share one ease.
 QList<Keyframe> pointKeysToAe(const QList<Keyframe> &keys, const math::CompFrame &comp, bool *approximate)
 {
     QList<Keyframe> out;
     for (const Keyframe &k : keys) {
         Keyframe a = k;
-        a.value = vec3Value(math::rafPointToAeComp(comp, {k.value.v[0], k.value.v[1], k.value.v[2]}));
+        a.value = vec3Value(math::spatialPointToAeComp(comp, {k.value.v[0], k.value.v[1], k.value.v[2]}));
         a.inTangent = a.outTangent = {};
         a.spatialContinuous = false;
         a.spatialAutoBezier = false;
@@ -211,7 +211,7 @@ QList<Keyframe> pointKeysToAe(const QList<Keyframe> &keys, const math::CompFrame
                 same = same && near(x.influence, e.influence) && near(x.speed, 0.0) == near(e.speed, 0.0);
             // Speed along the path: AE's units are comp pixels per second.
             double speed2 = 0.0;
-            const Vec3 a3 = math::rafOffsetToAe(comp, {eases.value(0).speed, eases.value(1).speed,
+            const Vec3 a3 = math::spatialOffsetToAe(comp, {eases.value(0).speed, eases.value(1).speed,
                                                         eases.value(2).speed});
             speed2 = a3.x * a3.x + a3.y * a3.y + a3.z * a3.z;
             if (!same || !near(eases.first().speed, 0.0))
@@ -234,7 +234,7 @@ QList<Keyframe> pointKeysFromAe(const QList<AeKeyframe> &keys, const math::CompF
 {
     QList<Keyframe> out = aeKeysToAnim(keys, anim::ChannelKind::Spatial);
     for (Keyframe &k : out) {
-        k.value = vec3Value(math::aeCompPointToRaf(comp, {k.value.v[0], k.value.v[1], k.value.v[2]}));
+        k.value = vec3Value(math::aeCompPointToSpatial(comp, {k.value.v[0], k.value.v[1], k.value.v[2]}));
         const auto three = [](const QList<anim::TemporalEase> &e) {
             return e.isEmpty() ? e : QList<anim::TemporalEase>{e.first(), e.first(), e.first()};
         };
@@ -348,7 +348,7 @@ QList<qint64> NativeRig::layerIds() const
 QString nativeRigOf(const AeLayer &layer)
 {
     // A native layer, or an After Effects layer of a committed rig (its tags
-    // are RAF 3D's, kept beside it: AeEditSession::setNativeTags).
+    // are SpatialAe's, kept beside it: AeEditSession::setNativeTags).
     return tagValue(layer, kRig);
 }
 
@@ -450,7 +450,7 @@ std::optional<CameraRig> readNativeRig(const AeCompSnapshot &sampled, const AeCo
         const AeLayer *l = layerById(sampled, info.layer(p.part));
         if (!l)
             return std::nullopt;
-        const Vec3 point = math::aeCompPointToRaf(comp, aeLayerProperty(*l, p.property).vec3());
+        const Vec3 point = math::aeCompPointToSpatial(comp, aeLayerProperty(*l, p.property).vec3());
         camera::setRigParamValue(r, p.control, vec3Value(point));
         if (const AeLayer *k = keyedLayer(l->id)) {
             const QList<AeKeyframe> keys = aeLayerProperty(*k, p.property).keyframes;
@@ -481,7 +481,7 @@ QString writeControl(AeEditSession &s, const ControlTarget &c, const CameraRig &
         return {};
     QList<double> ae;
     if (c.point) {
-        const Vec3 p = math::rafPointToAeComp(comp, {va.v[0], va.v[1], va.v[2]});
+        const Vec3 p = math::spatialPointToAeComp(comp, {va.v[0], va.v[1], va.v[2]});
         ae = {p.x, p.y, p.z};
     } else {
         ae = {c.a * va.v[0] + c.b};
@@ -873,4 +873,4 @@ QList<double> nativeControlValue(const AeCompSnapshot &snapshot, const NativeCon
     return p.value;
 }
 
-} // namespace raf3d::sync
+} // namespace spatialae::sync

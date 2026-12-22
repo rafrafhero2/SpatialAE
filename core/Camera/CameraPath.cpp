@@ -8,7 +8,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace raf3d::camera {
+namespace spatialae::camera {
 
 using anim::Keyframe;
 using anim::TemporalEase;
@@ -702,4 +702,4 @@ std::optional<CameraPath> cameraPathFromJson(const QJsonObject &o, QString *prob
     return path;
 }
 
-} // namespace raf3d::camera
+} // namespace spatialae::camera

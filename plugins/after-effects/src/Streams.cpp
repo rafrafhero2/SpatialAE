@@ -4,7 +4,7 @@
 #include <limits>
 #include <utility>
 
-namespace raf3d::bridge {
+namespace spatialae::bridge {
 
 using ipc::Json;
 
@@ -209,7 +209,7 @@ Json readKeyframe(AEGP_StreamRefH s, AEGP_StreamType type, A_long index)
     k.set("outEase", Json(std::move(outEase)));
 
     // Spatial tangents, relative to the key value (Position, Point of
-    // Interest, Anchor Point): RAF 3D needs them to follow AE's motion path.
+    // Interest, Anchor Point): SpatialAe needs them to follow AE's motion path.
     if (type == AEGP_StreamType_TwoD_SPATIAL || type == AEGP_StreamType_ThreeD_SPATIAL) {
         AEGP_StreamValue2 inT = {}, outT = {};
         AE_CHECK(S.keys->AEGP_GetNewKeyframeSpatialTangents(S.id, s, index, &inT, &outT));
@@ -252,4 +252,4 @@ Json readKeyframes(AEGP_StreamRefH s, AEGP_StreamType type, std::size_t max, boo
     return Json(std::move(keys));
 }
 
-} // namespace raf3d::bridge
+} // namespace spatialae::bridge

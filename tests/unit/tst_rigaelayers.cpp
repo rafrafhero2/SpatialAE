@@ -18,8 +18,8 @@
 #include <cmath>
 #include <numbers>
 
-using namespace raf3d;
-using namespace raf3d::math;
+using namespace spatialae;
+using namespace spatialae::math;
 using camera::CameraRig;
 using camera::RigMode;
 
@@ -181,7 +181,7 @@ private slots:
     void mappedKeysSampleTheSame();
     void sessionRigMatchesRigPose_data();
     void sessionRigMatchesRigPose();
-    void nativeLayersStayInRaf();
+    void nativeLayersStayInSpatial();
 };
 
 void TestRigAeLayers::chainMatchesRigPose_data()
@@ -240,7 +240,7 @@ void TestRigAeLayers::chainMatchesRigPose()
 void TestRigAeLayers::lookAtStraightUpAndDown()
 {
     // AE's two-node rule uses x = +X when the view is exactly parallel to Y,
-    // and the general rule a hair away from it. RAF must give the same.
+    // and the general rule a hair away from it. SpatialAe must give the same.
     const CompFrame comp{1920.0, 1080.0, 1.0};
     for (const double dy : {1.0, -1.0}) {
         for (const double nudge : {0.0, 1e-3}) {
@@ -377,7 +377,7 @@ void TestRigAeLayers::sessionRigMatchesRigPose()
     QVERIFY(!imported.activeCamera.isValid());
 }
 
-void TestRigAeLayers::nativeLayersStayInRaf()
+void TestRigAeLayers::nativeLayersStayInSpatial()
 {
     sync::AeEditSession session;
     session.setBase(compSnapshot(7, 1.0));
@@ -394,7 +394,7 @@ void TestRigAeLayers::nativeLayersStayInRaf()
                 return true;
         return false;
     };
-    // RAF 3D's own: nothing pending for After Effects.
+    // SpatialAe's own: nothing pending for After Effects.
     QCOMPARE(session.editCount(), 0);
     QVERIFY(session.describe().isEmpty());
     QVERIFY(planOps(session).isEmpty());

@@ -5,7 +5,7 @@
 
 #include <QtCore/QString>
 
-namespace raf3d::math {
+namespace spatialae::math {
 
 // Euler angle orders.
 //
@@ -43,4 +43,4 @@ Vec3 eulerDegreesFromQuat(const Quat &rotation, EulerOrder order, const Vec3 &re
 // Wraps each component into [0, 360), the range After Effects uses for Orientation.
 Vec3 wrapDegrees360(const Vec3 &degrees);
 
-} // namespace raf3d::math
+} // namespace spatialae::math

@@ -18,7 +18,7 @@
 #include <QtCore/QPointer>
 #include <QtCore/QString>
 
-namespace raf3d::ae {
+namespace spatialae::ae {
 
 class AeRouter final : public QObject
 {
@@ -59,4 +59,4 @@ private:
     quint64 m_epoch = 0;
 };
 
-} // namespace raf3d::ae
+} // namespace spatialae::ae

@@ -9,8 +9,8 @@
 
 #include <cmath>
 
-using namespace raf3d;
-using namespace raf3d::anim;
+using namespace spatialae;
+using namespace spatialae::anim;
 
 namespace {
 

@@ -9,7 +9,7 @@
 #include <QtCore/QUrl>
 #include <QtQuick3D/private/qquick3dmodel_p.h>
 
-// Qt Quick 3D's asset import (private API, pinned to the Qt version RAF 3D
+// Qt Quick 3D's asset import (private API, pinned to the Qt version SpatialAe
 // builds with; docs/textured-view.md). QQuick3DRuntimeLoader does the same
 // two steps on the UI thread.
 #include <QtQuick3DAssetImport/private/qssgassetimportmanager_p.h>
@@ -22,9 +22,9 @@
 #include <limits>
 #include <memory>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
-Q_LOGGING_CATEGORY(lcModels, "raf3d.models")
+Q_LOGGING_CATEGORY(lcModels, "spatialae.models")
 
 namespace {
 
@@ -248,4 +248,4 @@ void ModelNode::logSize(const assets::ModelBox &loaded, const assets::ModelFit &
                                       .arg(text(fit.apply(loaded).size()));
 }
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

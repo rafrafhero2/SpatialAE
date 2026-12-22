@@ -2,11 +2,11 @@
 
 // Turns a viewport manipulation into After Effects property values.
 //
-// The viewport's transform gizmo works in RAF world space (move by an
+// The viewport's transform gizmo works in SpatialAe world space (move by an
 // offset, rotate about a world axis, scale along the object's own axes).
 // After Effects stores Position, X/Y/Z Rotation and Scale per layer, in the
 // parent's space and AE units. These functions compute the new values for
-// one layer from the scene RAF 3D built from that layer's current values
+// one layer from the scene SpatialAe built from that layer's current values
 // (sync::importAeComp), using the central conversions in Math/AeCoordinates.
 // They only compute values; the caller applies them as pending edits
 // (AeEditSession::setValue), which decides whether a property may be written
@@ -24,7 +24,7 @@
 // - Scale multiplies Scale along the layer's own X, Y and Z (AE's Scale is
 //   always local). Cameras and lights have no Scale.
 // - Match camera sets an AE camera so it sees what a given camera sees
-//   (a RAF 3D camera rig): Position, the Point of Interest of a two-node
+//   (a SpatialAe camera rig): Position, the Point of Interest of a two-node
 //   camera, X/Y/Z Rotation (Orientation is kept) and Zoom. Under a parent
 //   the values are in the parent's space; under a non-uniformly scaled
 //   parent the rotation is the closest one (marked approximate).
@@ -38,7 +38,7 @@
 #include <QtCore/QList>
 #include <QtCore/QString>
 
-namespace raf3d::sync {
+namespace spatialae::sync {
 
 struct AeValueChange
 {
@@ -61,7 +61,7 @@ AeTransformEdit aeRotateLayer(const scene::SceneData &scene, scene::ObjectId obj
                               const math::Vec3 &worldAxis, double degrees);
 AeTransformEdit aeScaleLayer(const AeLayer &layer, const math::Vec3 &factors);
 
-// A camera at `worldPosition`, turned by `worldRotation` (RAF world space,
+// A camera at `worldPosition`, turned by `worldRotation` (SpatialAe world space,
 // looking down local -Z, +Y up), with AE zoom `zoom` (pixels).
 // `worldPointOfInterest` is what a two-node camera aims at (ignored for
 // one-node cameras); it need not be on the view axis (the rotation makes up
@@ -76,4 +76,4 @@ struct AeCameraPose
 AeTransformEdit aeMatchCamera(const scene::SceneData &scene, scene::ObjectId object, const AeLayer &layer,
                               const AeCameraPose &pose);
 
-} // namespace raf3d::sync
+} // namespace spatialae::sync

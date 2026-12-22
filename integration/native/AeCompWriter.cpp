@@ -9,7 +9,7 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QLoggingCategory>
 
-namespace raf3d::ae {
+namespace spatialae::ae {
 
 ipc::Json fromQJsonValue(const QJsonValue &value)
 {
@@ -71,4 +71,4 @@ void AeCompWriter::onResponse(quint64 generation, const ipc::Message &response)
     emit finished(result);
 }
 
-} // namespace raf3d::ae
+} // namespace spatialae::ae

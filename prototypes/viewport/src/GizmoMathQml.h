@@ -6,7 +6,7 @@
 #include <QtCore/QVariant>
 #include <QtQml/qqmlregistration.h>
 
-namespace raf3d::proto {
+namespace spatialae::proto {
 
 // QML facade over gizmo:: math so drag logic in QML calls tested C++.
 class GizmoMathQml : public QObject
@@ -67,4 +67,4 @@ public:
     }
 };
 
-} // namespace raf3d::proto
+} // namespace spatialae::proto

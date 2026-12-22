@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace raf3d::camera {
+namespace spatialae::camera {
 
 using anim::Keyframe;
 using anim::Value;
@@ -267,18 +267,18 @@ double rigPathTime(const CameraRig &rig, const PathKeys &keys, double seconds)
     return keys.start() + progress * (keys.end() - keys.start());
 }
 
-RigPose pathPoseToRaf(const PathPose &p, const math::CompFrame &frame)
+RigPose pathPoseToSpatial(const PathPose &p, const math::CompFrame &frame)
 {
     math::AeTransformValues values;
     values.position = p.position;
     values.rotation = {0.0, 0.0, p.roll};
     const Vec3 poi = p.pointOfInterest;
-    const math::Transform t = math::aeTransformToRaf(frame, values, math::AeParenting::TopLevel, &poi);
+    const math::Transform t = math::aeTransformToSpatial(frame, values, math::AeParenting::TopLevel, &poi);
     RigPose pose;
     pose.position = t.position;
     pose.rotation = t.rotation;
     pose.zoom = p.zoom;
-    pose.target = math::aeCompPointToRaf(frame, poi);
+    pose.target = math::aeCompPointToSpatial(frame, poi);
     pose.aimed = true;
     return pose;
 }
@@ -327,8 +327,8 @@ PathKeys bakePoseKeys(const std::function<std::optional<BakeSample>(double)> &sa
         const Vec3 poi = pose.position + pose.rotation.rotate({0.0, 0.0, -1.0}) * reach;
         // What is left of the rotation after aiming at the point: Z Rotation.
         const double r = -anglesFromRotation(pose.rotation).roll;
-        out.position.append(key(t, Value::vec3(math::rafPointToAeComp(context.frame, pose.position))));
-        out.pointOfInterest.append(key(t, Value::vec3(math::rafPointToAeComp(context.frame, poi))));
+        out.position.append(key(t, Value::vec3(math::spatialPointToAeComp(context.frame, pose.position))));
+        out.pointOfInterest.append(key(t, Value::vec3(math::spatialPointToAeComp(context.frame, poi))));
         zoom.append(key(t, Value::scalar(pose.zoom)));
         roll.append(key(t, Value::scalar(r)));
         focus.append(key(t, Value::scalar(at->focusDistance)));
@@ -370,9 +370,9 @@ RigPose rigPoseAt(const CameraRig &rig, const Vec3 &targetWorld, double seconds,
 {
     if (rig.mode == RigMode::Path && rig.path.points.size() >= 2) {
         const PathKeys keys = rigPathKeys(rig, context);
-        return pathPoseToRaf(samplePath(keys, rigPathTime(rig, keys, seconds)), context.frame);
+        return pathPoseToSpatial(samplePath(keys, rigPathTime(rig, keys, seconds)), context.frame);
     }
     return rigPose(rigAtTime(rig, seconds), targetWorld);
 }
 
-} // namespace raf3d::camera
+} // namespace spatialae::camera

@@ -13,9 +13,9 @@
 #include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
 
-using namespace raf3d::shortcuts;
-using raf3d::ui::ShortcutEditor;
-using raf3d::ui::ShortcutRegistry;
+using namespace spatialae::shortcuts;
+using spatialae::ui::ShortcutEditor;
+using spatialae::ui::ShortcutRegistry;
 
 namespace {
 
@@ -333,11 +333,11 @@ private slots:
         const auto at = [&](const char *n) { return dir.filePath(L(n)); };
         writeFile(at("broken.json"), "{ not json");
         writeFile(at("other.json"), R"({"name":"Something else"})");
-        writeFile(at("newer.json"), R"({"format":"raf3d-shortcuts","version":99,"name":"Newer"})");
+        writeFile(at("newer.json"), R"({"format":"spatialae-shortcuts","version":99,"name":"Newer"})");
         writeFile(at("active.json"), "garbage");
         // Unknown command, invalid and reserved keys, a clash, one command
         // missing altogether.
-        writeFile(at("odd.json"), R"({"format":"raf3d-shortcuts","version":1,"name":"Odd","basedOn":"builtin:maya","shortcuts":{
+        writeFile(at("odd.json"), R"({"format":"spatialae-shortcuts","version":1,"name":"Odd","basedOn":"builtin:maya","shortcuts":{
             "no.such":["K"], "view.front":["Ctrl+9"], "view.back":["Ctrl+9","Ctrl+8"], "view.left":["Nonsense+","Tab",7],
             "edit.cancel":["K"], "file.read":[]}})");
         ShortcutRegistry r(dir.path());

@@ -1,160 +1,160 @@
-RAF 3D <-> After Effects link, live runs in After Effects 26.3.0.87 (AEGP API 126.3), Windows 11, 2026-12-19.
-Client: RAF3D.exe --ae-link-test [--ae-link-soak S] --log-stderr (Release). Server: RAF3D_Bridge.aex 0.1.0 (Release).
+SpatialAe <-> After Effects link, live runs in After Effects 26.3.0.87 (AEGP API 126.3), Windows 11, 2026-12-19.
+Client: SpatialAe.exe --ae-link-test [--ae-link-soak S] --log-stderr (Release). Server: SpatialAe_Bridge.aex 0.1.0 (Release).
 The per-user log file path is shortened to %LOCALAPPDATA%.
 
 ===== Self-test + 150 s soak; After Effects quit (File > Exit equivalent: main window closed) at t=58.8 s and restarted at t=80.7 s
-2026-12-19T21:49:40.119 [I] raf3d.app (2100) RAF 3D 0.1.0 (Release) starting
-2026-12-19T21:49:40.119 [I] raf3d.app (2100) Qt runtime 6.10.3 | built with Qt 6.10.3 | Windows 11 Version 26H2 x86_64
-2026-12-19T21:49:40.121 [I] raf3d.app (2100) Log file: %LOCALAPPDATA%/RAF3D/logs/raf3d-20261219-214940-118.log
-2026-12-19T21:49:40.136 [I] raf3d.ae (2100) Looking for After Effects
-2026-12-19T21:49:40.138 [I] raf3d.ae (2100) Not connected: starting
-2026-12-19T21:49:40.139 [I] raf3d.ae (724c) pipe opened; server pid 5128 (AfterFX.exe)
-2026-12-19T21:49:40.139 [I] raf3d.ae (724c) connected: {"host":{"aegpApiVersion":"126.3","application":"After Effects","version":"26.3.0.87"},"protocol":"raf3d-ae","protocolVersion":1,"server":{"name":"RAF 3D AEGP Bridge","pid":5128,"version":"0.1.0"},"timing":{"heartbeatIntervalMs":2000,"hostDispatchTimeoutMs":4000,"serverSilenceTimeoutMs":8000}}
-2026-12-19T21:49:40.140 [I] raf3d.ae (2100) Connected to After Effects 26.3.0.87 | connection 1
-2026-12-19T21:49:40.140 [I] raf3d.app (2100) PASS connect and handshake After Effects 26.3.0.87 in 1 ms; hello {"host":{"aegpApiVersion":"126.3","application":"After Effects","version":"26.3.0.87"},"protocol":"raf3d-ae","protocolVersion":1,"server":{"name":"RAF 3D AEGP Bridge","pid":5128,"version":"0.1.0"},"timing":{"heartbeatIntervalMs":2000,"hostDispatchTimeoutMs":4000,"serverSilenceTimeoutMs":8000}}
-2026-12-19T21:49:40.155 [I] raf3d.app (2100) PASS 200 sequential test.echo 0 failed, 0 mismatched; round trip ms: mean 0.04, median 0, p99 1, max 1 
-2026-12-19T21:49:40.194 [I] raf3d.app (2100) PASS 100 sequential test.hostEcho 0 failed, 0 mismatched; round trip ms: mean 0.31, median 0, p99 1, max 1 
-2026-12-19T21:49:40.210 [I] raf3d.app (2100) PASS burst of 500 concurrent test.echo 0 failed, 0 mismatched, 16 ms total; round trip ms: mean 11.44, median 11, p99 14, max 14 
-2026-12-19T21:49:40.213 [I] raf3d.app (2100) PASS burst of 100 concurrent test.hostEcho 0 failed, 0 mismatched, 2 ms total; round trip ms: mean 1.99, median 2, p99 2, max 2 
-2026-12-19T21:49:40.214 [I] raf3d.app (2100) PASS ae.getProjectInfo {"activeItem":null,"compCount":0,"dirty":false,"itemCount":1,"name":"Untitled Project.aep","open":true,"path":""}
-2026-12-19T21:49:40.215 [I] raf3d.app (2100) PASS unknown method gives an error response unknown_method: unknown method "test.noSuchMethod"
-2026-12-19T21:49:40.218 [I] raf3d.app (2100) PASS oversized request is refused invalid_params: test.echo: request exceeds the 1048576-byte frame limit; not sent
-2026-12-19T21:49:40.218 [I] raf3d.app (2100) PASS link still usable after the oversized request {"flags":[true,false,null],"nested":{"text":"RAF 3D äöü 漢字 🎥 \"q\" \\ \n"},"seq":1,"value":0.101}
-2026-12-19T21:49:42.158 [I] raf3d.app (2100) PASS heartbeat measured last ping 0 ms
-2026-12-19T21:49:42.158 [I] raf3d.app (2100) Soak: sending for 150 s; quit or restart After Effects now to test reconnection
-2026-12-19T21:50:41.002 [I] raf3d.ae (724c) connection closed: server said goodbye: After Effects is quitting
-2026-12-19T21:50:41.002 [I] raf3d.ae (724c) not connected: server said goodbye: After Effects is quitting
-2026-12-19T21:50:41.002 [I] raf3d.ae (2100) Not connected: server said goodbye: After Effects is quitting
-2026-12-19T21:50:41.002 [I] raf3d.app (2100) Soak t=58.8 s: disconnected (server said goodbye: After Effects is quitting)
-2026-12-19T21:50:41.255 [I] raf3d.ae (724c) not connected: After Effects is not running, or the RAF 3D plug-in is not loaded
-2026-12-19T21:50:41.255 [I] raf3d.ae (2100) Not connected: After Effects is not running, or the RAF 3D plug-in is not loaded
-2026-12-19T21:51:02.856 [I] raf3d.ae (724c) pipe opened; server pid 9544 (AfterFX.exe)
-2026-12-19T21:51:02.857 [I] raf3d.ae (724c) connected: {"host":{"aegpApiVersion":"126.3","application":"After Effects","version":"26.3.0.87"},"protocol":"raf3d-ae","protocolVersion":1,"server":{"name":"RAF 3D AEGP Bridge","pid":9544,"version":"0.1.0"},"timing":{"heartbeatIntervalMs":2000,"hostDispatchTimeoutMs":4000,"serverSilenceTimeoutMs":8000}}
-2026-12-19T21:51:02.858 [I] raf3d.ae (2100) Connected to After Effects 26.3.0.87 | connection 2
-2026-12-19T21:51:02.858 [I] raf3d.app (2100) Soak t=80.7 s: connected to After Effects 26.3.0.87 (connection 2)
-2026-12-19T21:52:13.239 [I] raf3d.app (2100) Soak: 1169 ok, 200 failed (expected while disconnected), 1 disconnects, 1 reconnects, 634 ok after a reconnect
-2026-12-19T21:52:13.239 [I] raf3d.app (2100) Soak errors: ae.getProjectInfo: disconnected x 20
-2026-12-19T21:52:13.239 [I] raf3d.app (2100) Soak errors: test.echo: disconnected x 100
-2026-12-19T21:52:13.239 [I] raf3d.app (2100) Soak errors: test.hostEcho: disconnected x 80
-2026-12-19T21:52:13.239 [I] raf3d.app (2100) PASS connected at the end of the soak 1169 ok, 200 failed (expected while disconnected), 1 disconnects, 1 reconnects, 634 ok after a reconnect
-2026-12-19T21:52:13.239 [I] raf3d.app (2100) PASS requests succeed after reconnecting 
-2026-12-19T21:52:13.239 [I] raf3d.app (2100) After Effects link self-test PASSED: 12 passed, 0 failed
-2026-12-19T21:52:13.239 [I] raf3d.ae (724c) connection closed: self-test finished
-2026-12-19T21:52:13.241 [I] raf3d.ae (2100) Not connected: self-test finished
-2026-12-19T21:52:13.245 [I] raf3d.app (2100) Shut down cleanly.
+2026-12-19T21:49:40.119 [I] spatialae.app (2100) SpatialAe 0.1.0 (Release) starting
+2026-12-19T21:49:40.119 [I] spatialae.app (2100) Qt runtime 6.10.3 | built with Qt 6.10.3 | Windows 11 Version 26H2 x86_64
+2026-12-19T21:49:40.121 [I] spatialae.app (2100) Log file: %LOCALAPPDATA%/SpatialAe/logs/spatialae-20261219-214940-118.log
+2026-12-19T21:49:40.136 [I] spatialae.ae (2100) Looking for After Effects
+2026-12-19T21:49:40.138 [I] spatialae.ae (2100) Not connected: starting
+2026-12-19T21:49:40.139 [I] spatialae.ae (724c) pipe opened; server pid 5128 (AfterFX.exe)
+2026-12-19T21:49:40.139 [I] spatialae.ae (724c) connected: {"host":{"aegpApiVersion":"126.3","application":"After Effects","version":"26.3.0.87"},"protocol":"spatialae-ae","protocolVersion":1,"server":{"name":"SpatialAe AEGP Bridge","pid":5128,"version":"0.1.0"},"timing":{"heartbeatIntervalMs":2000,"hostDispatchTimeoutMs":4000,"serverSilenceTimeoutMs":8000}}
+2026-12-19T21:49:40.140 [I] spatialae.ae (2100) Connected to After Effects 26.3.0.87 | connection 1
+2026-12-19T21:49:40.140 [I] spatialae.app (2100) PASS connect and handshake After Effects 26.3.0.87 in 1 ms; hello {"host":{"aegpApiVersion":"126.3","application":"After Effects","version":"26.3.0.87"},"protocol":"spatialae-ae","protocolVersion":1,"server":{"name":"SpatialAe AEGP Bridge","pid":5128,"version":"0.1.0"},"timing":{"heartbeatIntervalMs":2000,"hostDispatchTimeoutMs":4000,"serverSilenceTimeoutMs":8000}}
+2026-12-19T21:49:40.155 [I] spatialae.app (2100) PASS 200 sequential test.echo 0 failed, 0 mismatched; round trip ms: mean 0.04, median 0, p99 1, max 1 
+2026-12-19T21:49:40.194 [I] spatialae.app (2100) PASS 100 sequential test.hostEcho 0 failed, 0 mismatched; round trip ms: mean 0.31, median 0, p99 1, max 1 
+2026-12-19T21:49:40.210 [I] spatialae.app (2100) PASS burst of 500 concurrent test.echo 0 failed, 0 mismatched, 16 ms total; round trip ms: mean 11.44, median 11, p99 14, max 14 
+2026-12-19T21:49:40.213 [I] spatialae.app (2100) PASS burst of 100 concurrent test.hostEcho 0 failed, 0 mismatched, 2 ms total; round trip ms: mean 1.99, median 2, p99 2, max 2 
+2026-12-19T21:49:40.214 [I] spatialae.app (2100) PASS ae.getProjectInfo {"activeItem":null,"compCount":0,"dirty":false,"itemCount":1,"name":"Untitled Project.aep","open":true,"path":""}
+2026-12-19T21:49:40.215 [I] spatialae.app (2100) PASS unknown method gives an error response unknown_method: unknown method "test.noSuchMethod"
+2026-12-19T21:49:40.218 [I] spatialae.app (2100) PASS oversized request is refused invalid_params: test.echo: request exceeds the 1048576-byte frame limit; not sent
+2026-12-19T21:49:40.218 [I] spatialae.app (2100) PASS link still usable after the oversized request {"flags":[true,false,null],"nested":{"text":"SpatialAe äöü 漢字 🎥 \"q\" \\ \n"},"seq":1,"value":0.101}
+2026-12-19T21:49:42.158 [I] spatialae.app (2100) PASS heartbeat measured last ping 0 ms
+2026-12-19T21:49:42.158 [I] spatialae.app (2100) Soak: sending for 150 s; quit or restart After Effects now to test reconnection
+2026-12-19T21:50:41.002 [I] spatialae.ae (724c) connection closed: server said goodbye: After Effects is quitting
+2026-12-19T21:50:41.002 [I] spatialae.ae (724c) not connected: server said goodbye: After Effects is quitting
+2026-12-19T21:50:41.002 [I] spatialae.ae (2100) Not connected: server said goodbye: After Effects is quitting
+2026-12-19T21:50:41.002 [I] spatialae.app (2100) Soak t=58.8 s: disconnected (server said goodbye: After Effects is quitting)
+2026-12-19T21:50:41.255 [I] spatialae.ae (724c) not connected: After Effects is not running, or the SpatialAe plug-in is not loaded
+2026-12-19T21:50:41.255 [I] spatialae.ae (2100) Not connected: After Effects is not running, or the SpatialAe plug-in is not loaded
+2026-12-19T21:51:02.856 [I] spatialae.ae (724c) pipe opened; server pid 9544 (AfterFX.exe)
+2026-12-19T21:51:02.857 [I] spatialae.ae (724c) connected: {"host":{"aegpApiVersion":"126.3","application":"After Effects","version":"26.3.0.87"},"protocol":"spatialae-ae","protocolVersion":1,"server":{"name":"SpatialAe AEGP Bridge","pid":9544,"version":"0.1.0"},"timing":{"heartbeatIntervalMs":2000,"hostDispatchTimeoutMs":4000,"serverSilenceTimeoutMs":8000}}
+2026-12-19T21:51:02.858 [I] spatialae.ae (2100) Connected to After Effects 26.3.0.87 | connection 2
+2026-12-19T21:51:02.858 [I] spatialae.app (2100) Soak t=80.7 s: connected to After Effects 26.3.0.87 (connection 2)
+2026-12-19T21:52:13.239 [I] spatialae.app (2100) Soak: 1169 ok, 200 failed (expected while disconnected), 1 disconnects, 1 reconnects, 634 ok after a reconnect
+2026-12-19T21:52:13.239 [I] spatialae.app (2100) Soak errors: ae.getProjectInfo: disconnected x 20
+2026-12-19T21:52:13.239 [I] spatialae.app (2100) Soak errors: test.echo: disconnected x 100
+2026-12-19T21:52:13.239 [I] spatialae.app (2100) Soak errors: test.hostEcho: disconnected x 80
+2026-12-19T21:52:13.239 [I] spatialae.app (2100) PASS connected at the end of the soak 1169 ok, 200 failed (expected while disconnected), 1 disconnects, 1 reconnects, 634 ok after a reconnect
+2026-12-19T21:52:13.239 [I] spatialae.app (2100) PASS requests succeed after reconnecting 
+2026-12-19T21:52:13.239 [I] spatialae.app (2100) After Effects link self-test PASSED: 12 passed, 0 failed
+2026-12-19T21:52:13.239 [I] spatialae.ae (724c) connection closed: self-test finished
+2026-12-19T21:52:13.241 [I] spatialae.ae (2100) Not connected: self-test finished
+2026-12-19T21:52:13.245 [I] spatialae.app (2100) Shut down cleanly.
 
 ===== Self-test + 120 s soak, no other activity
-2026-12-19T22:03:56.323 [I] raf3d.app (232c) RAF 3D 0.1.0 (Release) starting
-2026-12-19T22:03:56.323 [I] raf3d.app (232c) Qt runtime 6.10.3 | built with Qt 6.10.3 | Windows 11 Version 26H2 x86_64
-2026-12-19T22:03:56.323 [I] raf3d.app (232c) Log file: %LOCALAPPDATA%/RAF3D/logs/raf3d-20261219-220356-321.log
-2026-12-19T22:03:56.340 [I] raf3d.ae (232c) Looking for After Effects
-2026-12-19T22:03:56.341 [I] raf3d.ae (232c) Not connected: starting
-2026-12-19T22:03:56.341 [I] raf3d.ae (66b0) pipe opened; server pid 13280 (AfterFX.exe)
-2026-12-19T22:03:56.341 [I] raf3d.ae (66b0) connected: {"host":{"aegpApiVersion":"126.3","application":"After Effects","version":"26.3.0.87"},"protocol":"raf3d-ae","protocolVersion":1,"server":{"name":"RAF 3D AEGP Bridge","pid":13280,"version":"0.1.0"},"timing":{"heartbeatIntervalMs":2000,"hostDispatchTimeoutMs":4000,"serverSilenceTimeoutMs":8000}}
-2026-12-19T22:03:56.341 [I] raf3d.ae (232c) Connected to After Effects 26.3.0.87 | connection 1
-2026-12-19T22:03:56.342 [I] raf3d.app (232c) PASS connect and handshake After Effects 26.3.0.87 in 1 ms; hello {"host":{"aegpApiVersion":"126.3","application":"After Effects","version":"26.3.0.87"},"protocol":"raf3d-ae","protocolVersion":1,"server":{"name":"RAF 3D AEGP Bridge","pid":13280,"version":"0.1.0"},"timing":{"heartbeatIntervalMs":2000,"hostDispatchTimeoutMs":4000,"serverSilenceTimeoutMs":8000}}
-2026-12-19T22:03:56.355 [I] raf3d.app (232c) PASS 200 sequential test.echo 0 failed, 0 mismatched; round trip ms: mean 0.03, median 0, p99 1, max 1 
-2026-12-19T22:03:56.415 [I] raf3d.app (232c) PASS 100 sequential test.hostEcho 0 failed, 0 mismatched; round trip ms: mean 0.50, median 0, p99 6, max 6 
-2026-12-19T22:03:56.433 [I] raf3d.app (232c) PASS burst of 500 concurrent test.echo 0 failed, 0 mismatched, 16 ms total; round trip ms: mean 10.98, median 11, p99 13, max 13 
-2026-12-19T22:03:56.435 [I] raf3d.app (232c) PASS burst of 100 concurrent test.hostEcho 0 failed, 0 mismatched, 2 ms total; round trip ms: mean 0.87, median 1, p99 1, max 1 
-2026-12-19T22:03:56.437 [I] raf3d.app (232c) PASS ae.getProjectInfo {"activeItem":null,"compCount":0,"dirty":false,"itemCount":1,"name":"Untitled Project.aep","open":true,"path":""}
-2026-12-19T22:03:56.437 [I] raf3d.app (232c) PASS unknown method gives an error response unknown_method: unknown method "test.noSuchMethod"
-2026-12-19T22:03:56.441 [I] raf3d.app (232c) PASS oversized request is refused invalid_params: test.echo: request exceeds the 1048576-byte frame limit; not sent
-2026-12-19T22:03:56.441 [I] raf3d.app (232c) PASS link still usable after the oversized request {"flags":[true,false,null],"nested":{"text":"RAF 3D äöü 漢字 🎥 \"q\" \\ \n"},"seq":1,"value":0.101}
-2026-12-19T22:03:58.359 [I] raf3d.app (232c) PASS heartbeat measured last ping 0 ms
-2026-12-19T22:03:58.360 [I] raf3d.app (232c) Soak: sending for 120 s; quit or restart After Effects now to test reconnection
-2026-12-19T22:05:59.470 [I] raf3d.app (232c) Soak: 1096 ok, 0 failed (expected while disconnected), 0 disconnects, 0 reconnects, 0 ok after a reconnect
-2026-12-19T22:05:59.470 [I] raf3d.app (232c) PASS connected at the end of the soak 1096 ok, 0 failed (expected while disconnected), 0 disconnects, 0 reconnects, 0 ok after a reconnect
-2026-12-19T22:05:59.470 [I] raf3d.app (232c) After Effects link self-test PASSED: 11 passed, 0 failed
-2026-12-19T22:05:59.470 [I] raf3d.ae (66b0) connection closed: self-test finished
-2026-12-19T22:05:59.472 [I] raf3d.ae (232c) Not connected: self-test finished
-2026-12-19T22:05:59.474 [I] raf3d.app (232c) Shut down cleanly.
+2026-12-19T22:03:56.323 [I] spatialae.app (232c) SpatialAe 0.1.0 (Release) starting
+2026-12-19T22:03:56.323 [I] spatialae.app (232c) Qt runtime 6.10.3 | built with Qt 6.10.3 | Windows 11 Version 26H2 x86_64
+2026-12-19T22:03:56.323 [I] spatialae.app (232c) Log file: %LOCALAPPDATA%/SpatialAe/logs/spatialae-20261219-220356-321.log
+2026-12-19T22:03:56.340 [I] spatialae.ae (232c) Looking for After Effects
+2026-12-19T22:03:56.341 [I] spatialae.ae (232c) Not connected: starting
+2026-12-19T22:03:56.341 [I] spatialae.ae (66b0) pipe opened; server pid 13280 (AfterFX.exe)
+2026-12-19T22:03:56.341 [I] spatialae.ae (66b0) connected: {"host":{"aegpApiVersion":"126.3","application":"After Effects","version":"26.3.0.87"},"protocol":"spatialae-ae","protocolVersion":1,"server":{"name":"SpatialAe AEGP Bridge","pid":13280,"version":"0.1.0"},"timing":{"heartbeatIntervalMs":2000,"hostDispatchTimeoutMs":4000,"serverSilenceTimeoutMs":8000}}
+2026-12-19T22:03:56.341 [I] spatialae.ae (232c) Connected to After Effects 26.3.0.87 | connection 1
+2026-12-19T22:03:56.342 [I] spatialae.app (232c) PASS connect and handshake After Effects 26.3.0.87 in 1 ms; hello {"host":{"aegpApiVersion":"126.3","application":"After Effects","version":"26.3.0.87"},"protocol":"spatialae-ae","protocolVersion":1,"server":{"name":"SpatialAe AEGP Bridge","pid":13280,"version":"0.1.0"},"timing":{"heartbeatIntervalMs":2000,"hostDispatchTimeoutMs":4000,"serverSilenceTimeoutMs":8000}}
+2026-12-19T22:03:56.355 [I] spatialae.app (232c) PASS 200 sequential test.echo 0 failed, 0 mismatched; round trip ms: mean 0.03, median 0, p99 1, max 1 
+2026-12-19T22:03:56.415 [I] spatialae.app (232c) PASS 100 sequential test.hostEcho 0 failed, 0 mismatched; round trip ms: mean 0.50, median 0, p99 6, max 6 
+2026-12-19T22:03:56.433 [I] spatialae.app (232c) PASS burst of 500 concurrent test.echo 0 failed, 0 mismatched, 16 ms total; round trip ms: mean 10.98, median 11, p99 13, max 13 
+2026-12-19T22:03:56.435 [I] spatialae.app (232c) PASS burst of 100 concurrent test.hostEcho 0 failed, 0 mismatched, 2 ms total; round trip ms: mean 0.87, median 1, p99 1, max 1 
+2026-12-19T22:03:56.437 [I] spatialae.app (232c) PASS ae.getProjectInfo {"activeItem":null,"compCount":0,"dirty":false,"itemCount":1,"name":"Untitled Project.aep","open":true,"path":""}
+2026-12-19T22:03:56.437 [I] spatialae.app (232c) PASS unknown method gives an error response unknown_method: unknown method "test.noSuchMethod"
+2026-12-19T22:03:56.441 [I] spatialae.app (232c) PASS oversized request is refused invalid_params: test.echo: request exceeds the 1048576-byte frame limit; not sent
+2026-12-19T22:03:56.441 [I] spatialae.app (232c) PASS link still usable after the oversized request {"flags":[true,false,null],"nested":{"text":"SpatialAe äöü 漢字 🎥 \"q\" \\ \n"},"seq":1,"value":0.101}
+2026-12-19T22:03:58.359 [I] spatialae.app (232c) PASS heartbeat measured last ping 0 ms
+2026-12-19T22:03:58.360 [I] spatialae.app (232c) Soak: sending for 120 s; quit or restart After Effects now to test reconnection
+2026-12-19T22:05:59.470 [I] spatialae.app (232c) Soak: 1096 ok, 0 failed (expected while disconnected), 0 disconnects, 0 reconnects, 0 ok after a reconnect
+2026-12-19T22:05:59.470 [I] spatialae.app (232c) PASS connected at the end of the soak 1096 ok, 0 failed (expected while disconnected), 0 disconnects, 0 reconnects, 0 ok after a reconnect
+2026-12-19T22:05:59.470 [I] spatialae.app (232c) After Effects link self-test PASSED: 11 passed, 0 failed
+2026-12-19T22:05:59.470 [I] spatialae.ae (66b0) connection closed: self-test finished
+2026-12-19T22:05:59.472 [I] spatialae.ae (232c) Not connected: self-test finished
+2026-12-19T22:05:59.474 [I] spatialae.app (232c) Shut down cleanly.
 
 ===== Soak client killed with Stop-Process after 12 s (its output ends where it was killed)
-2026-12-19T22:07:08.200 [I] raf3d.app (78e4) RAF 3D 0.1.0 (Release) starting
-2026-12-19T22:07:08.202 [I] raf3d.app (78e4) Qt runtime 6.10.3 | built with Qt 6.10.3 | Windows 11 Version 26H2 x86_64
-2026-12-19T22:07:08.202 [I] raf3d.app (78e4) Log file: %LOCALAPPDATA%/RAF3D/logs/raf3d-20261219-220708-200.log
-2026-12-19T22:07:08.218 [I] raf3d.ae (78e4) Looking for After Effects
-2026-12-19T22:07:08.220 [I] raf3d.ae (78e4) Not connected: starting
-2026-12-19T22:07:08.220 [I] raf3d.ae (92a0) pipe opened; server pid 13280 (AfterFX.exe)
-2026-12-19T22:07:08.222 [I] raf3d.ae (92a0) connected: {"host":{"aegpApiVersion":"126.3","application":"After Effects","version":"26.3.0.87"},"protocol":"raf3d-ae","protocolVersion":1,"server":{"name":"RAF 3D AEGP Bridge","pid":13280,"version":"0.1.0"},"timing":{"heartbeatIntervalMs":2000,"hostDispatchTimeoutMs":4000,"serverSilenceTimeoutMs":8000}}
-2026-12-19T22:07:08.222 [I] raf3d.ae (78e4) Connected to After Effects 26.3.0.87 | connection 1
-2026-12-19T22:07:08.222 [I] raf3d.app (78e4) PASS connect and handshake After Effects 26.3.0.87 in 1 ms; hello {"host":{"aegpApiVersion":"126.3","application":"After Effects","version":"26.3.0.87"},"protocol":"raf3d-ae","protocolVersion":1,"server":{"name":"RAF 3D AEGP Bridge","pid":13280,"version":"0.1.0"},"timing":{"heartbeatIntervalMs":2000,"hostDispatchTimeoutMs":4000,"serverSilenceTimeoutMs":8000}}
-2026-12-19T22:07:08.238 [I] raf3d.app (78e4) PASS 200 sequential test.echo 0 failed, 0 mismatched; round trip ms: mean 0.04, median 0, p99 1, max 1 
-2026-12-19T22:07:08.274 [I] raf3d.app (78e4) PASS 100 sequential test.hostEcho 0 failed, 0 mismatched; round trip ms: mean 0.31, median 0, p99 1, max 1 
-2026-12-19T22:07:08.291 [I] raf3d.app (78e4) PASS burst of 500 concurrent test.echo 0 failed, 0 mismatched, 16 ms total; round trip ms: mean 10.60, median 10, p99 14, max 14 
-2026-12-19T22:07:08.295 [I] raf3d.app (78e4) PASS burst of 100 concurrent test.hostEcho 0 failed, 0 mismatched, 2 ms total; round trip ms: mean 1.57, median 2, p99 2, max 2 
-2026-12-19T22:07:08.295 [I] raf3d.app (78e4) PASS ae.getProjectInfo {"activeItem":null,"compCount":0,"dirty":false,"itemCount":1,"name":"Untitled Project.aep","open":true,"path":""}
-2026-12-19T22:07:08.295 [I] raf3d.app (78e4) PASS unknown method gives an error response unknown_method: unknown method "test.noSuchMethod"
-2026-12-19T22:07:08.298 [I] raf3d.app (78e4) PASS oversized request is refused invalid_params: test.echo: request exceeds the 1048576-byte frame limit; not sent
-2026-12-19T22:07:08.298 [I] raf3d.app (78e4) PASS link still usable after the oversized request {"flags":[true,false,null],"nested":{"text":"RAF 3D äöü 漢字 🎥 \"q\" \\ \n"},"seq":1,"value":0.101}
-2026-12-19T22:07:10.251 [I] raf3d.app (78e4) PASS heartbeat measured last ping 0 ms
-2026-12-19T22:07:10.251 [I] raf3d.app (78e4) Soak: sending for 60 s; quit or restart After Effects now to test reconnection
+2026-12-19T22:07:08.200 [I] spatialae.app (78e4) SpatialAe 0.1.0 (Release) starting
+2026-12-19T22:07:08.202 [I] spatialae.app (78e4) Qt runtime 6.10.3 | built with Qt 6.10.3 | Windows 11 Version 26H2 x86_64
+2026-12-19T22:07:08.202 [I] spatialae.app (78e4) Log file: %LOCALAPPDATA%/SpatialAe/logs/spatialae-20261219-220708-200.log
+2026-12-19T22:07:08.218 [I] spatialae.ae (78e4) Looking for After Effects
+2026-12-19T22:07:08.220 [I] spatialae.ae (78e4) Not connected: starting
+2026-12-19T22:07:08.220 [I] spatialae.ae (92a0) pipe opened; server pid 13280 (AfterFX.exe)
+2026-12-19T22:07:08.222 [I] spatialae.ae (92a0) connected: {"host":{"aegpApiVersion":"126.3","application":"After Effects","version":"26.3.0.87"},"protocol":"spatialae-ae","protocolVersion":1,"server":{"name":"SpatialAe AEGP Bridge","pid":13280,"version":"0.1.0"},"timing":{"heartbeatIntervalMs":2000,"hostDispatchTimeoutMs":4000,"serverSilenceTimeoutMs":8000}}
+2026-12-19T22:07:08.222 [I] spatialae.ae (78e4) Connected to After Effects 26.3.0.87 | connection 1
+2026-12-19T22:07:08.222 [I] spatialae.app (78e4) PASS connect and handshake After Effects 26.3.0.87 in 1 ms; hello {"host":{"aegpApiVersion":"126.3","application":"After Effects","version":"26.3.0.87"},"protocol":"spatialae-ae","protocolVersion":1,"server":{"name":"SpatialAe AEGP Bridge","pid":13280,"version":"0.1.0"},"timing":{"heartbeatIntervalMs":2000,"hostDispatchTimeoutMs":4000,"serverSilenceTimeoutMs":8000}}
+2026-12-19T22:07:08.238 [I] spatialae.app (78e4) PASS 200 sequential test.echo 0 failed, 0 mismatched; round trip ms: mean 0.04, median 0, p99 1, max 1 
+2026-12-19T22:07:08.274 [I] spatialae.app (78e4) PASS 100 sequential test.hostEcho 0 failed, 0 mismatched; round trip ms: mean 0.31, median 0, p99 1, max 1 
+2026-12-19T22:07:08.291 [I] spatialae.app (78e4) PASS burst of 500 concurrent test.echo 0 failed, 0 mismatched, 16 ms total; round trip ms: mean 10.60, median 10, p99 14, max 14 
+2026-12-19T22:07:08.295 [I] spatialae.app (78e4) PASS burst of 100 concurrent test.hostEcho 0 failed, 0 mismatched, 2 ms total; round trip ms: mean 1.57, median 2, p99 2, max 2 
+2026-12-19T22:07:08.295 [I] spatialae.app (78e4) PASS ae.getProjectInfo {"activeItem":null,"compCount":0,"dirty":false,"itemCount":1,"name":"Untitled Project.aep","open":true,"path":""}
+2026-12-19T22:07:08.295 [I] spatialae.app (78e4) PASS unknown method gives an error response unknown_method: unknown method "test.noSuchMethod"
+2026-12-19T22:07:08.298 [I] spatialae.app (78e4) PASS oversized request is refused invalid_params: test.echo: request exceeds the 1048576-byte frame limit; not sent
+2026-12-19T22:07:08.298 [I] spatialae.app (78e4) PASS link still usable after the oversized request {"flags":[true,false,null],"nested":{"text":"SpatialAe äöü 漢字 🎥 \"q\" \\ \n"},"seq":1,"value":0.101}
+2026-12-19T22:07:10.251 [I] spatialae.app (78e4) PASS heartbeat measured last ping 0 ms
+2026-12-19T22:07:10.251 [I] spatialae.app (78e4) Soak: sending for 60 s; quit or restart After Effects now to test reconnection
 
 ===== New client right after the kill
-2026-12-19T22:07:22.247 [I] raf3d.app (448c) RAF 3D 0.1.0 (Release) starting
-2026-12-19T22:07:22.249 [I] raf3d.app (448c) Qt runtime 6.10.3 | built with Qt 6.10.3 | Windows 11 Version 26H2 x86_64
-2026-12-19T22:07:22.249 [I] raf3d.app (448c) Log file: %LOCALAPPDATA%/RAF3D/logs/raf3d-20261219-220722-247.log
-2026-12-19T22:07:22.265 [I] raf3d.ae (448c) Looking for After Effects
-2026-12-19T22:07:22.265 [I] raf3d.ae (448c) Not connected: starting
-2026-12-19T22:07:22.265 [I] raf3d.ae (654) pipe opened; server pid 13280 (AfterFX.exe)
-2026-12-19T22:07:22.267 [I] raf3d.ae (654) connected: {"host":{"aegpApiVersion":"126.3","application":"After Effects","version":"26.3.0.87"},"protocol":"raf3d-ae","protocolVersion":1,"server":{"name":"RAF 3D AEGP Bridge","pid":13280,"version":"0.1.0"},"timing":{"heartbeatIntervalMs":2000,"hostDispatchTimeoutMs":4000,"serverSilenceTimeoutMs":8000}}
-2026-12-19T22:07:22.267 [I] raf3d.ae (448c) Connected to After Effects 26.3.0.87 | connection 1
-2026-12-19T22:07:22.267 [I] raf3d.app (448c) PASS connect and handshake After Effects 26.3.0.87 in 1 ms; hello {"host":{"aegpApiVersion":"126.3","application":"After Effects","version":"26.3.0.87"},"protocol":"raf3d-ae","protocolVersion":1,"server":{"name":"RAF 3D AEGP Bridge","pid":13280,"version":"0.1.0"},"timing":{"heartbeatIntervalMs":2000,"hostDispatchTimeoutMs":4000,"serverSilenceTimeoutMs":8000}}
-2026-12-19T22:07:22.285 [I] raf3d.app (448c) PASS 200 sequential test.echo 0 failed, 0 mismatched; round trip ms: mean 0.04, median 0, p99 1, max 1 
-2026-12-19T22:07:22.320 [I] raf3d.app (448c) PASS 100 sequential test.hostEcho 0 failed, 0 mismatched; round trip ms: mean 0.31, median 0, p99 1, max 1 
-2026-12-19T22:07:22.337 [I] raf3d.app (448c) PASS burst of 500 concurrent test.echo 0 failed, 0 mismatched, 16 ms total; round trip ms: mean 10.65, median 10, p99 14, max 14 
-2026-12-19T22:07:22.339 [I] raf3d.app (448c) PASS burst of 100 concurrent test.hostEcho 0 failed, 0 mismatched, 2 ms total; round trip ms: mean 1.99, median 2, p99 2, max 2 
-2026-12-19T22:07:22.340 [I] raf3d.app (448c) PASS ae.getProjectInfo {"activeItem":null,"compCount":0,"dirty":false,"itemCount":1,"name":"Untitled Project.aep","open":true,"path":""}
-2026-12-19T22:07:22.340 [I] raf3d.app (448c) PASS unknown method gives an error response unknown_method: unknown method "test.noSuchMethod"
-2026-12-19T22:07:22.343 [I] raf3d.app (448c) PASS oversized request is refused invalid_params: test.echo: request exceeds the 1048576-byte frame limit; not sent
-2026-12-19T22:07:22.343 [I] raf3d.app (448c) PASS link still usable after the oversized request {"flags":[true,false,null],"nested":{"text":"RAF 3D äöü 漢字 🎥 \"q\" \\ \n"},"seq":1,"value":0.101}
-2026-12-19T22:07:24.295 [I] raf3d.app (448c) PASS heartbeat measured last ping 0 ms
-2026-12-19T22:07:24.295 [I] raf3d.app (448c) After Effects link self-test PASSED: 10 passed, 0 failed
-2026-12-19T22:07:24.295 [I] raf3d.ae (654) connection closed: self-test finished
-2026-12-19T22:07:24.296 [I] raf3d.ae (448c) Not connected: self-test finished
-2026-12-19T22:07:24.299 [I] raf3d.app (448c) Shut down cleanly.
+2026-12-19T22:07:22.247 [I] spatialae.app (448c) SpatialAe 0.1.0 (Release) starting
+2026-12-19T22:07:22.249 [I] spatialae.app (448c) Qt runtime 6.10.3 | built with Qt 6.10.3 | Windows 11 Version 26H2 x86_64
+2026-12-19T22:07:22.249 [I] spatialae.app (448c) Log file: %LOCALAPPDATA%/SpatialAe/logs/spatialae-20261219-220722-247.log
+2026-12-19T22:07:22.265 [I] spatialae.ae (448c) Looking for After Effects
+2026-12-19T22:07:22.265 [I] spatialae.ae (448c) Not connected: starting
+2026-12-19T22:07:22.265 [I] spatialae.ae (654) pipe opened; server pid 13280 (AfterFX.exe)
+2026-12-19T22:07:22.267 [I] spatialae.ae (654) connected: {"host":{"aegpApiVersion":"126.3","application":"After Effects","version":"26.3.0.87"},"protocol":"spatialae-ae","protocolVersion":1,"server":{"name":"SpatialAe AEGP Bridge","pid":13280,"version":"0.1.0"},"timing":{"heartbeatIntervalMs":2000,"hostDispatchTimeoutMs":4000,"serverSilenceTimeoutMs":8000}}
+2026-12-19T22:07:22.267 [I] spatialae.ae (448c) Connected to After Effects 26.3.0.87 | connection 1
+2026-12-19T22:07:22.267 [I] spatialae.app (448c) PASS connect and handshake After Effects 26.3.0.87 in 1 ms; hello {"host":{"aegpApiVersion":"126.3","application":"After Effects","version":"26.3.0.87"},"protocol":"spatialae-ae","protocolVersion":1,"server":{"name":"SpatialAe AEGP Bridge","pid":13280,"version":"0.1.0"},"timing":{"heartbeatIntervalMs":2000,"hostDispatchTimeoutMs":4000,"serverSilenceTimeoutMs":8000}}
+2026-12-19T22:07:22.285 [I] spatialae.app (448c) PASS 200 sequential test.echo 0 failed, 0 mismatched; round trip ms: mean 0.04, median 0, p99 1, max 1 
+2026-12-19T22:07:22.320 [I] spatialae.app (448c) PASS 100 sequential test.hostEcho 0 failed, 0 mismatched; round trip ms: mean 0.31, median 0, p99 1, max 1 
+2026-12-19T22:07:22.337 [I] spatialae.app (448c) PASS burst of 500 concurrent test.echo 0 failed, 0 mismatched, 16 ms total; round trip ms: mean 10.65, median 10, p99 14, max 14 
+2026-12-19T22:07:22.339 [I] spatialae.app (448c) PASS burst of 100 concurrent test.hostEcho 0 failed, 0 mismatched, 2 ms total; round trip ms: mean 1.99, median 2, p99 2, max 2 
+2026-12-19T22:07:22.340 [I] spatialae.app (448c) PASS ae.getProjectInfo {"activeItem":null,"compCount":0,"dirty":false,"itemCount":1,"name":"Untitled Project.aep","open":true,"path":""}
+2026-12-19T22:07:22.340 [I] spatialae.app (448c) PASS unknown method gives an error response unknown_method: unknown method "test.noSuchMethod"
+2026-12-19T22:07:22.343 [I] spatialae.app (448c) PASS oversized request is refused invalid_params: test.echo: request exceeds the 1048576-byte frame limit; not sent
+2026-12-19T22:07:22.343 [I] spatialae.app (448c) PASS link still usable after the oversized request {"flags":[true,false,null],"nested":{"text":"SpatialAe äöü 漢字 🎥 \"q\" \\ \n"},"seq":1,"value":0.101}
+2026-12-19T22:07:24.295 [I] spatialae.app (448c) PASS heartbeat measured last ping 0 ms
+2026-12-19T22:07:24.295 [I] spatialae.app (448c) After Effects link self-test PASSED: 10 passed, 0 failed
+2026-12-19T22:07:24.295 [I] spatialae.ae (654) connection closed: self-test finished
+2026-12-19T22:07:24.296 [I] spatialae.ae (448c) Not connected: self-test finished
+2026-12-19T22:07:24.299 [I] spatialae.app (448c) Shut down cleanly.
 
-===== Bridge log (%TEMP%\RAF3D\ae-bridge.log) of the After Effects session used for the three runs above
-22:03:05.029 [ 4364] RAF 3D Bridge 0.1.0 loaded: AEGP API 126.3, protocol 1
-22:03:05.029 [ 4364] listening on \\.\pipe\raf3d-ae-v1-s5
+===== Bridge log (%TEMP%\SpatialAe\ae-bridge.log) of the After Effects session used for the three runs above
+22:03:05.029 [ 4364] SpatialAe Bridge 0.1.0 loaded: AEGP API 126.3, protocol 1
+22:03:05.029 [ 4364] listening on \\.\pipe\spatialae-ae-v1-s5
 22:03:05.029 [ 4364] bridge ready; host 26.3.0.87
-22:03:36.173 [26456] pipe opened by pid 23032 (RAF3D.exe), connection 1
-22:03:36.173 [26456] client connected: {"name":"RAF 3D","pid":23032,"version":"0.1.0"}
-22:03:37.803 [26456] connection 1 closed: client said goodbye: RAF 3D is closing
-22:03:56.341 [26456] pipe opened by pid 24952 (RAF3D.exe), connection 2
-22:03:56.341 [26456] client connected: {"name":"RAF 3D","pid":24952,"version":"0.1.0"}
+22:03:36.173 [26456] pipe opened by pid 23032 (SpatialAe.exe), connection 1
+22:03:36.173 [26456] client connected: {"name":"SpatialAe","pid":23032,"version":"0.1.0"}
+22:03:37.803 [26456] connection 1 closed: client said goodbye: SpatialAe is closing
+22:03:56.341 [26456] pipe opened by pid 24952 (SpatialAe.exe), connection 2
+22:03:56.341 [26456] client connected: {"name":"SpatialAe","pid":24952,"version":"0.1.0"}
 22:05:59.470 [26456] connection 2 closed: client said goodbye: self-test finished
-22:07:08.220 [26456] pipe opened by pid 24304 (RAF3D.exe), connection 3
-22:07:08.220 [26456] client connected: {"name":"RAF 3D","pid":24304,"version":"0.1.0"}
+22:07:08.220 [26456] pipe opened by pid 24304 (SpatialAe.exe), connection 3
+22:07:08.220 [26456] client connected: {"name":"SpatialAe","pid":24304,"version":"0.1.0"}
 22:07:20.231 [26456] connection 3 closed: the other side closed the pipe
-22:07:22.266 [26456] pipe opened by pid 10672 (RAF3D.exe), connection 4
-22:07:22.267 [26456] client connected: {"name":"RAF 3D","pid":10672,"version":"0.1.0"}
+22:07:22.266 [26456] pipe opened by pid 10672 (SpatialAe.exe), connection 4
+22:07:22.267 [26456] client connected: {"name":"SpatialAe","pid":10672,"version":"0.1.0"}
 22:07:24.295 [26456] connection 4 closed: client said goodbye: self-test finished
 
-===== Self-test + 60 s soak while After Effects showed its modal 'Crash in progress' error dialog (an AE crash not caused by RAF 3D; see docs/ipc-protocol.md). The main-thread requests were answered inside the dialog's modal loop.
-2026-12-19T22:00:54.711 [I] raf3d.app (14b4) RAF 3D 0.1.0 (Release) starting
-2026-12-19T22:00:54.711 [I] raf3d.app (14b4) Qt runtime 6.10.3 | built with Qt 6.10.3 | Windows 11 Version 26H2 x86_64
-2026-12-19T22:00:54.712 [I] raf3d.app (14b4) Log file: %LOCALAPPDATA%/RAF3D/logs/raf3d-20261219-220054-709.log
-2026-12-19T22:00:54.728 [I] raf3d.ae (14b4) Looking for After Effects
-2026-12-19T22:00:54.729 [I] raf3d.ae (14b4) Not connected: starting
-2026-12-19T22:00:54.729 [I] raf3d.ae (8880) pipe opened; server pid 33516 (AfterFX.exe)
-2026-12-19T22:00:54.731 [I] raf3d.ae (8880) connected: {"host":{"aegpApiVersion":"126.3","application":"After Effects","version":"26.3.0.87"},"protocol":"raf3d-ae","protocolVersion":1,"server":{"name":"RAF 3D AEGP Bridge","pid":33516,"version":"0.1.0"},"timing":{"heartbeatIntervalMs":2000,"hostDispatchTimeoutMs":4000,"serverSilenceTimeoutMs":8000}}
-2026-12-19T22:00:54.731 [I] raf3d.ae (14b4) Connected to After Effects 26.3.0.87 | connection 1
-2026-12-19T22:00:54.731 [I] raf3d.app (14b4) PASS connect and handshake After Effects 26.3.0.87 in 1 ms; hello {"host":{"aegpApiVersion":"126.3","application":"After Effects","version":"26.3.0.87"},"protocol":"raf3d-ae","protocolVersion":1,"server":{"name":"RAF 3D AEGP Bridge","pid":33516,"version":"0.1.0"},"timing":{"heartbeatIntervalMs":2000,"hostDispatchTimeoutMs":4000,"serverSilenceTimeoutMs":8000}}
-2026-12-19T22:00:54.748 [I] raf3d.app (14b4) PASS 200 sequential test.echo 0 failed, 0 mismatched; round trip ms: mean 0.05, median 0, p99 1, max 1 
-2026-12-19T22:00:54.780 [I] raf3d.app (14b4) PASS 100 sequential test.hostEcho 0 failed, 0 mismatched; round trip ms: mean 0.26, median 0, p99 1, max 1 
-2026-12-19T22:00:54.794 [I] raf3d.app (14b4) PASS burst of 500 concurrent test.echo 0 failed, 0 mismatched, 15 ms total; round trip ms: mean 9.60, median 9, p99 13, max 13 
-2026-12-19T22:00:54.799 [I] raf3d.app (14b4) PASS burst of 100 concurrent test.hostEcho 0 failed, 0 mismatched, 2 ms total; round trip ms: mean 1.00, median 1, p99 1, max 1 
-2026-12-19T22:00:54.799 [I] raf3d.app (14b4) PASS ae.getProjectInfo {"activeItem":null,"compCount":0,"dirty":false,"itemCount":1,"name":"Untitled Project.aep","open":true,"path":""}
-2026-12-19T22:00:54.799 [I] raf3d.app (14b4) PASS unknown method gives an error response unknown_method: unknown method "test.noSuchMethod"
-2026-12-19T22:00:54.802 [I] raf3d.app (14b4) PASS oversized request is refused invalid_params: test.echo: request exceeds the 1048576-byte frame limit; not sent
-2026-12-19T22:00:54.802 [I] raf3d.app (14b4) PASS link still usable after the oversized request {"flags":[true,false,null],"nested":{"text":"RAF 3D äöü 漢字 🎥 \"q\" \\ \n"},"seq":1,"value":0.101}
-2026-12-19T22:00:56.752 [I] raf3d.app (14b4) PASS heartbeat measured last ping 0 ms
-2026-12-19T22:00:56.752 [I] raf3d.app (14b4) Soak: sending for 60 s; quit or restart After Effects now to test reconnection
-2026-12-19T22:01:57.786 [I] raf3d.app (14b4) Soak: 548 ok, 0 failed (expected while disconnected), 0 disconnects, 0 reconnects, 0 ok after a reconnect
-2026-12-19T22:01:57.786 [I] raf3d.app (14b4) PASS connected at the end of the soak 548 ok, 0 failed (expected while disconnected), 0 disconnects, 0 reconnects, 0 ok after a reconnect
-2026-12-19T22:01:57.788 [I] raf3d.app (14b4) After Effects link self-test PASSED: 11 passed, 0 failed
-2026-12-19T22:01:57.788 [I] raf3d.ae (8880) connection closed: self-test finished
-2026-12-19T22:01:57.788 [I] raf3d.ae (14b4) Not connected: self-test finished
-2026-12-19T22:01:57.792 [I] raf3d.app (14b4) Shut down cleanly.
+===== Self-test + 60 s soak while After Effects showed its modal 'Crash in progress' error dialog (an AE crash not caused by SpatialAe; see docs/ipc-protocol.md). The main-thread requests were answered inside the dialog's modal loop.
+2026-12-19T22:00:54.711 [I] spatialae.app (14b4) SpatialAe 0.1.0 (Release) starting
+2026-12-19T22:00:54.711 [I] spatialae.app (14b4) Qt runtime 6.10.3 | built with Qt 6.10.3 | Windows 11 Version 26H2 x86_64
+2026-12-19T22:00:54.712 [I] spatialae.app (14b4) Log file: %LOCALAPPDATA%/SpatialAe/logs/spatialae-20261219-220054-709.log
+2026-12-19T22:00:54.728 [I] spatialae.ae (14b4) Looking for After Effects
+2026-12-19T22:00:54.729 [I] spatialae.ae (14b4) Not connected: starting
+2026-12-19T22:00:54.729 [I] spatialae.ae (8880) pipe opened; server pid 33516 (AfterFX.exe)
+2026-12-19T22:00:54.731 [I] spatialae.ae (8880) connected: {"host":{"aegpApiVersion":"126.3","application":"After Effects","version":"26.3.0.87"},"protocol":"spatialae-ae","protocolVersion":1,"server":{"name":"SpatialAe AEGP Bridge","pid":33516,"version":"0.1.0"},"timing":{"heartbeatIntervalMs":2000,"hostDispatchTimeoutMs":4000,"serverSilenceTimeoutMs":8000}}
+2026-12-19T22:00:54.731 [I] spatialae.ae (14b4) Connected to After Effects 26.3.0.87 | connection 1
+2026-12-19T22:00:54.731 [I] spatialae.app (14b4) PASS connect and handshake After Effects 26.3.0.87 in 1 ms; hello {"host":{"aegpApiVersion":"126.3","application":"After Effects","version":"26.3.0.87"},"protocol":"spatialae-ae","protocolVersion":1,"server":{"name":"SpatialAe AEGP Bridge","pid":33516,"version":"0.1.0"},"timing":{"heartbeatIntervalMs":2000,"hostDispatchTimeoutMs":4000,"serverSilenceTimeoutMs":8000}}
+2026-12-19T22:00:54.748 [I] spatialae.app (14b4) PASS 200 sequential test.echo 0 failed, 0 mismatched; round trip ms: mean 0.05, median 0, p99 1, max 1 
+2026-12-19T22:00:54.780 [I] spatialae.app (14b4) PASS 100 sequential test.hostEcho 0 failed, 0 mismatched; round trip ms: mean 0.26, median 0, p99 1, max 1 
+2026-12-19T22:00:54.794 [I] spatialae.app (14b4) PASS burst of 500 concurrent test.echo 0 failed, 0 mismatched, 15 ms total; round trip ms: mean 9.60, median 9, p99 13, max 13 
+2026-12-19T22:00:54.799 [I] spatialae.app (14b4) PASS burst of 100 concurrent test.hostEcho 0 failed, 0 mismatched, 2 ms total; round trip ms: mean 1.00, median 1, p99 1, max 1 
+2026-12-19T22:00:54.799 [I] spatialae.app (14b4) PASS ae.getProjectInfo {"activeItem":null,"compCount":0,"dirty":false,"itemCount":1,"name":"Untitled Project.aep","open":true,"path":""}
+2026-12-19T22:00:54.799 [I] spatialae.app (14b4) PASS unknown method gives an error response unknown_method: unknown method "test.noSuchMethod"
+2026-12-19T22:00:54.802 [I] spatialae.app (14b4) PASS oversized request is refused invalid_params: test.echo: request exceeds the 1048576-byte frame limit; not sent
+2026-12-19T22:00:54.802 [I] spatialae.app (14b4) PASS link still usable after the oversized request {"flags":[true,false,null],"nested":{"text":"SpatialAe äöü 漢字 🎥 \"q\" \\ \n"},"seq":1,"value":0.101}
+2026-12-19T22:00:56.752 [I] spatialae.app (14b4) PASS heartbeat measured last ping 0 ms
+2026-12-19T22:00:56.752 [I] spatialae.app (14b4) Soak: sending for 60 s; quit or restart After Effects now to test reconnection
+2026-12-19T22:01:57.786 [I] spatialae.app (14b4) Soak: 548 ok, 0 failed (expected while disconnected), 0 disconnects, 0 reconnects, 0 ok after a reconnect
+2026-12-19T22:01:57.786 [I] spatialae.app (14b4) PASS connected at the end of the soak 548 ok, 0 failed (expected while disconnected), 0 disconnects, 0 reconnects, 0 ok after a reconnect
+2026-12-19T22:01:57.788 [I] spatialae.app (14b4) After Effects link self-test PASSED: 11 passed, 0 failed
+2026-12-19T22:01:57.788 [I] spatialae.ae (8880) connection closed: self-test finished
+2026-12-19T22:01:57.788 [I] spatialae.ae (14b4) Not connected: self-test finished
+2026-12-19T22:01:57.792 [I] spatialae.app (14b4) Shut down cleanly.

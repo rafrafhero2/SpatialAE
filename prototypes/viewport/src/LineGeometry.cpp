@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <limits>
 
-namespace raf3d::proto {
+namespace spatialae::proto {
 
 LineGeometry::LineGeometry(QQuick3DObject *parent)
     : QQuick3DGeometry(parent)
@@ -48,4 +48,4 @@ void LineGeometry::rebuild()
     update();
 }
 
-} // namespace raf3d::proto
+} // namespace spatialae::proto

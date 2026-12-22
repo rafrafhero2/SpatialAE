@@ -9,8 +9,8 @@
 
 #include <cmath>
 
-using namespace raf3d;
-using namespace raf3d::camera;
+using namespace spatialae;
+using namespace spatialae::camera;
 using math::Vec3;
 
 namespace {

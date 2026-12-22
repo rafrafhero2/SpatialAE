@@ -1,9 +1,9 @@
 #pragma once
 
-// Windows named-pipe transport for the RAF 3D <-> After Effects protocol.
+// Windows named-pipe transport for the SpatialAe <-> After Effects protocol.
 //
 // Standard C++ and Win32 only (no Qt): used by the AEGP plug-in and, through
-// raf3d::ae::AeLink, by the RAF 3D application. Code outside this folder
+// spatialae::ae::AeLink, by the SpatialAe application. Code outside this folder
 // talks to PipeServer / PipeClient and never sees a pipe handle.
 
 #include "Protocol.h"
@@ -14,19 +14,19 @@
 #include <string>
 #include <vector>
 
-namespace raf3d::ipc::win {
+namespace spatialae::ipc::win {
 
 // Executable names each side requires of the other.
-inline constexpr wchar_t kClientImage[] = L"RAF3D.exe";
+inline constexpr wchar_t kClientImage[] = L"SpatialAe.exe";
 inline constexpr wchar_t kServerImage[] = L"AfterFX.exe";
 // After Effects runs CEP panels, and their Node.js, in this process.
 inline constexpr wchar_t kCepImage[] = L"CEPHtmlEngine.exe";
 
-// \\.\pipe\raf3d-ae-v1-s<id>, one per Windows logon session (pipe names are
+// \\.\pipe\spatialae-ae-v1-s<id>, one per Windows logon session (pipe names are
 // machine-wide, so two signed-in users must not share one).
 std::wstring defaultPipeName();
 
-// \\.\pipe\raf3d-cep-v1-<user>: the pipe RAF 3D creates for the CEP panel
+// \\.\pipe\spatialae-cep-v1-<user>: the pipe SpatialAe creates for the CEP panel
 // in After Effects (docs/ipc-protocol.md, "CEP fallback"). The panel's
 // JavaScript cannot read the logon session id, so the name uses the user
 // name: ASCII letters and digits lowercased, '.', '_' and '-' kept, every
@@ -97,4 +97,4 @@ std::string runConnection(void *pipe, void *stopEvent, void *wakeEvent, Connecti
 // otherwise throw away a goodbye the client has not read yet.
 void waitForPeerClose(void *pipe, unsigned long timeoutMs);
 
-} // namespace raf3d::ipc::win
+} // namespace spatialae::ipc::win

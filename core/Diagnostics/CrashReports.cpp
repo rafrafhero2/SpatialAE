@@ -7,11 +7,11 @@
 #include <QtCore/QFileInfo>
 #include <QtCore/QSaveFile>
 
-namespace raf3d::diagnostics {
+namespace spatialae::diagnostics {
 
 namespace {
 
-const QString kPattern = QStringLiteral("raf3d-crash-*");
+const QString kPattern = QStringLiteral("spatialae-crash-*");
 const QString kSeenFile = QStringLiteral("last-seen");
 
 } // namespace
@@ -80,4 +80,4 @@ void CrashReports::prune(int keep) const
             QFile::remove(dir.filePath(names[i] + QLatin1String(suffix)));
 }
 
-} // namespace raf3d::diagnostics
+} // namespace spatialae::diagnostics

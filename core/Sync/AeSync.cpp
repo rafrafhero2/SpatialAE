@@ -6,7 +6,7 @@
 
 #include <limits>
 
-namespace raf3d::sync {
+namespace spatialae::sync {
 
 namespace {
 
@@ -361,4 +361,4 @@ QStringList describeDelta(const AeSyncDelta &delta, const AeCompSnapshot &before
     return lines;
 }
 
-} // namespace raf3d::sync
+} // namespace spatialae::sync

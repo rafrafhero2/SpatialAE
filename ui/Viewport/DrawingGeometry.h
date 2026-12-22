@@ -6,7 +6,7 @@
 #include <QtQml/qqmlregistration.h>
 #include <QtQuick3D/QQuick3DGeometry>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 class SceneViewModel;
 
@@ -28,7 +28,7 @@ public:
         CompFrame,
         Grid,
         Links, // parent links and the selected camera's view
-        CameraRigs, // RAF 3D camera rigs (not the one looked through)
+        CameraRigs, // SpatialAe camera rigs (not the one looked through)
         FocusLines, // FocusTools: the focus plane and sharp range
         FocusFill,
     };
@@ -59,4 +59,4 @@ private:
     bool m_initialized = false;
 };
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

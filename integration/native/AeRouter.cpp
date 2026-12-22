@@ -2,7 +2,7 @@
 
 #include <QtCore/QTimer>
 
-namespace raf3d::ae {
+namespace spatialae::ae {
 
 AeRouter::AeRouter(AeLink *native, AeLink *cep, QObject *parent) : QObject(parent), m_native(native), m_cep(cep)
 {
@@ -70,4 +70,4 @@ void AeRouter::onLinkChanged()
     emit changed();
 }
 
-} // namespace raf3d::ae
+} // namespace spatialae::ae

@@ -13,9 +13,9 @@
 #include <numbers>
 #include <utility>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
-Q_LOGGING_CATEGORY(lcFocus, "raf3d.focus")
+Q_LOGGING_CATEGORY(lcFocus, "spatialae.focus")
 
 using anim::Keyframe;
 using math::Vec3;
@@ -642,4 +642,4 @@ QString FocusTools::followSelection(double duration, bool replace)
     return {};
 }
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

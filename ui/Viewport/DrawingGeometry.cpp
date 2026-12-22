@@ -4,7 +4,7 @@
 
 #include <QtGui/QVector3D>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 DrawingGeometry::DrawingGeometry(QQuick3DObject *parent) : QQuick3DGeometry(parent)
 {
@@ -102,4 +102,4 @@ void DrawingGeometry::rebuild()
     }
 }
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

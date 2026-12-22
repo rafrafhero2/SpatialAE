@@ -18,7 +18,7 @@ One still image per layer, never live video.
 | Step | Where |
 | --- | --- |
 | Ask for one layer at a time (`ae.renderLayerFrame`) | `ui/ViewModels/ViewportAssets` |
-| Render at a reduced resolution, write a PNG with straight alpha to `%TEMP%\RAF3D\snapshots` | Bridge, `LayerSnapshot`, `PngWriter` |
+| Render at a reduced resolution, write a PNG with straight alpha to `%TEMP%\SpatialAe\snapshots` | Bridge, `LayerSnapshot`, `PngWriter` |
 | Decode, re-encode compressed into the cache, delete the temporary file (worker thread) | `ViewportAssets` |
 | Index `<data>/textures/index.json`, images `<data>/textures/<comp>/` | `core/Assets/TextureCache` |
 | Decode for display on a worker thread; decoded images kept in memory (about 96 MiB at most) | `ui/Viewport/CachedTexture` |
@@ -49,7 +49,7 @@ the Scene panel and the depth in the Inspector. The property is only read.
 ## 3D models
 
 File > Import 3D Model (Ctrl+I): `.glb`, `.gltf`, `.obj`, `.fbx`. The model
-is a RAF 3D layer (a native null tagged `raf:model=<path>`, ADR 0002): it is
+is a SpatialAe layer (a native null tagged `spatialae:model=<path>`, ADR 0002): it is
 selected, moved, keyed, parented, undone and kept per comp like the others.
 **Commit does not send it to After Effects**; no AEGP call that creates a
 model layer is used. The file is referenced, not copied.
@@ -65,7 +65,7 @@ per glTF unit at 100 % Scale, the file's origin at the layer's Position
 ([coordinate-systems.md](coordinate-systems.md#3d-model-files)). `.obj` and
 `.fbx` files are fitted into a 200 px cube: their size in After Effects has
 not been measured. Cards mode, picking and framing use the same box. The log
-(`raf3d.models`, `raf3d.assets`) gives the file's bounds, the multiplier, the
+(`spatialae.models`, `spatialae.assets`) gives the file's bounds, the multiplier, the
 size, and what After Effects reports for the layer. A missing or unreadable file shows that
 box instead, and the reason in the viewport and the Inspector; switching the
 view off and on tries it again.
@@ -74,25 +74,25 @@ view off and on tries it again.
 
 - **After Effects waits while it renders a layer.** The SDK has no documented
   way to render from another thread; the synchronous call is meant for
-  actions the user asked for. RAF 3D sends one layer per request, so After
+  actions the user asked for. SpatialAe sends one layer per request, so After
   Effects responds between layers, but a heavy precomp blocks it for as long
   as that frame takes (After Effects shows its own progress after about 2 s).
 - **Not tested in After Effects**: the render command, the extrusion read
-  and the footage path read. The RAF 3D side is tested against a fake Bridge
+  and the footage path read. The SpatialAe side is tested against a fake Bridge
   over a real pipe.
 - The image rectangle is taken to start at the layer's top left. Effects that
   grow a layer beyond its bounds (glows, shadows) may be cut or offset.
 - A model imported into After Effects with an Object Scale other than 1 (or
   Make Comp Size) in its Model Settings has another size there: the SDK has no
-  call for that setting. RAF 3D assumes 1. An After Effects model layer shows its file only when AE
+  call for that setting. SpatialAe assumes 1. An After Effects model layer shows its file only when AE
   reports the file's path and its type is supported.
 - A model under a non-uniformly scaled, rotated parent is shown without the
   shear (a Qt Quick 3D node has none). Snapshot planes are exact.
 - Loading is asynchronous, but creating the nodes of a very large model still
-  takes time on the UI thread. Both times are logged (`raf3d.models`).
-- The importer is Qt private API: RAF 3D must be built and shipped with the
+  takes time on the UI thread. Both times are logged (`spatialae.models`).
+- The importer is Qt private API: SpatialAe must be built and shipped with the
   same Qt version (CMake warns about this). Model files are parsed inside
-  RAF 3D's process, so open only files you trust.
+  SpatialAe's process, so open only files you trust.
 - The importer is allowed in development builds only; shipping it waits for
   the Qt license decision ([licensing report](licensing/licensing-report.md),
   D2 and D7).

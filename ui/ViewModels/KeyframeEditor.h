@@ -15,7 +15,7 @@
 #include <functional>
 #include <optional>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 class SceneViewModel;
 class CameraRigs;
@@ -25,7 +25,7 @@ class CameraRigs;
 // - After Effects keys: edited as pending AeEditSession edits (nothing
 //   reaches AE before Commit; Edit > Undo undoes them), keeping AE's own
 //   ease entries, tangents and flags of keys that are not changed;
-// - camera rig keys: RAF 3D's own (CameraRigs, local undo).
+// - camera rig keys: SpatialAe's own (CameraRigs, local undo).
 // An edit that touches both kinds is two undo steps (one per history).
 //
 // Channels: "L|<layerId>|<property>|<dimension>" (AE property name as the
@@ -258,4 +258,4 @@ private:
     QHash<QString, DragChannelSnapshot> m_dragChannels;
 };
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

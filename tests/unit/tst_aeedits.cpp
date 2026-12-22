@@ -20,8 +20,8 @@
 
 #include <functional>
 
-using namespace raf3d;
-using namespace raf3d::sync;
+using namespace spatialae;
+using namespace spatialae::sync;
 
 namespace {
 
@@ -54,7 +54,7 @@ QJsonObject key(qint64 value, qint64 scale, const QJsonValue &v)
 
 QJsonObject hdJson()
 {
-    QFile file(QString::fromUtf8(RAF3D_AE_COMPS_DIR) + QStringLiteral("/live-ae26.3-read-test-hd.json"));
+    QFile file(QString::fromUtf8(SPATIALAE_AE_COMPS_DIR) + QStringLiteral("/live-ae26.3-read-test-hd.json"));
     if (!file.open(QIODevice::ReadOnly))
         qFatal("cannot open the HD capture");
     QJsonObject json = QJsonDocument::fromJson(file.readAll()).object();
@@ -149,7 +149,7 @@ const AeLayer &layerOf(const AeCompSnapshot &s, qint64 id)
 
 QJsonArray opsOf(const AeEditSession &s)
 {
-    return s.plan(QStringLiteral("RAF 3D test")).params.value(QStringLiteral("ops")).toArray();
+    return s.plan(QStringLiteral("SpatialAe test")).params.value(QStringLiteral("ops")).toArray();
 }
 
 math::Mat4 worldOf(const AeCompSnapshot &snap, qint64 layerId)
@@ -458,7 +458,7 @@ private slots:
         QCOMPARE(interp.value(QStringLiteral("inEase")).toArray()[0].toObject().value(QStringLiteral("influence")),
                  75.0);
 
-        // Deleting a key RAF 3D added just forgets it; undo walks back.
+        // Deleting a key SpatialAe added just forgets it; undo walks back.
         QCOMPARE(s.deleteKey(flyer, t2), QString());
         QCOMPARE(s.keyframes(flyer).size(), 1);
         QCOMPARE(opsOf(s).size(), 1);
@@ -563,7 +563,7 @@ private slots:
         AeEditSession s;
         s.setBase(hdSnapshot());
         // Card A Child (under Card A under Rig) to the top level, keeping its
-        // place: the RAF world matrix must not change.
+        // place: the SpatialAe world matrix must not change.
         const math::Mat4 before = worldOf(s.base(), kCardAChild);
         QCOMPARE(s.setParent(kCardAChild, 0, AeParentMode::KeepPosition), QString());
         const AeCompSnapshot pv = s.preview();
@@ -629,7 +629,7 @@ private slots:
         // 20 is what AE stores for 380.
         QVERIFY2(o.verify(wrapped).notApplied.isEmpty(), qPrintable(o.verify(wrapped).notApplied.join(u'\n')));
 
-        // Something RAF 3D did not touch changed: reported.
+        // Something SpatialAe did not touch changed: reported.
         AeCompSnapshot extra = after;
         layerOf(extra, kSquash).scale.value = {301, 100, 100};
         layerOf(extra, kCardB).position.dimensions[0].keyframes[1].value = {999};
@@ -747,7 +747,7 @@ private slots:
         QCOMPARE(s.setValue({kSquash, AeEditProperty::RotationZ}, {10}), QString());
         QCOMPARE(s.setParent(kCardAChild, kRig, AeParentMode::KeepValues), QString());
         QCOMPARE(s.setParent(kTitle, kSquash, AeParentMode::KeepValues), QString());
-        // AE now holds the Rig value (the commit ran before RAF 3D closed),
+        // AE now holds the Rig value (the commit ran before SpatialAe closed),
         // the Squash layer was deleted, and Card A Child got the Rig as parent.
         AeCompSnapshot next = hdSnapshot();
         layerOf(next, kRig).position.value = {1000, 600, 200};
@@ -785,7 +785,7 @@ private slots:
         s.rebase(next);
         QCOMPARE(s.conflictCount(), 1);
 
-        // Written to disk as JSON and read back in a new RAF 3D.
+        // Written to disk as JSON and read back in a new SpatialAe.
         const QByteArray file = QJsonDocument(s.exportEdits()).toJson(QJsonDocument::Compact);
         AeEditSession restored;
         QString error;
@@ -796,7 +796,7 @@ private slots:
         QCOMPARE(restored.conflictCount(), 1);
         QCOMPARE(restored.plan(QStringLiteral("x")).params, s.plan(QStringLiteral("x")).params);
 
-        // Meanwhile in AE (RAF 3D was closed): the Flyer's keys changed.
+        // Meanwhile in AE (SpatialAe was closed): the Flyer's keys changed.
         AeCompSnapshot later = next;
         layerOf(later, kFlyer).position.keyframes[1].value = {1600, 300, 0};
         QCOMPARE(layerOf(restored.base(), kRig).position.value[0], 970.0);
@@ -959,7 +959,7 @@ private slots:
         v = s.verify(s.base());
         QVERIFY(!v.ok);
         QCOMPARE(v.notApplied.size(), 3);
-        // Something RAF 3D did not ask for changed.
+        // Something SpatialAe did not ask for changed.
         AeCompSnapshot after = s.preview();
         layerOf(after, kTitle).name = QStringLiteral("Other");
         v = s.verify(after);
@@ -1010,7 +1010,7 @@ private slots:
         QVERIFY(!s.isOrderEdited());
         QVERIFY(!s.hasConflicts());
 
-        // AE renamed it to what RAF 3D asked: done.
+        // AE renamed it to what SpatialAe asked: done.
         AeCompSnapshot same = fewer;
         layerOf(same, kRig).name = QStringLiteral("Mine");
         const AeRebaseResult r3 = s.rebase(same);

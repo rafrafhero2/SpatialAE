@@ -75,7 +75,7 @@ Column {
         }
     }
 
-    // RAF 3D's own files: what is not saved, or could not be read.
+    // SpatialAe's own files: what is not saved, or could not be read.
     Repeater {
         model: [root.sceneModel.recoveryProblem, root.sceneModel.nativeProblem,
                 root.sceneModel.view.rigs.storageProblem].filter(text => text.length > 0)
@@ -128,12 +128,12 @@ Column {
                     spacing: Theme.spacingSm
                     NoticeButton {
                         text: qsTr("Keep Mine")
-                        toolTipText: qsTr("Keep the RAF 3D edit: it will replace After Effects' change when you commit.")
+                        toolTipText: qsTr("Keep the SpatialAe edit: it will replace After Effects' change when you commit.")
                         onClicked: root.resolveError = root.sceneModel.keepMine(conflictItem.modelData.index)
                     }
                     NoticeButton {
                         text: qsTr("Take AE's")
-                        toolTipText: qsTr("Drop the RAF 3D edit and keep what After Effects has now.")
+                        toolTipText: qsTr("Drop the SpatialAe edit and keep what After Effects has now.")
                         onClicked: {
                             root.resolveError = ""
                             root.sceneModel.takeAe(conflictItem.modelData.index)

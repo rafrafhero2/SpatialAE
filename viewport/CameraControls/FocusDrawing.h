@@ -8,7 +8,7 @@
 #include "Camera/Focus.h"
 #include "Scene/SceneDrawing.h"
 
-namespace raf3d::viewport {
+namespace spatialae::viewport {
 
 inline constexpr Rgba kFocusColor{0.98f, 0.36f, 0.62f, 1.0f};
 inline constexpr Rgba kFocusRangeColor{0.98f, 0.36f, 0.62f, 0.55f};
@@ -20,4 +20,4 @@ inline constexpr Rgba kFocusOffColor{0.62f, 0.52f, 0.57f, 0.8f};
 void drawFocus(VertexList &lines, VertexList &fills, const camera::RigPose &camera, const math::CompFrame &frame,
                const camera::FocusLens &lens, bool depthOfField);
 
-} // namespace raf3d::viewport
+} // namespace spatialae::viewport

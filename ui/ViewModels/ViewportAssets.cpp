@@ -24,9 +24,9 @@
 #include <algorithm>
 #include <cmath>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
-Q_LOGGING_CATEGORY(lcAssets, "raf3d.assets")
+Q_LOGGING_CATEGORY(lcAssets, "spatialae.assets")
 
 namespace {
 
@@ -35,12 +35,12 @@ namespace {
 constexpr int kRenderTimeoutMs = 60000;
 constexpr qint64 kMaxCacheBytes = 512LL * 1024 * 1024; // snapshots of all comps on disk
 
-// Where the Bridge writes snapshots: %TEMP%\RAF3D\snapshots. A reply naming
-// any other file is refused, so a bad reply cannot make RAF 3D read (or
+// Where the Bridge writes snapshots: %TEMP%\SpatialAe\snapshots. A reply naming
+// any other file is refused, so a bad reply cannot make SpatialAe read (or
 // delete) an arbitrary file.
 QString bridgeSnapshotDir()
 {
-    return QDir::cleanPath(QDir(QDir::tempPath()).filePath(QStringLiteral("RAF3D/snapshots")));
+    return QDir::cleanPath(QDir(QDir::tempPath()).filePath(QStringLiteral("SpatialAe/snapshots")));
 }
 
 bool isBridgeSnapshot(const QString &path)
@@ -105,7 +105,7 @@ void ViewportAssets::setMaxSize(int pixels)
 void ViewportAssets::setCacheDirectory(const QString &dir)
 {
     cancelRefresh();
-    const QString use = dir.isEmpty() ? QDir(QDir::tempPath()).filePath(QStringLiteral("RAF3D/textures-test")) : dir;
+    const QString use = dir.isEmpty() ? QDir(QDir::tempPath()).filePath(QStringLiteral("SpatialAe/textures-test")) : dir;
     QString why;
     if (!m_cache.open(use, &why))
         qCWarning(lcAssets, "%s", qUtf8Printable(why));
@@ -180,7 +180,7 @@ void ViewportAssets::sceneShown()
         m_autoRefreshed.insert(key);
         refreshTextures();
     } else if (m_textured && !key.isEmpty() && !m_cache.hasComp(key) && !canRefresh() && !refreshing()) {
-        setStatus(tr("No layer snapshots yet: connect After Effects (with the RAF 3D Bridge) and click Refresh "
+        setStatus(tr("No layer snapshots yet: connect After Effects (with the SpatialAe Bridge) and click Refresh "
                      "Textures"));
     }
 }
@@ -192,7 +192,7 @@ QString ViewportAssets::refreshTextures()
     if (!canRefresh()) {
         const QString why = !m_scene.hasScene() || m_scene.shownComp().comp.id <= 0
                                 ? tr("read a comp from After Effects first")
-                                : tr("After Effects is not connected, or its RAF 3D Bridge is older than this "
+                                : tr("After Effects is not connected, or its SpatialAe Bridge is older than this "
                                      "feature (install the new Bridge)");
         setStatus(tr("Textures cannot be refreshed: %1").arg(why));
         return why;
@@ -405,7 +405,7 @@ void ViewportAssets::modelFinished(const QString &file, bool ok, const QString &
 }
 
 // What After Effects reports for the layers that show this file, beside the
-// size RAF 3D gives it. The SDK has no call for the Object Scale in a model's
+// size SpatialAe gives it. The SDK has no call for the Object Scale in a model's
 // Model Settings: a ratio other than 1 here points to it.
 void ViewportAssets::logAeModelSize(const QString &file) const
 {
@@ -426,12 +426,12 @@ void ViewportAssets::logAeModelSize(const QString &file) const
             const std::array<double, 4> &b = *l.bounds;
             bounds = numbers({b[0], b[1], b[2], b[3]});
             if (box.x > 0.0 && box.y > 0.0)
-                bounds += QStringLiteral(" (AE / RAF 3D: width %1, height %2)")
+                bounds += QStringLiteral(" (AE / SpatialAe: width %1, height %2)")
                               .arg((b[2] - b[0]) / box.x, 0, 'f', 4)
                               .arg((b[3] - b[1]) / box.y, 0, 'f', 4);
         }
         qCInfo(lcAssets).noquote() << QStringLiteral("After Effects model layer %1: Scale %2 %, Anchor Point %3, source "
-                                                     "%4 x %5, bounds %6; RAF 3D box %7")
+                                                     "%4 x %5, bounds %6; SpatialAe box %7")
                                           .arg(l.id)
                                           .arg(numbers(l.scale.value), numbers(l.anchorPoint.value))
                                           .arg(l.source->width)
@@ -464,4 +464,4 @@ QVariantMap ViewportAssets::layerInfo(qint64 objectId) const
     return out;
 }
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

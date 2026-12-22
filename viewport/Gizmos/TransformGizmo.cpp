@@ -5,7 +5,7 @@
 #include <limits>
 #include <numbers>
 
-namespace raf3d::viewport {
+namespace spatialae::viewport {
 
 using math::Vec3;
 
@@ -466,4 +466,4 @@ GizmoDelta gizmoDragDelta(const GizmoDrag &drag, const ViewProjection &view, dou
     return delta;
 }
 
-} // namespace raf3d::viewport
+} // namespace spatialae::viewport

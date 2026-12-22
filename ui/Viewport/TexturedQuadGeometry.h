@@ -8,7 +8,7 @@
 
 #include <array>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 // One layer's snapshot plane for the textured view: the world-space corners
 // of its texture rectangle (viewport::textureQuad, from SceneData) with
@@ -54,4 +54,4 @@ private:
     bool m_uploaded = false;
 };
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 TexturedQuadGeometry::TexturedQuadGeometry(QQuick3DObject *parent) : QQuick3DGeometry(parent) {}
 
@@ -108,4 +108,4 @@ void TexturedQuadGeometry::rebuild()
     update();
 }
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

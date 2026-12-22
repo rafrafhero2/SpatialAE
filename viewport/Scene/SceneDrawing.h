@@ -33,7 +33,7 @@
 #include <optional>
 #include <vector>
 
-namespace raf3d::viewport {
+namespace spatialae::viewport {
 
 struct Rgba
 {
@@ -66,7 +66,7 @@ struct SceneDrawing
 struct DrawOptions
 {
     QSet<scene::ObjectId> selected;
-    QSet<scene::ObjectId> hidden; // generated AE rig layers hidden inside RAF 3D
+    QSet<scene::ObjectId> hidden; // generated AE rig layers hidden inside SpatialAe
     scene::ObjectId active;       // the selection's primary object, drawn brightest
     bool parentLinks = true;      // a line from each child's anchor to its parent's
     scene::ObjectId activeCamera; // drawn in its own color
@@ -78,7 +78,7 @@ struct DrawOptions
     double frustumFraction = 0.12;
 };
 
-// The shape of one object in its own RAF local space (before the world
+// The shape of one object in its own SpatialAe local space (before the world
 // matrix). Shared by drawing and picking so both see the same geometry.
 struct ObjectShape
 {
@@ -118,10 +118,10 @@ struct ModelPlacement
 ModelPlacement modelPlacement(const scene::SceneData &scene, const scene::SceneObject &object);
 
 // The composition frame (the rectangle AE's default camera sees at z = 0)
-// and a ground grid through the comp centre, in RAF world space. The grid's
+// and a ground grid through the comp centre, in SpatialAe world space. The grid's
 // centre lines are drawn in the colors of the AE axes they run along (X red,
 // Z blue), with a short green line for Y.
 VertexList drawCompFrame(const scene::SceneSettings &settings);
 VertexList drawGrid(const scene::SceneSettings &settings, double spacing = 100.0, int halfCount = 20);
 
-} // namespace raf3d::viewport
+} // namespace spatialae::viewport

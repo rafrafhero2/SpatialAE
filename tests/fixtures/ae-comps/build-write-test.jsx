@@ -1,13 +1,13 @@
-// RAF 3D: builds the composition the write self-test changes (ae.applyEdits).
+// SpatialAe: builds the composition the write self-test changes (ae.applyEdits).
 //
 // Run in After Effects: File > Scripts > Run Script File, pick this file.
-// It adds the comp "RAF 3D Write Test" to the open project, in a folder
-// "RAF 3D Write Test", as one undo step, and opens it in the Composition
+// It adds the comp "SpatialAe Write Test" to the open project, in a folder
+// "SpatialAe Write Test", as one undo step, and opens it in the Composition
 // panel. Then run, with After Effects still open on that comp:
 //
-//     RAF3D.exe --ae-write-test --log-stderr
+//     SpatialAe.exe --ae-write-test --log-stderr
 //
-// The self-test changes only the comp named "RAF 3D Write Test" (it refuses
+// The self-test changes only the comp named "SpatialAe Write Test" (it refuses
 // to run on any other active comp). Every commit it makes is one step in
 // After Effects' Edit > Undo history; delete the folder afterwards, or run
 // this script again for a fresh comp.
@@ -31,13 +31,13 @@
     }
 
     if (!app.project) {
-        alert("RAF 3D: open or create a project first.");
+        alert("SpatialAe: open or create a project first.");
         return;
     }
-    app.beginUndoGroup("RAF 3D write test comp");
+    app.beginUndoGroup("SpatialAe write test comp");
     try {
-        var folder = app.project.items.addFolder("RAF 3D Write Test");
-        var c = app.project.items.addComp("RAF 3D Write Test", 1920, 1080, 1.0, 10, 25);
+        var folder = app.project.items.addFolder("SpatialAe Write Test");
+        var c = app.project.items.addComp("SpatialAe Write Test", 1920, 1080, 1.0, 10, 25);
         c.parentFolder = folder;
         c.bgColor = [0.08, 0.08, 0.1];
 
@@ -88,7 +88,7 @@
         c.time = 0;
         c.openInViewer();
     } catch (e) {
-        alert("RAF 3D: building the write test comp failed: " + e.toString());
+        alert("SpatialAe: building the write test comp failed: " + e.toString());
     } finally {
         app.endUndoGroup();
     }

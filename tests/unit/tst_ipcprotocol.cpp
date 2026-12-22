@@ -1,5 +1,5 @@
 // JSON, message validation, framing and the session state machines of the
-// RAF 3D <-> After Effects protocol. No pipes: time is passed in explicitly.
+// SpatialAe <-> After Effects protocol. No pipes: time is passed in explicitly.
 
 #include "Json.h"
 #include "Protocol.h"
@@ -7,7 +7,7 @@
 
 #include <QtTest/QTest>
 
-using namespace raf3d::ipc;
+using namespace spatialae::ipc;
 
 namespace {
 
@@ -400,12 +400,12 @@ private slots:
         QTest::addColumn<QString>("protocol");
         QTest::addColumn<bool>("dropPid");
         QTest::addColumn<int>("code");
-        QTest::newRow("too new") << kProtocolVersion + 1 << kProtocolVersion + 3 << "raf3d-ae" << false
+        QTest::newRow("too new") << kProtocolVersion + 1 << kProtocolVersion + 3 << "spatialae-ae" << false
                                  << int(ErrorCode::UnsupportedVersion);
-        QTest::newRow("too old") << 0 << 0 << "raf3d-ae" << false << int(ErrorCode::UnsupportedVersion);
-        QTest::newRow("inverted range") << 2 << 1 << "raf3d-ae" << false << int(ErrorCode::UnsupportedVersion);
+        QTest::newRow("too old") << 0 << 0 << "spatialae-ae" << false << int(ErrorCode::UnsupportedVersion);
+        QTest::newRow("inverted range") << 2 << 1 << "spatialae-ae" << false << int(ErrorCode::UnsupportedVersion);
         QTest::newRow("other protocol") << 1 << 1 << "something" << false << int(ErrorCode::IdentityRejected);
-        QTest::newRow("no pid") << 1 << 1 << "raf3d-ae" << true << int(ErrorCode::InvalidParams);
+        QTest::newRow("no pid") << 1 << 1 << "spatialae-ae" << true << int(ErrorCode::InvalidParams);
     }
     void helloChecks()
     {
@@ -442,7 +442,7 @@ private slots:
     {
         ServerConfig c = serverConfig();
         c.validateClient = [](const Json &hello) -> std::string {
-            return hello["client"]["name"].asString() == "RAF 3D" ? "" : "wrong app";
+            return hello["client"]["name"].asString() == "SpatialAe" ? "" : "wrong app";
         };
         ServerSession server(c);
         server.begin(0);

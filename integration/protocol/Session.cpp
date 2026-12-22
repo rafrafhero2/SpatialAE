@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace raf3d::ipc {
+namespace spatialae::ipc {
 
 namespace {
 
@@ -426,4 +426,4 @@ std::vector<Message> ClientSession::takeEvents()
     return out;
 }
 
-} // namespace raf3d::ipc
+} // namespace spatialae::ipc

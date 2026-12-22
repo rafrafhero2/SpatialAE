@@ -6,7 +6,7 @@
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 
-namespace raf3d::shortcuts {
+namespace spatialae::shortcuts {
 
 // Keys are one key with its modifiers as Qt portable text: "Ctrl+R", "F9",
 // "Num+0" (the number pad's own key).
@@ -60,4 +60,4 @@ private:
     QHash<QString, QStringList> m_commands; // keys -> commands
 };
 
-} // namespace raf3d::shortcuts
+} // namespace spatialae::shortcuts

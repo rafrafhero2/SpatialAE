@@ -10,9 +10,9 @@
 
 #include <algorithm>
 
-namespace raf3d::ae {
+namespace spatialae::ae {
 
-Q_LOGGING_CATEGORY(lcAeSync, "raf3d.sync")
+Q_LOGGING_CATEGORY(lcAeSync, "spatialae.sync")
 
 namespace {
 
@@ -209,4 +209,4 @@ void AeCompWatcher::onLayers(quint64 generation, const sync::AeCompState &state,
         schedule(kMinIntervalMs);
 }
 
-} // namespace raf3d::ae
+} // namespace spatialae::ae

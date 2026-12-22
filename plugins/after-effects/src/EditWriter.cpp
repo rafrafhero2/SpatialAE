@@ -22,7 +22,7 @@
 #include <utility>
 #include <vector>
 
-namespace raf3d::bridge {
+namespace spatialae::bridge {
 
 namespace {
 
@@ -36,7 +36,7 @@ const Suites &S()
 constexpr std::size_t kMaxOps = 2000;
 constexpr std::size_t kMaxLabel = 63;
 
-// Ranges RAF 3D writes. Far beyond any real scene; they stop a corrupt or
+// Ranges SpatialAe writes. Far beyond any real scene; they stop a corrupt or
 // hostile request, not a user. AE may clamp further: the read-back reports it.
 constexpr double kMaxCoordinate = 1.0e6; // pixels
 constexpr double kMaxScale = 1.0e5;      // percent
@@ -59,7 +59,7 @@ struct PropertySpec
     Owner owner;
 };
 
-// The same ranges as RAF 3D's AeEditSession (core/Sync/AeEdits).
+// The same ranges as SpatialAe's AeEditSession (core/Sync/AeEdits).
 const PropertySpec kProperties[] = {
     {"position", AEGP_LayerStream_POSITION, -kMaxCoordinate, kMaxCoordinate, true, false, false, Owner::Any},
     {"anchorPoint", AEGP_LayerStream_ANCHORPOINT, -kMaxCoordinate, kMaxCoordinate, true, false, false, Owner::Any},
@@ -382,7 +382,7 @@ const PropertySpec *propertyFromName(const std::string &name, const std::string 
     for (const PropertySpec &p : kProperties)
         if (name == p.name)
             return &p;
-    bad(path + ".property", "RAF 3D does not write \"" + name + "\"");
+    bad(path + ".property", "SpatialAe does not write \"" + name + "\"");
 }
 
 // Opens the target stream: the property, or one separated dimension of it.
@@ -444,7 +444,7 @@ void openStream(Op &op, const Json &j, AEGP_LayerFlags flags)
     if (op.count < 1 || op.count > 4)
         throw Rejected{op.target() + ": unsupported value type"};
     if (expressionEnabled(op.stream.get()))
-        throw Rejected{op.target() + ": it is driven by an enabled expression; RAF 3D does not write under it"};
+        throw Rejected{op.target() + ": it is driven by an enabled expression; SpatialAe does not write under it"};
 }
 
 // The layer ids of the comp, top to bottom.
@@ -498,7 +498,7 @@ void checkExpect(const Op &op, const Json &expect, const A_Time &now)
         return;
     if (!expect.isObject())
         bad(op.path + ".expect", "must be an object");
-    const std::string changed = op.target() + " changed in After Effects since RAF 3D read it";
+    const std::string changed = op.target() + " changed in After Effects since SpatialAe read it";
     if (op.kind == Kind::SetName || op.kind == Kind::DeleteLayer) {
         if (expect.contains("name") && (!expect["name"].isString() || ownName(op.layer) != expect["name"].asString()))
             throw Conflict{changed};
@@ -525,7 +525,7 @@ void checkExpect(const Op &op, const Json &expect, const A_Time &now)
         const A_long want = static_cast<A_long>(
             integerField(expect, "parentId", op.path + ".expect", 0, std::numeric_limits<A_long>::max()));
         if (parentIdOf(op.layer) != want)
-            throw Conflict{"layer \"" + op.layerName + "\": its parent changed in After Effects since RAF 3D read it"};
+            throw Conflict{"layer \"" + op.layerName + "\": its parent changed in After Effects since SpatialAe read it"};
     }
     if (!op.property)
         return;
@@ -1040,7 +1040,7 @@ Json applyEdits(const Json &params)
             op.value = numbers(j["value"], op.count, op.property->min, op.property->max, op.property->integer,
                                op.path + ".value");
             if (keyCount(op.stream.get()) > 0)
-                throw Rejected{op.target() + ": it has keyframes; RAF 3D changes it with keyframe edits"};
+                throw Rejected{op.target() + ": it has keyframes; SpatialAe changes it with keyframe edits"};
             break;
         case Kind::SetKey: {
             op.value = numbers(j["value"], op.count, op.property->min, op.property->max, op.property->integer,
@@ -1278,4 +1278,4 @@ Json applyEdits(const Json &params)
     return result;
 }
 
-} // namespace raf3d::bridge
+} // namespace spatialae::bridge

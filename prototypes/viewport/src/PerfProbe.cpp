@@ -1,7 +1,7 @@
 #include "PerfProbe.h"
 
 #include "Diagnostics/Logging.h"
-#include "raf3d/BuildInfo.h"
+#include "spatialae/BuildInfo.h"
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QFile>
@@ -18,7 +18,7 @@
 #include <dxgi.h>
 #include <psapi.h>
 
-namespace raf3d::proto {
+namespace spatialae::proto {
 
 namespace {
 
@@ -231,4 +231,4 @@ void PerfProbe::exitApp(int code) const
     QCoreApplication::exit(code);
 }
 
-} // namespace raf3d::proto
+} // namespace spatialae::proto

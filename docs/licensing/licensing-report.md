@@ -1,21 +1,21 @@
-# RAF 3D — licensing report (Qt 6.10.3 and dependencies)
+# SpatialAe — licensing report (Qt 6.10.3 and dependencies)
 
 Status: **for review, nothing decided.** This is an engineering investigation, not legal advice.
 No commercial distribution decision has been made. Section 7 lists the decisions that need an owner.
 
-Date: December 2026. Scope: the Qt version and modules RAF 3D builds with today: Qt 6.10.3,
+Date: December 2026. Scope: the Qt version and modules SpatialAe builds with today: Qt 6.10.3,
 `msvc2022_64`, installed via aqtinstall from the open-source Qt repositories. Also covered: the
-binaries `windeployqt` puts next to `RAF3D.exe`, and the Microsoft components the build relies on.
+binaries `windeployqt` puts next to `SpatialAe.exe`, and the Microsoft components the build relies on.
 
 ## 1. Summary
 
 | Question | Answer |
 |---|---|
 | Do all Qt modules share one open-source license? | **No.** Core, Gui, Qml, Quick, Quick Controls 2, Shader Tools and Svg are LGPL-3.0 (or GPL-2.0/3.0, or commercial). **Qt Quick 3D and Qt Quick Timeline are GPL-3.0-only (or commercial); there is no LGPL option.** |
-| Can RAF 3D ship closed source on open-source Qt? | **No, not while it uses Qt Quick 3D.** Distributing a program that uses a GPL-3.0-only library means distributing the program under GPL-3.0 terms, including source. This contradicts a closed-source product. |
-| Is a commercial Qt license necessary? | **Yes, for closed-source distribution with Qt Quick 3D** (the locked renderer in CLAUDE.md §2). The alternatives are to release RAF 3D under GPL-3.0, or to replace Qt Quick 3D. The latter is an architecture change that needs approval. See section 6. |
-| Urgent? | **Yes.** Qt's FAQ says code developed under the open-source license may not move to a commercial license without The Qt Company's written consent. RAF 3D is being developed on open-source Qt now. Resolve this with Qt Sales early (section 7, D1). |
-| Static linking? | Commercial: allowed. LGPL: possible only with relinking material, and Qt recommends dynamic linking. GPL: the whole program is GPL either way. RAF 3D links Qt dynamically today. |
+| Can SpatialAe ship closed source on open-source Qt? | **No, not while it uses Qt Quick 3D.** Distributing a program that uses a GPL-3.0-only library means distributing the program under GPL-3.0 terms, including source. This contradicts a closed-source product. |
+| Is a commercial Qt license necessary? | **Yes, for closed-source distribution with Qt Quick 3D** (the locked renderer in CLAUDE.md §2). The alternatives are to release SpatialAe under GPL-3.0, or to replace Qt Quick 3D. The latter is an architecture change that needs approval. See section 6. |
+| Urgent? | **Yes.** Qt's FAQ says code developed under the open-source license may not move to a commercial license without The Qt Company's written consent. SpatialAe is being developed on open-source Qt now. Resolve this with Qt Sales early (section 7, D1). |
+| Static linking? | Commercial: allowed. LGPL: possible only with relinking material, and Qt recommends dynamic linking. GPL: the whole program is GPL either way. SpatialAe links Qt dynamically today. |
 | Third-party code | Qt's SBOM lists permissive licenses (MIT, BSD, Zlib, Apache-2.0, FTL, Unicode, IJG, libpng and others). They require notices, not source disclosure. Microsoft DXC and the MSVC runtime are under Microsoft redistribution terms. |
 
 ## 2. Sources and method
@@ -57,7 +57,7 @@ SPDX expressions are copied from Qt's SBOM. "LGPL" below means
 `LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only`.
 "GPL-only" means `LicenseRef-Qt-Commercial OR GPL-3.0-only`.
 
-### 3.1 Linked directly by RAF 3D code
+### 3.1 Linked directly by SpatialAe code
 
 | Module | Used by | License |
 |---|---|---|
@@ -74,9 +74,9 @@ SPDX expressions are copied from Qt's SBOM. "LGPL" below means
 | Component (deployed file) | Why it ships | License |
 |---|---|---|
 | Qt6Quick3D, Quick3DRuntimeRender, Quick3DUtils, Quick3DHelpers, Quick3DHelpersImpl (+ QML plugins `qml/QtQuick3D/*`) | Qt Quick 3D and its Helpers | **GPL-only** |
-| `qml/QtQuick3D/{AssetUtils, Effects, ParticleEffects, Particles3D, Xr, MaterialEditor, lightmapviewer}` | windeployqt copies the whole import tree | **GPL-only** (not used by RAF 3D) |
+| `qml/QtQuick3D/{AssetUtils, Effects, ParticleEffects, Particles3D, Xr, MaterialEditor, lightmapviewer}` | windeployqt copies the whole import tree | **GPL-only** (not used by SpatialAe) |
 | `qml/QtQuick/Timeline` | copied by windeployqt; **not used**, removed | **GPL-only** |
-| Qt6QuickTimeline (package `QuickTimeline`) | `Qt6Quick3DAssetUtils.dll` (model import, D7) links to it; without it RAF3D.exe does not start | **GPL-only**; allowed for development builds (D7) |
+| Qt6QuickTimeline (package `QuickTimeline`) | `Qt6Quick3DAssetUtils.dll` (model import, D7) links to it; without it SpatialAe.exe does not start | **GPL-only**; allowed for development builds (D7) |
 | Qt6ShaderTools | runtime shader generation for Qt Quick 3D materials | LGPL |
 | Qt6QmlMeta, QmlModels, QmlWorkerScript, QuickLayouts, QuickShapes, QuickEffects, QuickTemplates2, QuickControls2 styles and impl libraries | Qt Quick / Controls dependencies | LGPL |
 | Qt6Network, Qt6OpenGL, Qt6Svg | transitive dependencies, image and icon plugins | LGPL |
@@ -160,7 +160,7 @@ Notes on the evidence:
 
 - **Visual Studio Build Tools 2022.** Microsoft's 2022 update allows Build Tools without a Visual
   Studio license only for compiling open-source dependencies. Developing proprietary C++ code needs
-  a Visual Studio license. RAF 3D's own code is proprietary, so each developer needs a Visual Studio
+  a Visual Studio license. SpatialAe's own code is proprietary, so each developer needs a Visual Studio
   license that covers this use, or must qualify for Community edition. **Verify against the current
   license terms** (decision D5).
 - **CMake, Ninja, aqtinstall**: tools only, not distributed.
@@ -172,7 +172,7 @@ Notes on the evidence:
 
 ### 5.1 Commercial Qt license (all Qt modules under one commercial license)
 
-- Covers Qt Quick 3D and Timeline; no source disclosure for RAF 3D.
+- Covers Qt Quick 3D and Timeline; no source disclosure for SpatialAe.
 - **Static or dynamic linking: both allowed.** Device locking is allowed.
 - Per Qt's FAQ, each developer needs their own license, and all developers on a project need the
   same license type.
@@ -190,7 +190,7 @@ From Qt's obligations page and LGPL-3.0:
 - Provide the complete corresponding Qt source code, even if unmodified, or a written offer.
 - Include the LGPL-3.0 (and GPL-3.0) license text, with a prominent notice that Qt is used under
   LGPL.
-- The user must be able to replace or relink Qt and run the result. Dynamic linking (RAF 3D's
+- The user must be able to replace or relink Qt and run the result. Dynamic linking (SpatialAe's
   current setup) meets this naturally. Static linking needs relinkable object files, and Qt
   recommends against it.
 - No technical or contractual measure may prevent replacing the Qt libraries ("installation
@@ -200,7 +200,7 @@ From Qt's obligations page and LGPL-3.0:
 
 ### 5.3 GPL-3.0 (open-source path)
 
-- RAF 3D as a whole would be distributed under GPL-3.0: full corresponding source of RAF 3D and Qt,
+- SpatialAe as a whole would be distributed under GPL-3.0: full corresponding source of SpatialAe and Qt,
   license text, installation information.
 - Static or dynamic linking makes no difference.
 - **This contradicts the intended closed-source distribution.** Listed only for completeness.
@@ -209,20 +209,20 @@ From Qt's obligations page and LGPL-3.0:
 
 - A third-party notices file in the installer and an About → Licenses screen, generated from the
   SBOM for the deployed components.
-- Do not ship files RAF 3D doesn't use: `qmltooling`, unused QML import trees (Timeline,
+- Do not ship files SpatialAe doesn't use: `qmltooling`, unused QML import trees (Timeline,
   QtQuick3D/Xr, Particles3D, MaterialEditor, lightmapviewer…), unused Controls styles, `tls`
   backends unless networking needs them, and `icuuc.dll`. This reduces license surface, size and
   attack surface.
 - The C++ code must not use private Qt APIs. The viewport prototype already avoids them.
 
-## 6. Options for RAF 3D's closed-source distribution
+## 6. Options for SpatialAe's closed-source distribution
 
 | Option | License cost | Engineering impact | Fit with CLAUDE.md |
 |---|---|---|---|
 | **A. Commercial Qt** (recommended for evaluation) | Per-developer subscription; contact Qt about the open-source development to date | None: keep Qt Quick 3D | Fully compatible with the locked architecture |
 | B. LGPL Qt + replace Qt Quick 3D with a custom renderer on Qt RHI (LGPL Qt Gui) | No Qt license fee | Very large: renderer, materials, picking and so on. `QRhi` has only limited compatibility guarantees across Qt versions | **Architecture change.** CLAUDE.md §2 and §12 require approval and evidence that Qt Quick 3D cannot meet requirements. It can; the issue is licensing, so this needs an explicit decision |
 | C. LGPL Qt + another LGPL 3D module (for example Qt 3D) | No fee | Large; Qt 3D's license and maintenance status in 6.10 **not verified** | Architecture change, as for B |
-| D. Release RAF 3D under GPL-3.0 | None | None | Contradicts the closed-source distribution model |
+| D. Release SpatialAe under GPL-3.0 | None | None | Contradicts the closed-source distribution model |
 
 The prototype findings (viewport report) show Qt Quick 3D meets the technical requirements. On
 licensing alone, **option A is the only path that keeps the approved architecture and closed-source
@@ -244,7 +244,7 @@ distribution.** This is a recommendation for review, not a decision.
 
 Implemented (December 2026):
 
-1. **Deployment pruning.** `cmake/QtDeployment.cmake` (`raf3d_deploy_qt_runtime`) runs windeployqt
+1. **Deployment pruning.** `cmake/QtDeployment.cmake` (`spatialae_deploy_qt_runtime`) runs windeployqt
    with `--no-system-dxc-compiler --skip-plugin-types qmltooling,generic,networkinformation`.
    It then runs `cmake/PruneQtDeployment.cmake`, which removes:
    - `icuuc.dll` and the DXC DLLs;
@@ -254,7 +254,7 @@ Implemented (December 2026):
      imports;
    - their backing DLLs.
 
-   The same pruning runs at `cmake --install` (`raf3d_install_post_deploy`). Both smoke tests pass
+   The same pruning runs at `cmake --install` (`spatialae_install_post_deploy`). Both smoke tests pass
    on the pruned folder (Debug and Release). The prototype also passes its 14 checks on Direct3D 12
    without DXC, so D4 defaults to "do not ship DXC" until a feature needs it. Deployment size,
    excluding test executables and `.pdb`, is 58 MB.
@@ -278,7 +278,7 @@ Implemented (December 2026):
    - a binary missing from Qt's SBOM;
    - a missing license text.
 
-   It checks the shared build folder, which holds both `RAF3D.exe` and the prototype. Per-executable
+   It checks the shared build folder, which holds both `SpatialAe.exe` and the prototype. Per-executable
    checks come with the installer (Milestone 8).
 
 Open items:

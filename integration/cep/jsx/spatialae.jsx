@@ -1,11 +1,11 @@
-// RAF 3D CEP panel: the ExtendScript side.
+// SpatialAe CEP panel: the ExtendScript side.
 //
 // Reads After Effects and returns data, nothing else: no scene logic, no
 // writes. Every function returns a JSON string, either a result in the same
-// shape as the native RAF 3D Bridge (docs/ipc-protocol.md) or
+// shape as the native SpatialAe Bridge (docs/ipc-protocol.md) or
 // {"error": {"code", "message"}}. The panel (js/panel.js) calls
-// RAF3D.handle(method, params) through CEP's evalScript and forwards the
-// answer to RAF 3D over the pipe; fingerprints are added there.
+// SpatialAe.handle(method, params) through CEP's evalScript and forwards the
+// answer to SpatialAe over the pipe; fingerprints are added there.
 //
 // ExtendScript is ECMAScript 3: no JSON object, no Array.prototype.indexOf.
 // Docs: After Effects Scripting Guide (Layer, AVLayer, CameraLayer,
@@ -566,7 +566,7 @@
         'ae.getActiveCamera': activeCamera
     };
 
-    global.RAF3D = {
+    global.SpatialAe = {
         version: '1',
         handle: function (method, params) {
             try {

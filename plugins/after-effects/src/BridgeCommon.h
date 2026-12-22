@@ -1,6 +1,6 @@
 #pragma once
 
-// Shared state and helpers of the RAF 3D Bridge AEGP.
+// Shared state and helpers of the SpatialAe Bridge AEGP.
 //
 // Everything here except logging is for After Effects' main thread only:
 // suites and SDK handles must not be used from the pipe's I/O thread.
@@ -13,7 +13,7 @@
 
 #include <string>
 
-namespace raf3d::bridge {
+namespace spatialae::bridge {
 
 // Suites the Bridge acquired at startup. A null pointer means the suite is
 // not available; code that needs it must report that, not crash.
@@ -71,14 +71,14 @@ struct Busy // After Effects cannot take a change now (a dialog is open): host_b
 };
 
 std::string format(const char *fmt, ...);
-// %TEMP%\RAF3D\ae-bridge.log; the previous session's log is kept as
+// %TEMP%\SpatialAe\ae-bridge.log; the previous session's log is kept as
 // ae-bridge.previous.log. Call once at startup.
 void openLog();
 void logLine(const std::string &line); // any thread
 
 // Throws HostFailure naming the call when err != A_Err_NONE.
 void check(const char *call, A_Err err);
-#define AE_CHECK(call) ::raf3d::bridge::check(#call, (call))
+#define AE_CHECK(call) ::spatialae::bridge::check(#call, (call))
 
 std::string utf8(const A_UTF16Char *text);
 // Reads and frees a UTF-16 memory handle (null is allowed).
@@ -101,4 +101,4 @@ private:
     bool m_active = false;
 };
 
-} // namespace raf3d::bridge
+} // namespace spatialae::bridge

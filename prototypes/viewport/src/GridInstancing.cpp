@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace raf3d::proto {
+namespace spatialae::proto {
 
 GridInstancing::GridInstancing(QQuick3DObject *parent)
     : QQuick3DInstancing(parent)
@@ -48,4 +48,4 @@ QByteArray GridInstancing::getInstanceBuffer(int *instanceCount)
     return buffer;
 }
 
-} // namespace raf3d::proto
+} // namespace spatialae::proto

@@ -13,7 +13,7 @@
 
 #include <optional>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 class SceneViewModel;
 
@@ -30,8 +30,8 @@ class SceneViewModel;
 //                 copied into the view and follows it as the scene changes.
 //                 Navigating leaves it for the free view: the AE camera is
 //                 never moved by navigation;
-//   "rig:<id>"    a RAF 3D camera rig (CameraRigs): navigating steers the rig
-//                 in its own way (Free, Orbit, Advanced). A rig is RAF 3D's
+//   "rig:<id>"    a SpatialAe camera rig (CameraRigs): navigating steers the rig
+//                 in its own way (Free, Orbit, Advanced). A rig is SpatialAe's
 //                 own; steering it changes nothing in the scene or in AE.
 class ViewportController final : public QObject
 {
@@ -277,7 +277,7 @@ private:
         QString id;
         int index = -1;
         QString part;
-        math::Vec3 startWorld; // RAF
+        math::Vec3 startWorld; // SpatialAe
         camera::CameraPath startPath;
         QString mergeKey;
     };
@@ -295,4 +295,4 @@ private:
     QString m_problem;
 };
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

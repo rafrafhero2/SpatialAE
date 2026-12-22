@@ -1,10 +1,10 @@
-// RAF 3D suite probe: an After Effects general plug-in (AEGP) that checks
+// SpatialAe suite probe: an After Effects general plug-in (AEGP) that checks
 // which SDK suite versions the running After Effects provides.
 //
 // At launch AE calls EntryPointFunc on its main thread. The probe tries to
 // acquire every suite version declared in the SDK headers (AE_GeneralPlug.h,
 // AE_GeneralPlugOld.h, AE_GeneralPlugPanels.h), releases each one at once and
-// writes the results to %TEMP%\RAF3D\aegp-suite-probe.txt. It registers no
+// writes the results to %TEMP%\SpatialAe\aegp-suite-probe.txt. It registers no
 // hooks or menus and changes nothing in the project.
 
 #include "AEConfig.h"
@@ -186,7 +186,7 @@ std::wstring logPath()
     wchar_t temp[MAX_PATH + 1] = {};
     const DWORD n = GetTempPathW(MAX_PATH + 1, temp);
     std::wstring dir = (n > 0 && n <= MAX_PATH) ? std::wstring(temp, n) : std::wstring(L".\\");
-    dir += L"RAF3D";
+    dir += L"SpatialAe";
     CreateDirectoryW(dir.c_str(), nullptr);
     return dir + L"\\aegp-suite-probe.txt";
 }
@@ -203,7 +203,7 @@ A_Err EntryPointFunc(struct SPBasicSuite *pica_basicP, A_long major_versionL, A_
     if (_wfopen_s(&file, logPath().c_str(), L"w") != 0 || !file)
         return A_Err_NONE; // never fail AE's launch because of the log
 
-    std::fprintf(file, "RAF 3D AEGP suite probe\n");
+    std::fprintf(file, "SpatialAe AEGP suite probe\n");
     std::fprintf(file, "built with After Effects SDK 27.0.0 headers\n");
     std::fprintf(file, "entry point: major_version %ld, minor_version %ld, plugin id %ld\n",
                  static_cast<long>(major_versionL), static_cast<long>(minor_versionL),

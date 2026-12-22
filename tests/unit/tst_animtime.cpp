@@ -11,9 +11,9 @@
 #include <cmath>
 #include <limits>
 
-using namespace raf3d::anim;
+using namespace spatialae::anim;
 
-Q_DECLARE_METATYPE(raf3d::anim::FrameRate)
+Q_DECLARE_METATYPE(spatialae::anim::FrameRate)
 
 class TestAnimTime : public QObject
 {
@@ -51,7 +51,7 @@ private slots:
 
     void matchesAeMeasurements()
     {
-        QFile file(QString::fromUtf8(RAF3D_AE_FIXTURES_DIR) + QStringLiteral("/results5.json"));
+        QFile file(QString::fromUtf8(SPATIALAE_AE_FIXTURES_DIR) + QStringLiteral("/results5.json"));
         QVERIFY(file.open(QIODevice::ReadOnly));
         const QJsonObject ae = QJsonDocument::fromJson(file.readAll()).object();
         const QJsonObject ntsc = ae[QStringLiteral("ntsc")].toObject();

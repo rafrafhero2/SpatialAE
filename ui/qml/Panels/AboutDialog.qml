@@ -2,32 +2,14 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-Dialog {
+StyledDialog {
     id: root
 
     required property AppViewModel appModel
 
     title: qsTr("About %1").arg(appModel.applicationName)
-    modal: true
     standardButtons: Dialog.Close
-    anchors.centerIn: Overlay.overlay
     width: 420
-
-    background: Rectangle {
-        color: Theme.surfaceRaised
-        radius: Theme.radiusMd
-        border.width: 1
-        border.color: Theme.divider
-    }
-
-    header: Text {
-        text: root.title
-        padding: Theme.spacingLg
-        color: Theme.textPrimary
-        font.family: Theme.fontFamily
-        font.pixelSize: Theme.fontSizeXl
-        font.weight: Font.DemiBold
-    }
 
     GridLayout {
         anchors.fill: parent
@@ -57,7 +39,7 @@ Dialog {
         Label { text: qsTr("Log file") }
         Value { text: root.appModel.logFilePath.length > 0 ? root.appModel.logFilePath : qsTr("(none)") }
 
-        Button {
+        StyledButton {
             Layout.columnSpan: 2
             Layout.topMargin: Theme.spacingMd
             text: qsTr("Third-party licenses…")
@@ -68,44 +50,21 @@ Dialog {
         }
     }
 
-    Dialog {
+    StyledDialog {
         id: noticesDialog
         parent: Overlay.overlay
-        anchors.centerIn: parent
         width: Math.min(parent ? parent.width - 80 : 760, 760)
         height: parent ? parent.height - 80 : 600
-        modal: true
         title: qsTr("Third-party licenses")
         standardButtons: Dialog.Close
 
-        background: Rectangle {
-            color: Theme.surfaceRaised
-            radius: Theme.radiusMd
-            border.width: 1
-            border.color: Theme.divider
-        }
-        header: Text {
-            text: noticesDialog.title
-            padding: Theme.spacingLg
-            color: Theme.textPrimary
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.fontSizeXl
-            font.weight: Font.DemiBold
-        }
-
-        ScrollView {
+        StyledScrollView {
             anchors.fill: parent
-            clip: true
-            TextArea {
+            StyledTextArea {
                 id: noticesText
                 readOnly: true
-                selectByMouse: true
-                wrapMode: TextEdit.Wrap
-                textFormat: TextEdit.PlainText
-                color: Theme.textPrimary
-                font.family: "Consolas"
+                font.family: Theme.monoFamily
                 font.pixelSize: Theme.fontSizeSm
-                background: null
             }
         }
     }

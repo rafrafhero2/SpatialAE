@@ -1,4 +1,4 @@
-# RAF 3D C++ style. See docs/code-style.md.
+# SpatialAe C++ style. See docs/code-style.md.
 BasedOnStyle: LLVM
 Language: Cpp
 Standard: c++20

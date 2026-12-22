@@ -9,7 +9,7 @@
 #include <optional>
 #include <string_view>
 
-namespace raf3d::bridge {
+namespace spatialae::bridge {
 
 // Owns an AEGP_StreamRefH and disposes it.
 class Stream
@@ -34,7 +34,7 @@ private:
 AEGP_ItemH findComp(std::int64_t compId);
 
 // Numbers in a value of this stream type: 1, 2, 3 or 4 (color); 0 for types
-// RAF 3D does not read or write.
+// SpatialAe does not read or write.
 int valueCount(AEGP_StreamType type);
 AEGP_StreamType streamType(AEGP_StreamRefH s);
 
@@ -66,4 +66,4 @@ ipc::Json readKeyframe(AEGP_StreamRefH s, AEGP_StreamType type, A_long index);
 // All keyframes, at most `max`; *truncated tells whether there were more.
 ipc::Json readKeyframes(AEGP_StreamRefH s, AEGP_StreamType type, std::size_t max, bool *truncated);
 
-} // namespace raf3d::bridge
+} // namespace spatialae::bridge

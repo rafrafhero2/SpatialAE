@@ -8,7 +8,7 @@ ApplicationWindow {
     width: 1600
     height: 940
     visible: true
-    title: "RAF 3D — Viewport prototype"
+    title: "SpatialAe — Viewport prototype"
     color: "#16171a"
 
     palette {

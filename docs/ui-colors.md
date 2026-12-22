@@ -1,6 +1,6 @@
 # Interface colors
 
-RAF 3D uses After Effects' own interface colors, so it reads as part of the
+SpatialAe uses After Effects' own interface colors, so it reads as part of the
 same toolset. They live in one place, `ui/qml/Theme/Theme.qml`; components
 never hard-code colors.
 
@@ -41,7 +41,7 @@ the panel gray), `textDisabled` `#6B6B6B`.
 Not from After Effects: status colors (success, warning, error), the colors
 of layer kinds, and the axis colors, which follow AE's convention (X red,
 Y green, Z blue) without having been measured. The focus aids' pink, blue and
-orange (`focusPlane`, `focusPeaking`, `blurInFront`, `blurBehind`) are RAF 3D's
+orange (`focusPlane`, `focusPeaking`, `blurInFront`, `blurBehind`) are SpatialAe's
 own too: After Effects shows no such aids, and they should not look like its.
 
 ## As in After Effects
@@ -55,5 +55,5 @@ own too: After Effects shows no such aids, and they should not look like its.
 ## Font
 
 After Effects draws its interface in Adobe Clean, a typeface licensed for
-Adobe's applications. RAF 3D neither bundles nor loads it and uses Segoe UI
+Adobe's applications. SpatialAe neither bundles nor loads it and uses Segoe UI
 (Windows' interface font).

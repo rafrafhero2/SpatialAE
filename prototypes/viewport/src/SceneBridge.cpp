@@ -11,7 +11,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace raf3d::proto {
+namespace spatialae::proto {
 
 SceneBridge::SceneBridge(QObject *parent)
     : QObject(parent)
@@ -94,8 +94,8 @@ void SceneBridge::rebuild()
 void SceneBridge::destroyAll()
 {
     // Diagnostic switch for the prototype report (teardown-cost investigation):
-    // RAF3D_BRIDGE_DELETE = detach-delete (default) | delete | later | detach-later
-    static const QString strategy = qEnvironmentVariable("RAF3D_BRIDGE_DELETE", QStringLiteral("detach-delete"));
+    // SPATIALAE_BRIDGE_DELETE = detach-delete (default) | delete | later | detach-later
+    static const QString strategy = qEnvironmentVariable("SPATIALAE_BRIDGE_DELETE", QStringLiteral("detach-delete"));
     const bool detach = strategy.startsWith(QLatin1String("detach"));
     const bool later = strategy.endsWith(QLatin1String("later"));
     if (detach) {
@@ -358,4 +358,4 @@ void SceneBridge::touchTransforms()
     emit sceneTransformsChanged();
 }
 
-} // namespace raf3d::proto
+} // namespace spatialae::proto

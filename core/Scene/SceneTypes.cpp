@@ -5,7 +5,7 @@
 #include <cmath>
 #include <utility>
 
-namespace raf3d::scene {
+namespace spatialae::scene {
 
 namespace {
 
@@ -185,4 +185,4 @@ QStringList validateObjectData(const ObjectData &data)
     return errors;
 }
 
-} // namespace raf3d::scene
+} // namespace spatialae::scene

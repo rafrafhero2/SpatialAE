@@ -5,8 +5,8 @@
 #include <QtCore/QTemporaryDir>
 #include <QtTest/QTest>
 
-using raf3d::diagnostics::Logging;
-using raf3d::diagnostics::LoggingOptions;
+using spatialae::diagnostics::Logging;
+using spatialae::diagnostics::LoggingOptions;
 
 class TestLogging : public QObject
 {
@@ -36,9 +36,9 @@ private slots:
         QFile file(path);
         QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
         const QString contents = QString::fromUtf8(file.readAll());
-        QVERIFY2(contents.contains(QStringLiteral("[W] raf3d.app")), qPrintable(contents));
+        QVERIFY2(contents.contains(QStringLiteral("[W] spatialae.app")), qPrintable(contents));
         QVERIFY(contents.contains(QStringLiteral("warning-marker")));
-        QVERIFY(contents.contains(QStringLiteral("[I] raf3d.core")));
+        QVERIFY(contents.contains(QStringLiteral("[I] spatialae.core")));
         QVERIFY(contents.contains(QStringLiteral("info-marker")));
     }
 
@@ -63,7 +63,7 @@ private slots:
         QTemporaryDir dir;
         QDir logDir(dir.path());
         for (int i = 0; i < 5; ++i) {
-            QFile old(logDir.filePath(QStringLiteral("raf3d-2000010%1-000000-000.log").arg(i)));
+            QFile old(logDir.filePath(QStringLiteral("spatialae-2000010%1-000000-000.log").arg(i)));
             QVERIFY(old.open(QIODevice::WriteOnly));
         }
 
@@ -75,12 +75,12 @@ private slots:
         Logging::shutdown();
 
         const QStringList remaining =
-            logDir.entryList({QStringLiteral("raf3d-*.log")}, QDir::Files, QDir::Name);
+            logDir.entryList({QStringLiteral("spatialae-*.log")}, QDir::Files, QDir::Name);
         QCOMPARE(remaining.size(), 3);
         // The two newest old files survive alongside the new one.
-        QVERIFY(remaining.contains(QStringLiteral("raf3d-20000103-000000-000.log")));
-        QVERIFY(remaining.contains(QStringLiteral("raf3d-20000104-000000-000.log")));
-        QVERIFY(!remaining.contains(QStringLiteral("raf3d-20000100-000000-000.log")));
+        QVERIFY(remaining.contains(QStringLiteral("spatialae-20000103-000000-000.log")));
+        QVERIFY(remaining.contains(QStringLiteral("spatialae-20000104-000000-000.log")));
+        QVERIFY(!remaining.contains(QStringLiteral("spatialae-20000100-000000-000.log")));
     }
 
     // A long session cannot fill the disk: the file starts again at its limit
@@ -137,13 +137,13 @@ private slots:
 
     void formatIncludesSourceLocationForWarnings()
     {
-        const QMessageLogContext context("C:/src/Example.cpp", 42, "func", "raf3d.test");
+        const QMessageLogContext context("C:/src/Example.cpp", 42, "func", "spatialae.test");
         const QString warning = Logging::formatMessage(QtWarningMsg, context, QStringLiteral("msg"));
         QVERIFY2(warning.contains(QStringLiteral("[Example.cpp:42]")), qPrintable(warning));
 
         const QString debug = Logging::formatMessage(QtDebugMsg, context, QStringLiteral("msg"));
         QVERIFY(!debug.contains(QStringLiteral("Example.cpp")));
-        QVERIFY(debug.contains(QStringLiteral("[D] raf3d.test")));
+        QVERIFY(debug.contains(QStringLiteral("[D] spatialae.test")));
     }
 
     void unwritableDirectoryFailsGracefully()

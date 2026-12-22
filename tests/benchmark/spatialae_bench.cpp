@@ -1,10 +1,10 @@
 // Performance benchmark (docs/performance.md): how long the editor's common
 // operations take for comps of several sizes, without a window. The window's
-// own share is measured by RAF3D.exe --smoke-test --smoke-profile.
+// own share is measured by SpatialAe.exe --smoke-test --smoke-profile.
 //
-//   raf3d_bench [--layers 50,200,1000] [--out results.json]
+//   spatialae_bench [--layers 50,200,1000] [--out results.json]
 //               [--check]              exit 1 when an operation is over its budget
-//   raf3d_bench --write-comp file.json [--layers 500]   a comp for --ae-comp
+//   spatialae_bench --write-comp file.json [--layers 500]   a comp for --ae-comp
 
 #include "FocusTools.h"
 #include "SceneViewModel.h"
@@ -23,7 +23,7 @@
 #include <cstdio>
 #include <functional>
 
-using namespace raf3d;
+using namespace spatialae;
 
 namespace {
 
@@ -67,13 +67,13 @@ public:
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
-    QLoggingCategory::setFilterRules(QStringLiteral("raf3d.*.info=false\n*.debug=false"));
+    QLoggingCategory::setFilterRules(QStringLiteral("spatialae.*.info=false\n*.debug=false"));
     const QStringList args = app.arguments();
     const auto option = [&](const char *name) {
         const qsizetype i = args.indexOf(QLatin1String(name));
         return i > 0 && i + 1 < args.size() ? args[i + 1] : QString();
     };
-    const QString comps = QStringLiteral(RAF3D_AE_COMPS_DIR);
+    const QString comps = QStringLiteral(SPATIALAE_AE_COMPS_DIR);
     QList<int> sizes;
     for (const QString &n : (option("--layers").isEmpty() ? QStringLiteral("50,200,1000") : option("--layers")).split(u','))
         sizes << std::clamp(n.toInt(), 10, 5000);

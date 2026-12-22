@@ -2,7 +2,7 @@
 //
 // The "ae*" cases rebuild channels from the key data After Effects 26.3
 // reported (tests/fixtures/ae-measurements/results5.json, from probe5.jsx)
-// and compare RAF's samples with AE's valueAtTime() at 61 times each,
+// and compare SpatialAe's samples with AE's valueAtTime() at 61 times each,
 // including before the first and after the last key.
 
 #include "Animation/Animation.h"
@@ -18,14 +18,14 @@
 
 #include <cmath>
 
-using namespace raf3d;
-using namespace raf3d::anim;
+using namespace spatialae;
+using namespace spatialae::anim;
 
 namespace {
 
 QJsonObject loadResults()
 {
-    QFile file(QString::fromUtf8(RAF3D_AE_FIXTURES_DIR) + QStringLiteral("/results5.json"));
+    QFile file(QString::fromUtf8(SPATIALAE_AE_FIXTURES_DIR) + QStringLiteral("/results5.json"));
     if (!file.open(QIODevice::ReadOnly))
         return {};
     return QJsonDocument::fromJson(file.readAll()).object();
@@ -134,7 +134,7 @@ Keyframe key(double time, double value, Interpolation in = Interpolation::Linear
 
 } // namespace
 
-Q_DECLARE_METATYPE(raf3d::anim::ChannelKind)
+Q_DECLARE_METATYPE(spatialae::anim::ChannelKind)
 
 class TestAnimSampling : public QObject
 {
@@ -161,7 +161,7 @@ private:
             QVERIFY(!s.unverified);
             const double diff = maxDifference(s.value, expected);
             worst = std::max(worst, diff);
-            QVERIFY2(diff <= tolerance, qPrintable(QStringLiteral("%1 at t=%2: RAF %3, AE %4")
+            QVERIFY2(diff <= tolerance, qPrintable(QStringLiteral("%1 at t=%2: SpatialAe %3, AE %4")
                                                        .arg(name)
                                                        .arg(t)
                                                        .arg(describe(s.value), describe(expected))));
@@ -236,13 +236,13 @@ private slots:
         for (const QJsonValue &sv : property[QStringLiteral("samples")].toArray()) {
             const double t = sv[QStringLiteral("t")].toDouble();
             const Value ae = valueFrom(sv[QStringLiteral("v")]);
-            const Value raf = sampleChannel(channel, t).value;
+            const Value spatial = sampleChannel(channel, t).value;
             const math::Quat qa = math::quatFromEulerDegrees({ae.v[0], ae.v[1], ae.v[2]}, math::EulerOrder::XYZ);
-            const math::Quat qr = math::quatFromEulerDegrees({raf.v[0], raf.v[1], raf.v[2]}, math::EulerOrder::XYZ);
+            const math::Quat qr = math::quatFromEulerDegrees({spatial.v[0], spatial.v[1], spatial.v[2]}, math::EulerOrder::XYZ);
             QVERIFY2(math::fuzzySameRotation(qa, qr, 1e-9),
-                     qPrintable(QStringLiteral("t=%1: RAF %2, AE %3").arg(t).arg(describe(raf), describe(ae))));
-            QVERIFY2(maxDifference(raf, ae) < 1e-6,
-                     qPrintable(QStringLiteral("angles t=%1: RAF %2, AE %3").arg(t).arg(describe(raf), describe(ae))));
+                     qPrintable(QStringLiteral("t=%1: SpatialAe %2, AE %3").arg(t).arg(describe(spatial), describe(ae))));
+            QVERIFY2(maxDifference(spatial, ae) < 1e-6,
+                     qPrintable(QStringLiteral("angles t=%1: SpatialAe %2, AE %3").arg(t).arg(describe(spatial), describe(ae))));
         }
     }
 
@@ -271,7 +271,7 @@ private slots:
         }
     }
 
-    // AE applies an expression only when it has no error; RAF uses AE's own
+    // AE applies an expression only when it has no error; SpatialAe uses AE's own
     // values for the times AE evaluated and flags every other time.
     void aeExpressionState()
     {

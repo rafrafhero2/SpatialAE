@@ -6,9 +6,9 @@
 
 #include <limits>
 
-Q_DECLARE_METATYPE(raf3d::math::Transform)
+Q_DECLARE_METATYPE(spatialae::math::Transform)
 
-using namespace raf3d::math;
+using namespace spatialae::math;
 
 namespace {
 

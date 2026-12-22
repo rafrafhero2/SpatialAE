@@ -1,17 +1,17 @@
 #pragma once
 
-// Notices changes made in After Effects and brings RAF 3D's read of the
+// Notices changes made in After Effects and brings SpatialAe's read of the
 // comp up to date by reading only what changed (docs/sync.md).
 //
 // After Effects has no change notification. The watcher polls ae.compState
-// (one fingerprint per layer) on a timer, compares with the comp RAF 3D last
+// (one fingerprint per layer) on a timer, compares with the comp SpatialAe last
 // read (sync::planSync), reads the changed layers (ae.readComp "layerIds")
 // and merges them (sync::mergeLayerRead). The poll interval adapts so that
 // answering takes at most about 5 % of AE's main thread: 20 times the time
 // AE needed for the last answer, at least kMinIntervalMs; host_busy doubles
 // it up to kMaxIntervalMs.
 //
-// The watcher never writes. It is paused while RAF 3D reads or commits, and
+// The watcher never writes. It is paused while SpatialAe reads or commits, and
 // every answer is checked against a generation number, so an answer about
 // an older read is ignored.
 
@@ -25,11 +25,11 @@
 
 #include <functional>
 
-namespace raf3d::ipc {
+namespace spatialae::ipc {
 struct Message;
 }
 
-namespace raf3d::ae {
+namespace spatialae::ae {
 
 class AeRouter;
 
@@ -43,7 +43,7 @@ public:
     static constexpr int kLoadFactor = 20; // interval = 20 x AE time: <= 5 % of its main thread
     static constexpr int kTimeoutMs = 10000;
 
-    // `known` returns RAF 3D's last read of the comp (null before any).
+    // `known` returns SpatialAe's last read of the comp (null before any).
     using KnownProvider = std::function<const sync::AeCompSnapshot *()>;
     AeCompWatcher(AeRouter *router, KnownProvider known, QObject *parent = nullptr);
 
@@ -54,7 +54,7 @@ public:
     // Paused: no requests; answers in flight are dropped.
     void setPaused(bool paused);
     [[nodiscard]] bool paused() const { return m_paused; }
-    // RAF 3D read the comp again (or changed what it knows): answers to
+    // SpatialAe read the comp again (or changed what it knows): answers to
     // requests made before are dropped.
     void knownChanged();
     // Polls at once instead of waiting for the timer.
@@ -67,11 +67,11 @@ public:
 
 signals:
     // Every ae.compState answer (for the active comp, the project, ...).
-    void stateRead(const raf3d::sync::AeCompState &state, const raf3d::sync::AeSyncPlan &plan);
+    void stateRead(const spatialae::sync::AeCompState &state, const spatialae::sync::AeSyncPlan &plan);
     // The changed layers were read and merged: `data` is the whole comp,
     // ready for sync::parseAeComp, as if it had been read in full.
     void updated(const QJsonObject &data, const QString &reason);
-    // RAF 3D should read the whole comp (many changes, another comp, or a
+    // SpatialAe should read the whole comp (many changes, another comp, or a
     // partial read that did not fit).
     void fullReadNeeded(qint64 compId, const QString &reason);
     // A poll or partial read failed (`code` as in the protocol).
@@ -98,4 +98,4 @@ private:
     qint64 m_partialReads = 0;
 };
 
-} // namespace raf3d::ae
+} // namespace spatialae::ae

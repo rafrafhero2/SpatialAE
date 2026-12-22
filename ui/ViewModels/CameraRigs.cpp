@@ -20,9 +20,9 @@
 #include <cmath>
 #include <optional>
 
-Q_LOGGING_CATEGORY(lcRigs, "raf3d.camera")
+Q_LOGGING_CATEGORY(lcRigs, "spatialae.camera")
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 using camera::CameraBookmark;
 using camera::CameraRig;
@@ -1071,7 +1071,7 @@ void CameraRigs::flush()
     // saving would replace the other comps' rigs with nothing.
     const auto notSaved = [&](const QString &why) {
         qCWarning(lcRigs, "camera rigs not saved to %s: %s", qUtf8Printable(m_storagePath), qUtf8Printable(why));
-        const QString problem = tr("Camera rigs are not saved: %1. RAF 3D keeps trying.").arg(why);
+        const QString problem = tr("Camera rigs are not saved: %1. SpatialAe keeps trying.").arg(why);
         if (problem != m_saveProblem) {
             m_saveProblem = problem;
             emit storageProblemChanged();
@@ -1402,4 +1402,4 @@ camera::PathKeys CameraRigs::bakeKeys(const CameraRig &rig, double first, double
         rig.depthOfField, context, first, last);
 }
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

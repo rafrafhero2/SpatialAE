@@ -13,7 +13,7 @@
 #include <functional>
 #include <optional>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 class SceneViewModel;
 
@@ -29,7 +29,7 @@ class SceneViewModel;
 // never switched on by itself.
 //
 // The plane, the sharp range, peaking and the blur map are viewport aids. The
-// blur in them is an estimate (camera::estimatedBlur); RAF 3D never shows
+// blur in them is an estimate (camera::estimatedBlur); SpatialAe never shows
 // After Effects' rendered depth of field and says so where they are shown.
 class FocusTools final : public QObject
 {
@@ -154,7 +154,7 @@ private:
     [[nodiscard]] bool planeVisible() const { return m_shown.plane || m_pickMode == QLatin1String("focus"); }
     [[nodiscard]] std::optional<Subject> selectedSubject(QString *why) const;
     // The subject's depth from the target camera at comp time `seconds`;
-    // `asRead`: an expression RAF 3D does not evaluate is involved.
+    // `asRead`: an expression SpatialAe does not evaluate is involved.
     [[nodiscard]] std::optional<double> depthAt(const Target &camera, const Subject &subject, double seconds,
                                                 bool *asRead = nullptr) const;
     [[nodiscard]] std::optional<double> depthNow(const Subject &subject) const;
@@ -182,4 +182,4 @@ private:
     viewport::VertexList m_lines, m_fills;
 };
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

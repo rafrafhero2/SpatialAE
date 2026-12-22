@@ -6,7 +6,7 @@
 
 #include <qt_windows.h>
 
-namespace raf3d::app {
+namespace spatialae::app {
 
 namespace {
 std::atomic_bool g_dialogsEnabled{true};
@@ -34,4 +34,4 @@ void showFatalError(const QString &title, const QString &message)
                 MB_OK | MB_ICONERROR | MB_TASKMODAL);
 }
 
-} // namespace raf3d::app
+} // namespace spatialae::app

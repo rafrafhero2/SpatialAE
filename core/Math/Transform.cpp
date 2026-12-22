@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace raf3d::math {
+namespace spatialae::math {
 
 namespace {
 
@@ -82,4 +82,4 @@ bool fuzzyEqual(const Transform &a, const Transform &b, double epsilon)
            fuzzyEqual(a.scale, b.scale, epsilon) && fuzzyEqual(a.pivot, b.pivot, epsilon);
 }
 
-} // namespace raf3d::math
+} // namespace spatialae::math

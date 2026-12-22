@@ -10,7 +10,7 @@
 #endif
 #include <windows.h>
 
-namespace raf3d::ipc::win {
+namespace spatialae::ipc::win {
 
 // ---------------------------------------------------------------------------
 // One connection: wires the session to the request queue.
@@ -222,7 +222,7 @@ void PipeClient::stop(const std::string &reason)
         if (m_status.state == LinkState::Stopped)
             return;
     }
-    failQueued("RAF 3D stopped the connection");
+    failQueued("SpatialAe stopped the connection");
     setStatus(LinkState::Stopped, reason);
 }
 
@@ -317,12 +317,12 @@ void PipeClient::runListening()
     void *pipe = createPrivatePipe(m_config.pipeName, error);
     if (!pipe) {
         log("cannot wait for the panel: " + error);
-        setStatus(LinkState::Stopped, error + " (is another RAF 3D running?)");
+        setStatus(LinkState::Stopped, error + " (is another SpatialAe running?)");
         return;
     }
     const HANDLE connectEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     std::string lastLogged;
-    setStatus(LinkState::Searching, "waiting for the RAF 3D panel in After Effects");
+    setStatus(LinkState::Searching, "waiting for the SpatialAe panel in After Effects");
     for (;;) {
         OVERLAPPED ov{};
         ov.hEvent = connectEvent;
@@ -385,7 +385,7 @@ void PipeClient::runListening()
         if (WaitForSingleObject(m_stopEvent, 0) == WAIT_OBJECT_0)
             break;
         setStatus(LinkState::Searching,
-                  problem.empty() ? "waiting for the RAF 3D panel in After Effects" : problem);
+                  problem.empty() ? "waiting for the SpatialAe panel in After Effects" : problem);
         if (problem != lastLogged && !problem.empty()) {
             log("not connected: " + problem);
             lastLogged = problem;
@@ -415,8 +415,8 @@ void PipeClient::run()
                         FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
         if (pipe == INVALID_HANDLE_VALUE) {
             const DWORD err = GetLastError();
-            problem = err == ERROR_FILE_NOT_FOUND ? "After Effects is not running, or the RAF 3D plug-in is not loaded"
-                      : err == ERROR_PIPE_BUSY    ? "After Effects is already connected to another RAF 3D window"
+            problem = err == ERROR_FILE_NOT_FOUND ? "After Effects is not running, or the SpatialAe plug-in is not loaded"
+                      : err == ERROR_PIPE_BUSY    ? "After Effects is already connected to another SpatialAe window"
                       : err == ERROR_ACCESS_DENIED
                           ? "access denied to the After Effects pipe (After Effects runs as another user or elevated)"
                           : "could not open the pipe: " + win32ErrorText(err);
@@ -451,4 +451,4 @@ void PipeClient::run()
     }
 }
 
-} // namespace raf3d::ipc::win
+} // namespace spatialae::ipc::win

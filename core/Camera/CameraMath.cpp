@@ -3,7 +3,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace raf3d::camera {
+namespace spatialae::camera {
 
 namespace {
 
@@ -99,4 +99,4 @@ Mat4 perspectiveProjection(double zoom, const CompFrame &comp, double nearPlane,
     return p;
 }
 
-} // namespace raf3d::camera
+} // namespace spatialae::camera

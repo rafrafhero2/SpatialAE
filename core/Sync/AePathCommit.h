@@ -4,7 +4,7 @@
 // keyframe edits on an After Effects two-node camera: Position and Point of
 // Interest keys with spatial tangents and temporal ease, and Zoom and Z
 // Rotation keys when the path animates them. After Effects then plays the
-// path exactly as RAF 3D previewed it (both sample the same keys).
+// path exactly as SpatialAe previewed it (both sample the same keys).
 //
 // The edits go through AeEditSession like any other: pending until Commit,
 // one undo step, verified after the commit.
@@ -19,7 +19,7 @@
 #include <QtCore/QList>
 #include <QtCore/QStringList>
 
-namespace raf3d::sync {
+namespace spatialae::sync {
 
 struct AePathKeyEdit
 {
@@ -41,4 +41,4 @@ struct AePathCommitPlan
 AePathCommitPlan planPathOnCamera(const AeEditSession &session, qint64 layerId, const camera::PathKeys &keys,
                                   bool replaceInRange);
 
-} // namespace raf3d::sync
+} // namespace spatialae::sync

@@ -5,7 +5,7 @@
     {
       "name": "windows-msvc",
       "displayName": "Windows MSVC x64 (Ninja Multi-Config)",
-      "description": "Run from a Visual Studio x64 developer environment (scripts/build.ps1 sets one up). Qt is located through the RAF3D_QT_ROOT environment variable.",
+      "description": "Run from a Visual Studio x64 developer environment (scripts/build.ps1 sets one up). Qt is located through the SPATIALAE_QT_ROOT environment variable.",
       "generator": "Ninja Multi-Config",
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {

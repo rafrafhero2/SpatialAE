@@ -1,14 +1,33 @@
-# raf3d_ui: the QML module "RAF3D.UI" plus the C++ view models it binds to.
+# spatialae_ui: the QML module "SpatialAe.UI" plus the C++ view models it binds to.
 #
 # QML owns presentation only. Authoritative state lives in C++ (core) and is
 # reached exclusively through the view models in ViewModels/.
 
-qt_add_library(raf3d_ui STATIC)
+qt_add_library(spatialae_ui STATIC)
 
-set(RAF3D_QML_FILES
+set(SPATIALAE_QML_FILES
     qml/Main.qml
     qml/Theme/Theme.qml
     qml/Components/PanelFrame.qml
+    qml/Controls/FieldBackground.qml
+    qml/Controls/MenuBackground.qml
+    qml/Controls/StyledBusyIndicator.qml
+    qml/Controls/StyledButton.qml
+    qml/Controls/StyledButtonBox.qml
+    qml/Controls/StyledCheckBox.qml
+    qml/Controls/StyledComboBox.qml
+    qml/Controls/StyledDialog.qml
+    qml/Controls/StyledMenu.qml
+    qml/Controls/StyledMenuBar.qml
+    qml/Controls/StyledMenuItem.qml
+    qml/Controls/StyledMenuSeparator.qml
+    qml/Controls/StyledScrollBar.qml
+    qml/Controls/StyledScrollView.qml
+    qml/Controls/StyledSlider.qml
+    qml/Controls/StyledSwitch.qml
+    qml/Controls/StyledTabButton.qml
+    qml/Controls/StyledTextArea.qml
+    qml/Controls/StyledTextField.qml
     qml/Components/ToolbarButton.qml
     qml/Components/EmptyState.qml
     qml/Components/CrashNotice.qml
@@ -18,7 +37,6 @@ set(RAF3D_QML_FILES
     qml/Components/Icon.qml
     qml/Components/StatusDot.qml
     qml/Components/Tag.qml
-    qml/Components/ShortcutMenuItem.qml
     qml/Components/CommandAction.qml
     qml/Components/CommandKeys.qml
     qml/Components/Keymap.qml
@@ -45,7 +63,7 @@ set(RAF3D_QML_FILES
 # Files live in sub-folders on disk for organization, but are flattened into
 # the module root in resources so every file can use every other type without
 # extra imports.
-foreach(qml_file IN LISTS RAF3D_QML_FILES)
+foreach(qml_file IN LISTS SPATIALAE_QML_FILES)
     get_filename_component(qml_name "${qml_file}" NAME)
     set_source_files_properties("${qml_file}" PROPERTIES QT_RESOURCE_ALIAS "${qml_name}")
 endforeach()
@@ -53,15 +71,16 @@ endforeach()
 set_source_files_properties(qml/Theme/Theme.qml qml/Components/Keymap.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 set_source_files_properties(qml/Shaders/focusassist.frag PROPERTIES QT_RESOURCE_ALIAS "focusassist.frag")
+set_source_files_properties(qml/Images/logo.png PROPERTIES QT_RESOURCE_ALIAS "logo.png")
 
-qt_add_qml_module(raf3d_ui
-    URI RAF3D.UI
+qt_add_qml_module(spatialae_ui
+    URI SpatialAe.UI
     VERSION 1.0
-    CLASS_NAME RAF3D_UIPlugin
-    # Must end in the URI path (RAF3D/UI) so qmllint/qmlls can resolve it.
-    OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/qml/RAF3D/UI"
-    QML_FILES ${RAF3D_QML_FILES}
-    RESOURCES qml/Shaders/focusassist.frag
+    CLASS_NAME SpatialAe_UIPlugin
+    # Must end in the URI path (SpatialAe/UI) so qmllint/qmlls can resolve it.
+    OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/qml/SpatialAe/UI"
+    QML_FILES ${SPATIALAE_QML_FILES}
+    RESOURCES qml/Shaders/focusassist.frag qml/Images/logo.png
     SOURCES
         ViewModels/AppSettings.cpp
         ViewModels/AppSettings.h
@@ -108,7 +127,7 @@ qt_add_qml_module(raf3d_ui
         Viewport/DrawingGeometry.h
 )
 
-target_include_directories(raf3d_ui
+target_include_directories(spatialae_ui
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
     # Generated type registrations include view-model headers by file name.
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/ViewModels" "${CMAKE_CURRENT_SOURCE_DIR}/Viewport")
@@ -116,17 +135,17 @@ target_include_directories(raf3d_ui
 # Model files are read with Qt Quick 3D's asset importer (private API, the
 # one behind its RuntimeLoader): ModelNode, docs/textured-view.md.
 
-target_link_libraries(raf3d_ui
+target_link_libraries(spatialae_ui
     PUBLIC
-        raf3d::core
-        raf3d::ae_link
-        raf3d::viewport
+        spatialae::core
+        spatialae::ae_link
+        spatialae::viewport
         Qt6::Gui
         Qt6::Qml
         Qt6::Quick
         Qt6::Quick3D
     PRIVATE
-        raf3d::compile_options
+        spatialae::compile_options
         Qt6::Network
         Qt6::Quick3DPrivate
         Qt6::Quick3DAssetImportPrivate

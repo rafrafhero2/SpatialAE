@@ -3,7 +3,7 @@
 Target host: **After Effects 26.3** (AfterFX.exe file version 26.3, Windows x64).
 SDK: **After Effects Plug-in SDK 27.0.0 for Windows**. It is not part of this
 repository: Adobe distributes it separately under its own license. Point
-CMake at it with `RAF3D_AE_SDK_DIR` (the SDK's `Examples` folder).
+CMake at it with `SPATIALAE_AE_SDK_DIR` (the SDK's `Examples` folder).
 
 Sources:
 - the SDK headers in `Examples/Headers`;
@@ -25,7 +25,7 @@ The raw log is
 - A plug-in built with SDK 27.0.0 headers and MSVC 2022 loaded in AE 26.3.
 - Its entry point was called once at launch, with `major_version` 126 and
   `minor_version` 3.
-- It acquired every suite version RAF 3D needs.
+- It acquired every suite version SpatialAe needs.
 
 - **Compatibility depends on suites, not on one global version.**
   - An AEGP's PiPL declares only kind `AEGP`, a name, a category, a version and
@@ -39,13 +39,13 @@ The raw log is
 - **The headers keep every older suite version.** Old versions live in
   `AE_GeneralPlugOld.h`. So a plug-in built with 27.0 headers can ask for any
   version AE 26.3 has.
-- **Every suite RAF 3D needs was frozen in AE 24.4 or earlier** and is
+- **Every suite SpatialAe needs was frozen in AE 24.4 or earlier** and is
   available in AE 26.3 (verified, table below).
 - **Toolchain matches.** The samples use Visual Studio 2022 (toolset v143),
-  x64, the dynamic CRT, and the defines `MSWindows;WIN32;_WINDOWS`. RAF 3D
+  x64, the dynamic CRT, and the defines `MSWindows;WIN32;_WINDOWS`. SpatialAe
   already builds with MSVC 2022.
 
-## Suites RAF 3D needs
+## Suites SpatialAe needs
 
 All available in AE 26.3 (verified by acquiring each).
 
@@ -71,7 +71,7 @@ All available in AE 26.3 (verified by acquiring each).
 The headers and the online changelog disagree on recent suites. AE 26.3
 settles it:
 
-| Suite | Header | Online "what's new" | In AE 26.3 | Needed by RAF 3D |
+| Suite | Header | Online "what's new" | In AE 26.3 | Needed by SpatialAe |
 | --- | --- | --- | --- | --- |
 | Comp Suite 13 (value 27), adds parametric mesh layers | "frozen in AE 26.3" | listed under 26.5 | **available** | no: use 12 |
 | Stream Suite 7 (value 12), adds layer-parameter render stage | no note | listed under 26.5 | **missing** | no: use 6 |
@@ -93,7 +93,7 @@ Rules that follow from this:
 
 - **Do not use Stream Suite 7** while AE 26.3 is supported.
 
-- RAF 3D requests only the versions in the table above and treats a missing
+- SpatialAe requests only the versions in the table above and treats a missing
   suite as an error it reports, never a crash.
 - **27.0-only features do not apply.**
   - `PF_OutFlag2_STRINGS_ARE_UTF8` is for effects and only in AE Beta.
@@ -147,11 +147,11 @@ The proof-of-concept AEGP and the integration capability matrix are in
 [ae-integration-capabilities.md](ae-integration-capabilities.md).
 
 
-`plugins/after-effects` builds `RAF3D_SuiteProbe.aex`.
+`plugins/after-effects` builds `SpatialAe_SuiteProbe.aex`.
 
 - **What it does.** At launch it tries to acquire each of the 146 suite
   versions declared in the SDK headers, releases them at once, and writes the
-  results to `%TEMP%\RAF3D\aegp-suite-probe.txt`. It registers no hooks or
+  results to `%TEMP%\SpatialAe\aegp-suite-probe.txt`. It registers no hooks or
   menus and changes no project.
 - **Build check (verified):**
   - compiles with no warnings;
@@ -159,7 +159,7 @@ The proof-of-concept AEGP and the integration capability matrix are in
   - carries the AEGP PiPL;
   - needs only the MSVC runtime.
 - **Run in AE 26.3 (verified):**
-  - AE loaded the probe from `Plug-ins\RAF3D\` and called its entry point
+  - AE loaded the probe from `Plug-ins\SpatialAe\` and called its entry point
     within about 16 s of launch.
   - The results are above.
   - Removing the probe needs AE closed: AEGPs stay loaded for the whole
@@ -170,7 +170,7 @@ The proof-of-concept AEGP and the integration capability matrix are in
 
 ## Build notes
 
-- PiPLTool.exe fails when its arguments contain spaces, as in "RAF 3D".
+- PiPLTool.exe fails when its arguments contain spaces, as in "SpatialAe".
   `plugins/after-effects/cmake/CompilePiPL.cmake` runs it from the build folder
   with relative file names.
 - The probe opts out of Qt's AUTOMOC, which the top-level project enables for

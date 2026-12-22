@@ -17,7 +17,7 @@
 
 #include <functional>
 
-using namespace raf3d::sync;
+using namespace spatialae::sync;
 
 namespace {
 
@@ -27,13 +27,13 @@ constexpr qint64 kCardB = 34;
 constexpr qint64 kRig = 32;
 constexpr qint64 kTitle = 22;
 
-const QJsonObject kProject{{QStringLiteral("name"), QStringLiteral("RAF 3D Read Test.aep")},
-                           {QStringLiteral("path"), QStringLiteral("D:\\AE\\RAF 3D Read Test.aep")}};
+const QJsonObject kProject{{QStringLiteral("name"), QStringLiteral("SpatialAe Read Test.aep")},
+                           {QStringLiteral("path"), QStringLiteral("D:\\AE\\SpatialAe Read Test.aep")}};
 
 // The capture, every record fingerprinted "<id>:0" (comp: "comp:0").
 QJsonObject hdJson()
 {
-    QFile file(QString::fromUtf8(RAF3D_AE_COMPS_DIR) + QStringLiteral("/live-ae26.3-read-test-hd.json"));
+    QFile file(QString::fromUtf8(SPATIALAE_AE_COMPS_DIR) + QStringLiteral("/live-ae26.3-read-test-hd.json"));
     if (!file.open(QIODevice::ReadOnly))
         qFatal("cannot open the HD capture");
     QJsonObject json = QJsonDocument::fromJson(file.readAll()).object();
@@ -154,7 +154,7 @@ private slots:
         const QJsonObject json = hdJson();
         const AeCompState s = state(json);
         QCOMPARE(s.projectOpen, true);
-        QCOMPARE(s.project.name, QStringLiteral("RAF 3D Read Test.aep"));
+        QCOMPARE(s.project.name, QStringLiteral("SpatialAe Read Test.aep"));
         QCOMPARE(s.layerIds.size(), json.value(QStringLiteral("layers")).toArray().size());
         QCOMPARE(s.layerFps[0], layerRecord(json, s.layerIds[0]).value(QStringLiteral("fp")).toString());
         QCOMPARE(s.readMs, 1.5);
@@ -184,7 +184,7 @@ private slots:
         const AeCompSnapshot snap = parse(hdJson());
         const auto p = projectOf(snap.comp);
         QVERIFY(p);
-        QVERIFY(sameProject(p, AeProjectIdentity{QStringLiteral("x"), QStringLiteral("d:\\ae\\raf 3d read test.aep")}));
+        QVERIFY(sameProject(p, AeProjectIdentity{QStringLiteral("x"), QStringLiteral("d:\\ae\\SpatialAe read test.aep")}));
         QVERIFY(!sameProject(p, AeProjectIdentity{p->name, QString()}));
         QVERIFY(sameProject(AeProjectIdentity{QStringLiteral("Untitled Project.aep"), {}},
                             AeProjectIdentity{QStringLiteral("Untitled Project.aep"), {}}));
@@ -275,7 +275,7 @@ private slots:
         // A layer was added meanwhile: the counts disagree.
         page = pageFor(changed(after, [](QJsonArray &l) { l.append(l[0]); }), plan.layerIds);
         QVERIFY(!mergeLayerRead(known, s, page).error.isEmpty());
-        // A layer RAF 3D did not read changed again meanwhile (its known
+        // A layer SpatialAe did not read changed again meanwhile (its known
         // fingerprint is not the one ae.compState reported).
         AeCompState stale = s;
         stale.layerFps[indexOf(after.value(QStringLiteral("layers")).toArray(), kRig)] = QStringLiteral("x");

@@ -1,4 +1,4 @@
-# RAF 3D
+# SpatialAe
 
 A native 3D editor for Adobe After Effects workflows, built with C++20, Qt 6
 (Qt Quick / QML / Qt Quick 3D) and CMake. Windows only for now.
@@ -25,26 +25,26 @@ From PowerShell in the repository root:
 ```
 
 The script loads the MSVC x64 environment (via `vswhere`), finds Qt (from
-`-QtDir`, the `RAF3D_QT_ROOT` environment variable, or the newest
+`-QtDir`, the `SPATIALAE_QT_ROOT` environment variable, or the newest
 `C:\Qt\6.*\msvc2022_64`), configures with the `windows-msvc` preset, builds,
 and with `-Test` runs CTest.
 
 Output:
 
 ```text
-build/windows-msvc/bin/Debug/RAF3D.exe
-build/windows-msvc/bin/Release/RAF3D.exe
+build/windows-msvc/bin/Debug/SpatialAe.exe
+build/windows-msvc/bin/Release/SpatialAe.exe
 ```
 
 The Qt runtime is deployed next to the executable after every build
-(`windeployqt`), so `RAF3D.exe` runs directly from the build folder.
+(`windeployqt`), so `SpatialAe.exe` runs directly from the build folder.
 
 ### Manual CMake
 
 In an *x64 Native Tools Command Prompt for VS 2022*:
 
 ```bat
-set RAF3D_QT_ROOT=C:\Qt\6.10.3\msvc2022_64
+set SPATIALAE_QT_ROOT=C:\Qt\6.10.3\msvc2022_64
 cmake --preset windows-msvc
 cmake --build --preset debug
 ctest --preset debug
@@ -57,13 +57,13 @@ Visual Studio and VS Code (CMake Tools) can open the folder directly and use
 ### Packaging a release folder
 
 ```powershell
-cmake --install build/windows-msvc --config Release --prefix dist/RAF3D
+cmake --install build/windows-msvc --config Release --prefix dist/SpatialAe
 ```
 
 ## Running
 
 ```text
-RAF3D.exe [--verbose] [--log-stderr] [--log-dir <dir>] [--smoke-test [--smoke-screenshot <png>]]
+SpatialAe.exe [--verbose] [--log-stderr] [--log-dir <dir>] [--smoke-test [--smoke-screenshot <png>]]
           [--no-ae-link] [--ae-link-test [--ae-link-soak <seconds>]]
           [--ae-write-test] [--ae-cep-test] [--ae-comp <file>] [--save-ae-comp <file or folder>]
           [--data-dir <dir>]
@@ -71,24 +71,24 @@ RAF3D.exe [--verbose] [--log-stderr] [--log-dir <dir>] [--smoke-test [--smoke-sc
 
 | Option | Effect |
 | --- | --- |
-| `--verbose` | Enable `raf3d.*` debug logging |
+| `--verbose` | Enable `spatialae.*` debug logging |
 | `--log-stderr` | Mirror the log to the console |
 | `--log-dir <dir>` | Write logs somewhere other than the default |
 | `--smoke-test` | Load the UI, wait for a rendered frame, exit 0 on success (used by CTest) |
 | `--no-ae-link` | Do not look for After Effects |
 | `--ae-link-test` | No UI: connect to a running After Effects, exchange test messages, log PASS/FAIL, exit 0 if all passed |
 | `--ae-link-soak <seconds>` | With `--ae-link-test`: keep sending requests for that long, counting disconnects and reconnects |
-| `--ae-write-test` | No UI: commit test edits to the open comp "RAF 3D Write Test" (built by `tests/fixtures/ae-comps/build-write-test.jsx`; refuses any other comp), verify each by reading back, log PASS/FAIL, exit 0 if all passed |
-| `--ae-cep-test` | No UI: read the active comp through the Bridge and through the RAF 3D CEP panel (open in AE), compare, log PASS/FAIL, exit 0 if all passed |
+| `--ae-write-test` | No UI: commit test edits to the open comp "SpatialAe Write Test" (built by `tests/fixtures/ae-comps/build-write-test.jsx`; refuses any other comp), verify each by reading back, log PASS/FAIL, exit 0 if all passed |
+| `--ae-cep-test` | No UI: read the active comp through the Bridge and through the SpatialAe CEP panel (open in AE), compare, log PASS/FAIL, exit 0 if all passed |
 | `--ae-comp <file>` | Show a composition saved with `--save-ae-comp` (offline, no After Effects needed) |
 | `--save-ae-comp <file or folder>` | Save each composition read from After Effects as JSON (in a folder: `<comp name>.json`) |
 | `--smoke-screenshot <png>` | With `--smoke-test`: save the rendered window |
 | `--data-dir <dir>` | Keep camera rigs (`cameras.json`, `native/`) in that folder; also in `--no-ae-link` and smoke-test runs, which otherwise keep none |
 | `--smoke-layer <id>` | With `--smoke-test` and `--ae-comp`: make pending edits (never committed) to that AE layer and leave it selected |
 
-Logs: `%LOCALAPPDATA%\RAF3D\logs` (the 10 most recent runs are kept).
+Logs: `%LOCALAPPDATA%\SpatialAe\logs` (the 10 most recent runs are kept).
 
-The app connects to After Effects when AE is running with `RAF3D_Bridge.aex`
+The app connects to After Effects when AE is running with `SpatialAe_Bridge.aex`
 installed ([plugins/after-effects/README.md](plugins/after-effects/README.md)).
 The connection indicator at the right of the toolbar shows the link; click it
 for the plug-in, CEP panel, live sync and project details and a connection
@@ -114,13 +114,13 @@ timecode says so. Edits at the playhead key keyed properties there. Moving
 the playhead never changes After Effects' time. Ctrl+wheel zooms the
 timeline; clicking a track selects the layer.
 
-When it connects, RAF 3D reads the composition that is active in After Effects
+When it connects, SpatialAe reads the composition that is active in After Effects
 and shows it: layers in the Scene panel, their AE values in the Inspector and
 layers, cameras and lights in the viewport (2D layers, which AE composites
 flat, are drawn in their own color on the comp plane; layer content such as
 text glyphs or footage is shown as its outline, not rendered). **Read Comp** in the toolbar
 (Ctrl+R) reads it again. Values are those at the comp's current time;
-keyframes are listed for editing but not imported as RAF 3D animation yet.
+keyframes are listed for editing but not imported as SpatialAe animation yet.
 Each layer's placement is checked against After Effects' own matrix; the
 Inspector shows the result.
 
@@ -130,14 +130,14 @@ Inspector shows the result.
 | --- | --- |
 | Select | click (Shift or Ctrl+click toggles); drag on empty space for a box (Shift or Ctrl adds); Ctrl+A all; Esc none. In the Scene panel and the Timeline Ctrl+click toggles, Shift+click selects everything from the last clicked layer to this one in the order that panel shows (Ctrl+Shift+click adds the range); both panels show the same selection. **Delete** deletes the selected keyframes, else every selected layer and camera rig in one undo step (children stay where they are, unparented). After Effects layers are deleted by the next Commit (pending, Ctrl+Z undoes); a locked layer is refused. While you type in a field, Delete edits the text |
 | Navigate | Alt+drag orbit, Ctrl+Alt+drag look around, middle-drag pan, wheel or right-drag zoom; F frame selection, A frame all, Home comp view, C look through the camera, double-click frames |
-| Textured view | the Cards / Textured buttons in the viewport toolbar, or Shift+Z. Textured shows a still snapshot of each 3D layer, rendered by After Effects when you first switch and when you click Refresh Textures (needs the current Bridge; not yet tested in After Effects), and 3D models with their materials. File > Import 3D Model (Ctrl+I) adds a `.glb`, `.gltf`, `.obj` or `.fbx` file; it stays in RAF 3D and is not committed. See [docs/textured-view.md](docs/textured-view.md) |
+| Textured view | the Cards / Textured buttons in the viewport toolbar, or Shift+Z. Textured shows a still snapshot of each 3D layer, rendered by After Effects when you first switch and when you click Refresh Textures (needs the current Bridge; not yet tested in After Effects), and 3D models with their materials. File > Import 3D Model (Ctrl+I) adds a `.glb`, `.gltf`, `.obj` or `.fbx` file; it stays in SpatialAe and is not committed. See [docs/textured-view.md](docs/textured-view.md) |
 | Cameras | the camera switcher (or N / Shift+N) looks through the free view, an After Effects camera or a camera rig. Navigating while looking through an AE camera leaves it: the AE camera is never moved |
-| Focus | Shift+F (or the focus button) opens the Focus panel for the camera or rig looked through: click to focus (Ctrl+Shift+F), focus on the selected layer, rack focus between two subjects, keep a moving layer in focus. The focus plane, sharp range, peaking (Shift+P) and blur map are viewport aids based on an estimate; RAF 3D never shows After Effects' rendered depth of field. See docs/focus.md. Focus keys are not yet tested in After Effects |
-| Camera rigs | Camera > New Free / Orbit / Advanced Rig (or + under "Camera Rigs" in the Scene panel) makes a RAF 3D camera from the current view. Navigating steers the rig looked through (Free: look around, move, fly; Orbit: circle its target, move the target, change the distance; Advanced: swing the boom, truck and pedestal, Ctrl+Alt+drag turns the head); arrow keys and Page Up/Down fly it (Shift: 10×). Click a rig in the Scene panel (or look through it) to edit it in the Inspector: mode (Free, Orbit, Advanced or Motion Path), target (a point, or a layer: the rig is placed where the layer is; aim again to follow it), look-at, every value, the lens (zoom, angle of view, focal length) and depth of field (focus distance, aperture). Rigs are drawn in teal (Motion Path rigs in amber). A rig is one layer in the Scene panel and the Timeline, kept per comp in `%LOCALAPPDATA%\RAF3D`. Azimuth, Elevation, Head Pan, Head Tilt and Roll show turns and degrees (`2x 45.0°`). Every rig change is undone by Ctrl+Z, in turn with AE edits. **Commit** makes After Effects layers from it (Root, control nulls and a camera; one camera for a Motion Path rig) with every key, in one AE undo step. RAF 3D hides those layers and keeps showing the rig; committing a changed rig replaces them, and deleting the rig deletes them with the next Commit. Changes you make in After Effects to these layers are lost when the rig is committed again. Not yet tested in After Effects |
+| Focus | Shift+F (or the focus button) opens the Focus panel for the camera or rig looked through: click to focus (Ctrl+Shift+F), focus on the selected layer, rack focus between two subjects, keep a moving layer in focus. The focus plane, sharp range, peaking (Shift+P) and blur map are viewport aids based on an estimate; SpatialAe never shows After Effects' rendered depth of field. See docs/focus.md. Focus keys are not yet tested in After Effects |
+| Camera rigs | Camera > New Free / Orbit / Advanced Rig (or + under "Camera Rigs" in the Scene panel) makes a SpatialAe camera from the current view. Navigating steers the rig looked through (Free: look around, move, fly; Orbit: circle its target, move the target, change the distance; Advanced: swing the boom, truck and pedestal, Ctrl+Alt+drag turns the head); arrow keys and Page Up/Down fly it (Shift: 10×). Click a rig in the Scene panel (or look through it) to edit it in the Inspector: mode (Free, Orbit, Advanced or Motion Path), target (a point, or a layer: the rig is placed where the layer is; aim again to follow it), look-at, every value, the lens (zoom, angle of view, focal length) and depth of field (focus distance, aperture). Rigs are drawn in teal (Motion Path rigs in amber). A rig is one layer in the Scene panel and the Timeline, kept per comp in `%LOCALAPPDATA%\SpatialAe`. Azimuth, Elevation, Head Pan, Head Tilt and Roll show turns and degrees (`2x 45.0°`). Every rig change is undone by Ctrl+Z, in turn with AE edits. **Commit** makes After Effects layers from it (Root, control nulls and a camera; one camera for a Motion Path rig) with every key, in one AE undo step. SpatialAe hides those layers and keeps showing the rig; committing a changed rig replaces them, and deleting the rig deletes them with the next Commit. Changes you make in After Effects to these layers are lost when the rig is committed again. Not yet tested in After Effects |
 | Apply a rig to an AE camera | in the Inspector ("After Effects camera": pick a camera, Apply), Camera > Apply Rig to AE Camera, or the rig's Scene panel menu: the AE camera's Position, Point of Interest (two-node), X/Y/Z Rotation and Zoom are set so it sees what the rig sees at the playhead. They are pending edits (Orientation is kept; all or nothing when a property cannot be changed); Commit writes them, Ctrl+Z undoes them |
 | Motion paths and animation presets | A rig's Motion Path mode makes it follow a 3D spline. An **animation preset** (Orbit, Dolly In/Out, Truck, Pedestal, Crane, Dolly Zoom, Flyover, Spiral; in the Inspector, the Scene panel's +, or Camera > New Rig from Animation Preset) gives the selected rig a motion path from where it is at the playhead (amount and duration set in the Inspector; a path never runs past the comp's end). Preview looks through the rig and plays it; nothing reaches After Effects. The path is drawn in amber: points, Bezier handles (drag them; Ctrl+drag breaks a pair) and the point of interest; the Inspector sets timing (constant speed or per-point times, ease out and in), aim (one target, a target per point, or along the path), lens, roll and each point. A keyed **Progress** places the camera along the path instead of its own timing. Its points are keyframes on the rig's Timeline layer (Motion Path): drag, ease, copy eases and delete them like any others. Commit writes the path as one two-node camera with one Position and Point of Interest key per point, with the path's tangents and eases; animation those keys cannot hold (a keyed Progress, for example) becomes one linear key per frame |
 | Rig keyframes | every animatable rig value in the Inspector has a stopwatch (animate it: keys it at the playhead), the key-at-playhead diamond (add or remove a key) and previous / next key arrows. With the stopwatch on, changing the value (typing, dragging, or steering the rig in the viewport) keys it at the playhead, as in After Effects. Keys are linear until eased |
-| Timeline keys | twirl a layer or a rig open to see its animated properties, one row of keys each. Click a key to select it (Shift adds, Ctrl toggles); drag across empty lanes selects keys inside a box; drag a key to retime the selected keys by whole frames; drag a rig's bar to move it, its edges to trim it; Alt+wheel, Ctrl+wheel, a pinch or the slider zoom time; F9 Easy Ease, Shift+F9 Ease In, Ctrl+Shift+F9 Ease Out, Ctrl+Alt+H Hold; Ctrl+C / Ctrl+V copy and paste keys at the playhead; Delete deletes them. **U** (as in After Effects) twirls open the selected layers and rigs to show their keyframed properties, or every layer and rig when nothing is selected; U again closes them. After Effects keys are edited as pending edits (their other eases, tangents, flags and expressions are kept); rig keys are RAF 3D's own |
+| Timeline keys | twirl a layer or a rig open to see its animated properties, one row of keys each. Click a key to select it (Shift adds, Ctrl toggles); drag across empty lanes selects keys inside a box; drag a key to retime the selected keys by whole frames; drag a rig's bar to move it, its edges to trim it; Alt+wheel, Ctrl+wheel, a pinch or the slider zoom time; F9 Easy Ease, Shift+F9 Ease In, Ctrl+Shift+F9 Ease Out, Ctrl+Alt+H Hold; Ctrl+C / Ctrl+V copy and paste keys at the playhead; Delete deletes them. **U** (as in After Effects) twirls open the selected layers and rigs to show their keyframed properties, or every layer and rig when nothing is selected; U again closes them. After Effects keys are edited as pending edits (their other eases, tangents, flags and expressions are kept); rig keys are SpatialAe's own |
 | Graph Editor | Shift+F3 or the Timeline's Graph Editor button: the Value or Speed graph of the selected keys' properties (or click property names in the Timeline; Ctrl+click adds), colour-coded per dimension and fitted to the height. Drag a selected key's handle to set its influence (sideways) and speed (up and down); Shift locks to the direction moved first; Ctrl keeps both sides' speeds equal; a handle within a few pixels of zero speed (the Speed graph's zero line, or level with its key in the Value graph) snaps to exactly zero (Alt: no snapping); a readout shows influence and speed. One-click Linear, Easy Ease, Ease In, Ease Out and Hold, the Snappy Pop, Smooth Settle and Strong Overshoot presets, and Copy / Paste Ease (Shift+C / Shift+V, also between different properties). Edits are After Effects' own temporal eases (speed and influence per side), so they commit as shown. Motion-path (spatial) eases are shaped in the Speed graph; Orientation eases are shown, not edited |
 | Offset nulls | moving a camera or null at a time between two of its Position keys (viewport or Inspector) does not key it: a new 3D null, parented above it, gets eased keys at the two neighbouring keys (no offset) and at the playhead (the move), as editors do by hand for continuous motion. Doing it again on that null nests another one. Off in Preferences > Animation |
 | Bookmarks | Ctrl+B saves the view; 1 to 9 go back to it; the bookmark button lists, renames, updates and deletes them. Rigs and bookmarks are kept per comp |
@@ -156,7 +156,7 @@ and scale in X and Y. Locked layers and expression-driven properties are
 left unchanged and the viewport says why.
 
 **Feedback.** Help > Send Feedback (or the speech bubble in the status bar)
-sends a bug report, an idea or a question from inside RAF 3D. Name and email
+sends a bug report, an idea or a question from inside SpatialAe. Name and email
 are optional; the dialog shows the diagnostic info it adds, which can be left
 out. See docs/feedback.md.
 
@@ -184,7 +184,7 @@ increases), Shift for 10x, Ctrl for 0.1x, kept within the property's range.
 The preview follows about 30 times a second, release applies the exact
 final value, a whole drag is one Undo step, and Escape during the drag puts
 it back; a click without dragging types instead. Light type, camera type
-and falloff cannot be changed from RAF 3D. ◇/◆ adds
+and falloff cannot be changed from SpatialAe. ◇/◆ adds
 or removes a keyframe at the current time; the Keyframes section sets each
 key's interpolation, applies Easy Ease or deletes it; Parent picks a new
 parent, keeping either the layer's values or its place. A property with
@@ -192,7 +192,7 @@ keyframes gets a keyframe at the current time, as in AE. Edits stay pending
 (marked "edited", shown in the viewport as a preview) and After Effects is
 not touched until **Commit** (Ctrl+Enter): then they are written as one
 step in AE's Edit > Undo history, the comp is read back and compared with
-what was asked and with everything RAF 3D did not change, and the Inspector
+what was asked and with everything SpatialAe did not change, and the Inspector
 reports the result. **Undo** (Ctrl+Z) and **Discard** work on pending edits
 only. Locked layers, expression-driven properties and properties a 2D
 layer does not use cannot be edited. Moving around the viewport never changes
@@ -200,7 +200,7 @@ the project.
 
 **Preferences** (*Edit → Preferences*, Ctrl+,). General: live sync at
 start, how parenting keeps layers. Viewport: grid, parent links, names,
-local axes, snapping steps. Saved in `%LOCALAPPDATA%\RAF3D\settings.ini` as
+local axes, snapping steps. Saved in `%LOCALAPPDATA%\SpatialAe\settings.ini` as
 they change (test runs save nothing).
 
 **Keyboard shortcuts** ([docs/shortcuts.md](docs/shortcuts.md)). *Edit →
@@ -209,41 +209,43 @@ does, every command with its keys, and presets: After Effects (the default,
 whose keys this README names), Blender, Autodesk Maya, 3ds Max, Houdini and
 your own.
 
-**Live sync** ([docs/sync.md](docs/sync.md)). While connected, RAF 3D polls
+**Live sync** ([docs/sync.md](docs/sync.md)). While connected, SpatialAe polls
 After Effects for changes and re-reads only the layers that changed, so
 renames, deletions, new layers, reparenting and value changes made in AE
 appear without a refresh (the status bar's *Live sync* says how often; click
-it, or *Sync → Live Sync*, to pause). With no pending edits RAF 3D follows the comp you activate in
+it, or *Sync → Live Sync*, to pause). With no pending edits SpatialAe follows the comp you activate in
 AE. Pending edits stay on their comp: if AE changes something an edit
 touches, the Inspector marks it as a conflict to resolve (*Keep Mine* /
 *Take AE's*) and Commit waits; if the comp or its project goes away, the
 edits are kept as stale until it comes back or you discard them. When AE
 quits, the last read stays on screen with the edits; reconnecting reads
-again. Pending edits are also saved for recovery: closing RAF 3D asks
+again. Pending edits are also saved for recovery: closing SpatialAe asks
 whether to keep them, and the next start offers to restore them.
 
 **CEP panel (optional).** `scripts/install-cep-panel.ps1` installs a small
-After Effects panel (Window > Extensions > RAF 3D). With it open, RAF 3D
+After Effects panel (Window > Extensions > SpatialAe). With it open, SpatialAe
 shows AE's own active camera, and can read (not edit) the project even
 without the Bridge. The connection indicator's details show its state.
+Its **Launch SpatialAe** button starts the SpatialAe.exe that ran last (noted in
+`%LOCALAPPDATA%\SpatialAe\app.json`), else the one in `build/windows-msvc`.
 
-Crash reports: `%LOCALAPPDATA%\RAF3D\crashes`. They stay on the computer; after a
-crash RAF 3D offers to report it ([docs/reliability.md](docs/reliability.md)). Speed:
+Crash reports: `%LOCALAPPDATA%\SpatialAe\crashes`. They stay on the computer; after a
+crash SpatialAe offers to report it ([docs/reliability.md](docs/reliability.md)). Speed:
 [docs/performance.md](docs/performance.md).
 *Help → Open Log Folder* opens the log folder from inside the app.
 
 Standard Qt logging rules also work, for example
-`set QT_LOGGING_RULES=raf3d.*.debug=true`.
+`set QT_LOGGING_RULES=spatialae.*.debug=true`.
 
 ## Viewport prototype
 
-`RAF3D_ViewportPrototype.exe` (built next to `RAF3D.exe`) is the Qt Quick 3D
+`SpatialAe_ViewportPrototype.exe` (built next to `SpatialAe.exe`) is the Qt Quick 3D
 feasibility prototype: picking, selection outlines, transform gizmos, overlays,
 navigation, hierarchy and a scripted benchmark. Findings and the recommended
 viewport strategy: [docs/prototypes/viewport-prototype-report.md](docs/prototypes/viewport-prototype-report.md).
 
 ```powershell
-build\windows-msvc\bin\Release\RAF3D_ViewportPrototype.exe [--smoke-test] [--benchmark <report.md>]
+build\windows-msvc\bin\Release\SpatialAe_ViewportPrototype.exe [--smoke-test] [--benchmark <report.md>]
 ```
 
 ## Licensing
@@ -263,12 +265,12 @@ every license text present).
 ```text
 app/        Executable: startup, command line, crash handling, fatal errors
 core/       UI-independent C++ logic (Qt Core only): SceneData, math, animation, serialization
-ui/         QML module RAF3D.UI: view models (C++) and the QML shell
+ui/         QML module SpatialAe.UI: view models (C++) and the QML shell
 integration/ After Effects link: protocol (std C++), named-pipe transport, Qt-side AeLink,
             router and change watcher, and the CEP panel (cep/)
 tests/      Qt Test unit tests and the application smoke test
-plugins/    After Effects AEGP plug-ins (built when RAF3D_AE_SDK_DIR is set)
-prototypes/ Technical prototypes (viewport feasibility; built when RAF3D_BUILD_PROTOTYPES=ON)
+plugins/    After Effects AEGP plug-ins (built when SPATIALAE_AE_SDK_DIR is set)
+prototypes/ Technical prototypes (viewport feasibility; built when SPATIALAE_BUILD_PROTOTYPES=ON)
 cmake/      Shared CMake modules and templates
 scripts/    Developer scripts
 docs/       Architecture, code style and decision records

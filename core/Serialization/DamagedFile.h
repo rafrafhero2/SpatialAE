@@ -2,7 +2,7 @@
 
 #include <QtCore/QString>
 
-namespace raf3d {
+namespace spatialae {
 
 // Moves a data file that cannot be read out of the way instead of letting
 // the next save replace it: "<file>.damaged-<time>", the newest three kept.
@@ -10,4 +10,4 @@ namespace raf3d {
 // nothing may be written to `path`).
 [[nodiscard]] QString setAsideDamagedFile(const QString &path);
 
-} // namespace raf3d
+} // namespace spatialae

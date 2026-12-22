@@ -7,7 +7,7 @@
 
 #include <cmath>
 
-namespace raf3d::camera {
+namespace spatialae::camera {
 
 using math::Quat;
 using math::Vec3;
@@ -143,7 +143,7 @@ CameraSetupParse cameraSetupFromJson(const QJsonObject &json)
     CameraSetupParse out;
     const int version = json.value(QStringLiteral("version")).toInt(kCameraSetupVersion);
     if (version > kCameraSetupVersion)
-        out.problems << QStringLiteral("saved by a newer RAF 3D (camera setup version %1); read as version %2")
+        out.problems << QStringLiteral("saved by a newer SpatialAe (camera setup version %1); read as version %2")
                             .arg(version)
                             .arg(kCameraSetupVersion);
     QStringList ids;
@@ -292,4 +292,4 @@ QString nextFreeName(const QStringList &taken, const QString &base)
     }
 }
 
-} // namespace raf3d::camera
+} // namespace spatialae::camera

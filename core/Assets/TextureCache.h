@@ -20,7 +20,7 @@
 
 #include <optional>
 
-namespace raf3d::assets {
+namespace spatialae::assets {
 
 class TextureCache
 {
@@ -67,4 +67,4 @@ private:
     quint64 m_counter = 0;
 };
 
-} // namespace raf3d::assets
+} // namespace spatialae::assets

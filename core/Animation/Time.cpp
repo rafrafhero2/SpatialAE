@@ -6,7 +6,7 @@
 #include <limits>
 #include <numeric>
 
-namespace raf3d::anim {
+namespace spatialae::anim {
 
 namespace {
 
@@ -177,4 +177,4 @@ std::optional<qint64> parseTimecode(QStringView text, const FrameRate &rate, boo
     return negative ? -frame : frame;
 }
 
-} // namespace raf3d::anim
+} // namespace spatialae::anim

@@ -45,7 +45,7 @@ PanelFrame {
             visible: root.sceneModel.hasScene
             rightPadding: Theme.spacingSm
             readonly property string projection: root.view.orthographic ? qsTr("orthographic") : qsTr("perspective")
-            text: root.onRig ? qsTr("Camera rig: %1 (RAF 3D only)").arg(root.view.cameraName)
+            text: root.onRig ? qsTr("Camera rig: %1 (SpatialAe only)").arg(root.view.cameraName)
                 : root.view.lookingThrough.length > 0 ? qsTr("Looking through %1 (navigating leaves it)").arg(root.view.lookingThrough)
                 : root.presetName.length > 0 ? qsTr("%1 view, %2").arg(root.presetName).arg(projection)
                 : qsTr("Free view, %1").arg(projection)
@@ -711,17 +711,16 @@ PanelFrame {
                 iconName: root.onRig ? "rig" : "chevronDown"
                 text: root.view.cameraName.length > 0 ? root.view.cameraName : qsTr("Free View")
                 checked: cameraMenu.visible
-                toolTipText: qsTr("Switch cameras: the free view, After Effects cameras (looked through, never moved) and RAF 3D camera rigs%1").arg(Keymap.hint("camera.next"))
+                toolTipText: qsTr("Switch cameras: the free view, After Effects cameras (looked through, never moved) and SpatialAe camera rigs%1").arg(Keymap.hint("camera.next"))
                 onClicked: cameraMenu.visible ? cameraMenu.close() : cameraMenu.popup(cameraButton, 0, cameraButton.height + 4)
 
-                Menu {
+                StyledMenu {
                     id: cameraMenu
-                    width: 320
                     // The cameras go first, in order (a Repeater inside a Menu
                     // does not keep its place among the other items).
                     Instantiator {
                         model: root.view.cameraChoices
-                        delegate: MenuItem {
+                        delegate: StyledMenuItem {
                             required property var modelData
                             text: modelData.kind === "ae" ? qsTr("%1  \u2014 AE camera").arg(modelData.name)
                                 : modelData.kind === "rig" ? (modelData.mode === "path"
@@ -735,12 +734,12 @@ PanelFrame {
                         onObjectAdded: (index, object) => cameraMenu.insertItem(index, object)
                         onObjectRemoved: (index, object) => cameraMenu.removeItem(object)
                     }
-                    MenuSeparator {}
-                    MenuItem { text: qsTr("New Free Rig from This View"); onTriggered: root.newRig("free") }
-                    MenuItem { text: qsTr("New Orbit Rig from This View"); onTriggered: root.newRig("orbit") }
-                    MenuItem { text: qsTr("New Advanced Rig from This View"); onTriggered: root.newRig("advanced") }
-                    MenuSeparator {}
-                    MenuItem {
+                    StyledMenuSeparator {}
+                    StyledMenuItem { text: qsTr("New Free Rig from This View"); onTriggered: root.newRig("free") }
+                    StyledMenuItem { text: qsTr("New Orbit Rig from This View"); onTriggered: root.newRig("orbit") }
+                    StyledMenuItem { text: qsTr("New Advanced Rig from This View"); onTriggered: root.newRig("advanced") }
+                    StyledMenuSeparator {}
+                    StyledMenuItem {
                         text: qsTr("Show Rig in Inspector")
                         enabled: root.onRig
                         onTriggered: root.view.rigs.selectedRig = root.view.activeRig
@@ -810,7 +809,7 @@ PanelFrame {
                                     font.family: Theme.monoFamily
                                     font.pixelSize: Theme.fontSizeSm
                                 }
-                                TextField {
+                                StyledTextField {
                                     id: bookmarkName
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: parent.width - 14 - 3 * 26 - Theme.spacingXs * 4
@@ -886,7 +885,7 @@ PanelFrame {
                 enabled: !root.assets.refreshing
                 toolTipText: root.assets.canRefresh
                              ? qsTr("Refresh Textures: render a new snapshot of each layer in After Effects (never on scrubbing)")
-                             : qsTr("Refresh Textures needs After Effects with the current RAF 3D Bridge")
+                             : qsTr("Refresh Textures needs After Effects with the current SpatialAe Bridge")
                 onClicked: root.assets.refreshTextures()
             }
             BarSeparator {}
@@ -904,7 +903,7 @@ PanelFrame {
                 toolTipText: qsTr("After Effects' fixed views, shown orthographic as in After Effects; orbiting returns to perspective")
                 onClicked: presetMenu.visible ? presetMenu.close() : presetMenu.popup(presetButton, 0, presetButton.height + 4)
 
-                Menu {
+                StyledMenu {
                     id: presetMenu
                     Repeater {
                         model: [
@@ -912,7 +911,7 @@ PanelFrame {
                             { name: "left", label: qsTr("Left") }, { name: "right", label: qsTr("Right") },
                             { name: "top", label: qsTr("Top") }, { name: "bottom", label: qsTr("Bottom") }
                         ]
-                        delegate: MenuItem {
+                        delegate: StyledMenuItem {
                             required property var modelData
                             text: modelData.label
                             checkable: true
@@ -929,21 +928,21 @@ PanelFrame {
                 toolTipText: qsTr("Show or hide the grid, parent links and names")
                 onClicked: showMenu.visible ? showMenu.close() : showMenu.popup(showButton, 0, showButton.height + 4)
 
-                Menu {
+                StyledMenu {
                     id: showMenu
-                    MenuItem {
+                    StyledMenuItem {
                         text: qsTr("Grid and Axes")
                         checkable: true
                         checked: root.showGrid
                         onTriggered: root.settings.showGrid = !root.settings.showGrid
                     }
-                    MenuItem {
+                    StyledMenuItem {
                         text: qsTr("Parent Links")
                         checkable: true
                         checked: root.sceneModel.parentLinks
                         onTriggered: root.sceneModel.parentLinks = !root.sceneModel.parentLinks
                     }
-                    MenuItem {
+                    StyledMenuItem {
                         text: qsTr("Camera and Light Names")
                         checkable: true
                         checked: root.showLabels
@@ -1246,6 +1245,6 @@ PanelFrame {
         message: root.sceneModel.reading ? ""
                : root.sceneModel.readFailed ? root.sceneModel.readStatus
                : root.sceneModel.canRead ? qsTr("Open a composition in After Effects, then click Read Comp%1.").arg(Keymap.hint("file.read"))
-               : qsTr("Start After Effects with the RAF 3D plug-in installed. Its active composition appears here.")
+               : qsTr("Start After Effects with the SpatialAe plug-in installed. Its active composition appears here.")
     }
 }

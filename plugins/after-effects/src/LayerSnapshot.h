@@ -3,11 +3,11 @@
 #include "BridgeCommon.h"
 #include "Json.h"
 
-namespace raf3d::bridge {
+namespace spatialae::bridge {
 
 // ae.renderLayerFrame (docs/ipc-protocol.md): renders one layer's own
 // pixels (its source with masks and effects, in layer space, without its
-// transform) to a temporary PNG for RAF 3D's textured viewport. Read-only:
+// transform) to a temporary PNG for SpatialAe's textured viewport. Read-only:
 // the project is not changed.
 //
 // params: {"compId": item id (> 0), "layerId": AE layer id,
@@ -26,12 +26,12 @@ namespace raf3d::bridge {
 // Uses AEGP_RenderAndCheckoutLayerFrame (synchronous) on the main thread:
 // the AEGP has no other thread for SDK calls, and the async variant's
 // callback thread is not documented. One layer per request, downsampled in
-// AE itself, so each call is short; RAF 3D sends them one at a time, only
+// AE itself, so each call is short; SpatialAe sends them one at a time, only
 // when the user asks (Refresh Textures). Main thread only. Throws
 // ParamsError, NotFound, Rejected or HostFailure.
 ipc::Json renderLayerFrame(const ipc::Json &params);
 
-// Deletes snapshot files left by earlier sessions (%TEMP%\RAF3D\snapshots).
+// Deletes snapshot files left by earlier sessions (%TEMP%\SpatialAe\snapshots).
 void cleanSnapshots();
 
-} // namespace raf3d::bridge
+} // namespace spatialae::bridge

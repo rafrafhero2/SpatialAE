@@ -59,8 +59,8 @@ Item {
             return
         active = true
         results = []
-        // RAF3D_BENCH_SCENARIOS='[{"name":"3000","count":3000,"fresh":true}]' overrides the list.
-        const custom = PerfProbe.env("RAF3D_BENCH_SCENARIOS")
+        // SPATIALAE_BENCH_SCENARIOS='[{"name":"3000","count":3000,"fresh":true}]' overrides the list.
+        const custom = PerfProbe.env("SPATIALAE_BENCH_SCENARIOS")
         queue = custom.length > 0 ? JSON.parse(custom) : scenarios.slice()
         viewport.showHud = true
         viewport.showLabels = false

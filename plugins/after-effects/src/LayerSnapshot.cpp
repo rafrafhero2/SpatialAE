@@ -17,7 +17,7 @@
 #include <optional>
 #include <string>
 
-namespace raf3d::bridge {
+namespace spatialae::bridge {
 
 namespace {
 
@@ -36,7 +36,7 @@ std::wstring snapshotDir()
     wchar_t temp[MAX_PATH + 1] = {};
     const DWORD n = GetTempPathW(MAX_PATH + 1, temp);
     std::wstring dir = (n > 0 && n <= MAX_PATH) ? std::wstring(temp, n) : std::wstring(L".\\");
-    dir += L"RAF3D";
+    dir += L"SpatialAe";
     CreateDirectoryW(dir.c_str(), nullptr);
     dir += L"\\snapshots";
     CreateDirectoryW(dir.c_str(), nullptr);
@@ -222,7 +222,7 @@ Json renderLayerFrame(const Json &params)
                                                         static_cast<unsigned long long>(GetTickCount64())));
     FILE *file = nullptr;
     if (_wfopen_s(&file, path.c_str(), L"wb") != 0 || !file)
-        throw HostFailure{"the snapshot file could not be created in %TEMP%\\RAF3D\\snapshots"};
+        throw HostFailure{"the snapshot file could not be created in %TEMP%\\SpatialAe\\snapshots"};
     const std::size_t written = std::fwrite(bytes.data(), 1, bytes.size(), file);
     std::fclose(file);
     if (written != bytes.size()) {
@@ -249,4 +249,4 @@ Json renderLayerFrame(const Json &params)
     return result;
 }
 
-} // namespace raf3d::bridge
+} // namespace spatialae::bridge

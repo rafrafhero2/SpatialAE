@@ -1,4 +1,4 @@
-// RAF 3D After Effects measurement script (see README.md in this folder).
+// SpatialAe After Effects measurement script (see README.md in this folder).
 // Run in AE: File > Scripts > Run Script File. Results: results2.json next to this file.
 // Pass 2: parent chains with every property set explicitly. In pass 1 AE's
 // parenting compensation changed the properties that script left unset, so
@@ -47,7 +47,7 @@
     }
 
     if (app.project && app.project.dirty) {
-        alert("RAF 3D probe: save or close the current project first. This script replaces it with a new, unsaved project.");
+        alert("SpatialAe probe: save or close the current project first. This script replaces it with a new, unsaved project.");
         return;
     }
     app.beginSuppressDialogs();

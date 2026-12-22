@@ -4,7 +4,7 @@
 // an ease, and the Graph Editor's curves and handles.
 //
 // Everything works on anim::Keyframe lists, the representation After
-// Effects keys (sync::aeKeysToAnim) and RAF 3D rig keys share, so both are
+// Effects keys (sync::aeKeysToAnim) and SpatialAe rig keys share, so both are
 // edited by the same rules. The temporal ease model is After Effects': each
 // side of a key has a speed (units per second; along the path for spatial
 // channels) and an influence (percent of the segment's duration), and a
@@ -19,7 +19,7 @@
 #include <QtCore/QList>
 #include <QtCore/QString>
 
-namespace raf3d::anim {
+namespace spatialae::anim {
 
 enum class KeySide { Both, In, Out };
 
@@ -135,4 +135,4 @@ GraphHandle dragGraphHandle(QList<Keyframe> &keys, int index, KeySide side, Chan
                             int dimension, GraphMode mode, GraphPoint to, HandleLock lock, bool smooth,
                             double snap = 0.0);
 
-} // namespace raf3d::anim
+} // namespace spatialae::anim

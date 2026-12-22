@@ -11,9 +11,9 @@
 class QNetworkAccessManager;
 class QNetworkReply;
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
-// Where feedback goes: a form service that forwards it to the RAF 3D inbox.
+// Where feedback goes: a form service that forwards it to the SpatialAe inbox.
 // A public form address, not a secret. Change it here only.
 inline constexpr char kFeedbackEndpoint[] = "https://formspree.io/f/mdezpooq";
 
@@ -102,4 +102,4 @@ private:
     QPointer<QNetworkReply> m_reply;
 };
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

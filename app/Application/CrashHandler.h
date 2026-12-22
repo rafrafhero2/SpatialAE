@@ -2,11 +2,11 @@
 
 #include <QtCore/QString>
 
-namespace raf3d::app {
+namespace spatialae::app {
 
 struct CrashHandlerOptions
 {
-    QString directory; // receives raf3d-crash-<time>.dmp and .txt
+    QString directory; // receives spatialae-crash-<time>.dmp and .txt
     QString logFile;   // gets one line about the crash
     QString version;   // "0.1.0 (Release)"
     int keep = 10;     // crashes to keep, older ones are deleted at start
@@ -23,4 +23,4 @@ struct CrashHandlerOptions
 // main thread.
 void installCrashHandler(const CrashHandlerOptions &options);
 
-} // namespace raf3d::app
+} // namespace spatialae::app

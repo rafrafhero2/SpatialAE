@@ -5,7 +5,7 @@
 
 #include <algorithm>
 
-namespace raf3d::shortcuts {
+namespace spatialae::shortcuts {
 
 namespace {
 
@@ -179,4 +179,4 @@ void ShortcutBindings::assign(const QString &commandId, const QString &keys)
         setKeys(commandId, list << k);
 }
 
-} // namespace raf3d::shortcuts
+} // namespace spatialae::shortcuts

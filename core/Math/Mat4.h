@@ -5,7 +5,7 @@
 
 #include <array>
 
-namespace raf3d::math {
+namespace spatialae::math {
 
 // 4x4 double matrix for affine transforms.
 //
@@ -44,4 +44,4 @@ struct Mat4
 
 bool fuzzyEqual(const Mat4 &a, const Mat4 &b, double epsilon = 1e-9);
 
-} // namespace raf3d::math
+} // namespace spatialae::math

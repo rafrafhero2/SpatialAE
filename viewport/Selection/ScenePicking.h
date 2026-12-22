@@ -11,7 +11,7 @@
 #include "Navigation/ViewProjection.h"
 #include "Scene/SceneDrawing.h"
 
-namespace raf3d::viewport {
+namespace spatialae::viewport {
 
 struct PickHit
 {
@@ -43,4 +43,4 @@ struct SegmentDistance
 };
 SegmentDistance raySegmentDistance(const Ray &ray, const math::Vec3 &a, const math::Vec3 &b);
 
-} // namespace raf3d::viewport
+} // namespace spatialae::viewport

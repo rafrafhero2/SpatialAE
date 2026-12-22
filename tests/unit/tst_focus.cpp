@@ -16,12 +16,12 @@
 #include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
 
-using namespace raf3d;
+using namespace spatialae;
 using anim::Keyframe;
 using camera::FocusLens;
 using math::Vec3;
-using raf3d::ui::FocusTools;
-using raf3d::ui::SceneViewModel;
+using spatialae::ui::FocusTools;
+using spatialae::ui::SceneViewModel;
 
 namespace {
 
@@ -31,7 +31,7 @@ constexpr qint64 kCardA = 36;
 
 QJsonObject capture()
 {
-    QFile file(QString::fromUtf8(RAF3D_AE_COMPS_DIR) + QStringLiteral("/live-ae26.3-read-test-hd.json"));
+    QFile file(QString::fromUtf8(SPATIALAE_AE_COMPS_DIR) + QStringLiteral("/live-ae26.3-read-test-hd.json"));
     if (!file.open(QIODevice::ReadOnly))
         qFatal("cannot open the HD capture");
     QJsonObject json = QJsonDocument::fromJson(file.readAll()).object();
@@ -290,7 +290,7 @@ private slots:
             QVERIFY2(std::abs(rig.focusDistance - depth) < 0.1,
                      qPrintable(QStringLiteral("%1 s: %2 / %3").arg(t).arg(rig.focusDistance).arg(depth)));
         }
-        QCOMPARE(m.editCount(), 0); // a rig is RAF 3D's own
+        QCOMPARE(m.editCount(), 0); // a rig is SpatialAe's own
     }
 
     void noCamera()

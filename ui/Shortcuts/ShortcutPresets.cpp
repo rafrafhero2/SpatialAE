@@ -14,11 +14,11 @@
 #include <algorithm>
 #include <span>
 
-namespace raf3d::shortcuts {
+namespace spatialae::shortcuts {
 
 namespace {
 
-constexpr auto kFormat = "raf3d-shortcuts";
+constexpr auto kFormat = "spatialae-shortcuts";
 constexpr int kVersion = 1;
 constexpr qint64 kMaxFileSize = 1024 * 1024;
 
@@ -164,7 +164,7 @@ constexpr Keys kBlender[] = {
         {"graph.fit", "Home"},
 };
 
-// RAF 3D has no separate select tool (every tool selects), so Q is Move.
+// SpatialAe has no separate select tool (every tool selects), so Q is Move.
 constexpr Keys kMaya[] = {
         {"transform.move", "W|Q"},
         {"transform.rotate", "E"},
@@ -378,7 +378,7 @@ void PresetStore::load()
         const std::optional<QJsonObject> json = readJson(file.filePath());
         const QString name = json ? json->value(QLatin1String("name")).toString().trimmed() : QString();
         if (name.isEmpty() || !whyNotName(name).isEmpty()) {
-            // Left as it is: it may be from a newer RAF 3D, or the user's own.
+            // Left as it is: it may be from a newer SpatialAe, or the user's own.
             qCWarning(lcUi).noquote() << "Shortcut preset ignored (not readable, or its name is taken):" << file.filePath();
             continue;
         }
@@ -540,4 +540,4 @@ QString PresetStore::saveActive(const Active &active) const
     return writeJson(QDir(m_folder).filePath(QStringLiteral("active.json")), json);
 }
 
-} // namespace raf3d::shortcuts
+} // namespace spatialae::shortcuts

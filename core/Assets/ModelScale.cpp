@@ -17,7 +17,7 @@
 #include <cmath>
 #include <limits>
 
-namespace raf3d::assets {
+namespace spatialae::assets {
 
 using math::Mat4;
 using math::Vec3;
@@ -222,4 +222,4 @@ ModelBox modelLocalBox(const QString &path)
     return box;
 }
 
-} // namespace raf3d::assets
+} // namespace spatialae::assets

@@ -8,9 +8,9 @@
 
 #include <optional>
 
-namespace raf3d::shortcuts {
+namespace spatialae::shortcuts {
 
-// A named, complete set of keys. Built-in presets ship with RAF 3D and are
+// A named, complete set of keys. Built-in presets ship with SpatialAe and are
 // read-only; the user's own are JSON files (PresetStore).
 struct Preset
 {
@@ -31,7 +31,7 @@ struct Preset
 // {"command": ["Ctrl+R", ...]} for every command, so a file is complete on
 // its own ([] is "no keys").
 [[nodiscard]] QJsonObject bindingsToJson(const ShortcutBindings &bindings);
-// Commands the file does not know (added to RAF 3D later) take the base's
+// Commands the file does not know (added to SpatialAe later) take the base's
 // keys where those are free. Unknown commands and keys that make no sense
 // are dropped; when a file gives keys to two commands of one scope, the
 // first keeps them.
@@ -82,4 +82,4 @@ private:
     QList<Preset> m_user; // by name
 };
 
-} // namespace raf3d::shortcuts
+} // namespace spatialae::shortcuts

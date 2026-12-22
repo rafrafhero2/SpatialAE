@@ -24,12 +24,12 @@
 #include <mutex>
 #include <thread>
 
-namespace raf3d::ipc::win {
+namespace spatialae::ipc::win {
 
 struct PipeServerConfig
 {
     std::wstring pipeName = defaultPipeName();
-    // Executable names a client may have ("RAF3D.exe"). Empty: any (tests).
+    // Executable names a client may have ("SpatialAe.exe"). Empty: any (tests).
     std::vector<std::wstring> allowedClientImages;
     // Hello, version and identity checks; validateClient is called after the
     // built-in checks (pid and executable name) pass.
@@ -108,4 +108,4 @@ private:
     std::vector<Reply> m_replies;
 };
 
-} // namespace raf3d::ipc::win
+} // namespace spatialae::ipc::win

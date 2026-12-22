@@ -6,7 +6,7 @@
 
 #include <optional>
 
-namespace raf3d::proto {
+namespace spatialae::proto {
 
 // Ray / axis / plane math used by transform gizmos and camera navigation.
 // All vectors are in the same space (normally scene/world space).
@@ -56,4 +56,4 @@ float matchingOrthoMagnification(float distance, float verticalFovDeg, float vie
 float screenAngle(const QVector2D &center, const QVector2D &start, const QVector2D &current);
 
 } // namespace gizmo
-} // namespace raf3d::proto
+} // namespace spatialae::proto

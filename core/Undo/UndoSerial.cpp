@@ -2,7 +2,7 @@
 
 #include <atomic>
 
-namespace raf3d::undo {
+namespace spatialae::undo {
 
 quint64 nextUndoSerial()
 {
@@ -10,4 +10,4 @@ quint64 nextUndoSerial()
     return ++serial;
 }
 
-} // namespace raf3d::undo
+} // namespace spatialae::undo

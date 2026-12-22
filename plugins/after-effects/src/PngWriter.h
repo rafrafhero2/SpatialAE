@@ -4,14 +4,14 @@
 //
 // Standard C++ only (no SDK, no Qt) so it is unit-tested on its own
 // (tests/unit/tst_pngwriter.cpp). The image data is stored, not compressed:
-// a snapshot is a short-lived temp file RAF 3D reads once and re-encodes
+// a snapshot is a short-lived temp file SpatialAe reads once and re-encodes
 // into its own cache, so encoding speed matters more than size.
 
 #include <cstdint>
 #include <string>
 #include <vector>
 
-namespace raf3d::bridge::png {
+namespace spatialae::bridge::png {
 
 // RGBA, 8 bits per channel, straight (not premultiplied) alpha, rows top to
 // bottom without padding: width * height * 4 bytes.
@@ -33,4 +33,4 @@ Image fit(const Image &image, int maxSide);
 std::uint32_t crc32(const std::uint8_t *data, std::size_t size, std::uint32_t crc = 0);
 std::uint32_t adler32(const std::uint8_t *data, std::size_t size);
 
-} // namespace raf3d::bridge::png
+} // namespace spatialae::bridge::png

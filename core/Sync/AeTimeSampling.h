@@ -8,16 +8,16 @@
 
 #include <optional>
 
-namespace raf3d::sync {
+namespace spatialae::sync {
 
 // The comp at another time than the one After Effects read it at: every
 // keyframed property is sampled from its keyframes with AE's measured
-// interpolation rules (anim::sampleChannel), so the RAF 3D timeline can be
+// interpolation rules (anim::sampleChannel), so the SpatialAe timeline can be
 // scrubbed and played without asking After Effects.
 //
 // What cannot be known without AE is kept at its read-time value and
 // counted:
-// - properties driven by an enabled expression (RAF 3D evaluates none);
+// - properties driven by an enabled expression (SpatialAe evaluates none);
 // - properties whose keyframes the read did not list (or cut short);
 // - spatial keys read without tangents (older Bridges): the path between
 //   them is taken as straight, which AE's may not be.
@@ -44,4 +44,4 @@ anim::ChannelKind aeChannelKind(AeEditProperty property, const AeProperty &p);
 QList<anim::Keyframe> aeKeysToAnim(const QList<AeKeyframe> &keys, anim::ChannelKind kind,
                                    bool *missingTangents = nullptr);
 
-} // namespace raf3d::sync
+} // namespace spatialae::sync

@@ -53,7 +53,7 @@ def gltf_box(half, material, image=None):
         views.append({"buffer": 0, "byteOffset": len(blob), "byteLength": len(p)})
         blob += p + b"\0" * (-len(p) % 4)
     doc = {
-        "asset": {"version": "2.0", "generator": "RAF 3D test fixture"},
+        "asset": {"version": "2.0", "generator": "SpatialAe test fixture"},
         "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0, "name": "Box"}],
         "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2},
                                     "indices": 3, "material": 0}]}],

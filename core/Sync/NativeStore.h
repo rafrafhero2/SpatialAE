@@ -1,8 +1,8 @@
 #pragma once
 
-// Where RAF 3D keeps its native layers (camera rigs and their parts,
+// Where SpatialAe keeps its native layers (camera rigs and their parts,
 // docs/decisions/0002, D1 and D7): one file per comp, named by a random
-// RAF comp id (UUID), never by a project path or an AE item id alone.
+// SpatialAe comp id (UUID), never by a project path or an AE item id alone.
 //
 // <dir>/<uuid>.json holds the layers (in the form parseNativeLayer reads)
 // and a fingerprint of the comp they belong to. Writes are atomic
@@ -15,7 +15,7 @@
 //     aspect. A renamed comp keeps its data; a duplicated comp (new item
 //     id) and a project saved under another name do not attach on their
 //     own: the data is listed as unattached and the user attaches it.
-//   - an unsaved project: only within this RAF 3D session (comp ids restart
+//   - an unsaved project: only within this SpatialAe session (comp ids restart
 //     in every new project, so nothing is matched across sessions).
 
 #include "Sync/AeCompSnapshot.h"
@@ -30,7 +30,7 @@
 
 #include <optional>
 
-namespace raf3d::sync {
+namespace spatialae::sync {
 
 struct NativeCompFingerprint
 {
@@ -44,7 +44,7 @@ struct NativeCompFingerprint
     double frameRate = 0.0;
 
     static NativeCompFingerprint of(const AeComp &comp);
-    // Same comp, as far as RAF 3D can tell without a tag (see above).
+    // Same comp, as far as SpatialAe can tell without a tag (see above).
     [[nodiscard]] bool matches(const NativeCompFingerprint &now) const;
     [[nodiscard]] QJsonObject toJson() const;
     static NativeCompFingerprint fromJson(const QJsonObject &json);
@@ -56,13 +56,13 @@ struct NativeCompData
     NativeCompFingerprint fingerprint;
     QList<AeLayer> layers;  // native ids, parents first
     qint64 nextId = kAeNativeIdMax; // the next id to give out (ids are never reused)
-    // RAF 3D's tags of After Effects layers: rigs committed to AE (their
+    // SpatialAe's tags of After Effects layers: rigs committed to AE (their
     // layers are AE layers now; the tags say which rig and part each is).
     QMap<qint64, QStringList> aeTags;
     QDateTime savedAt;
 };
 
-// A stored comp's data in brief (the "Unattached RAF 3D data" list).
+// A stored comp's data in brief (the "Unattached SpatialAe data" list).
 struct NativeCompSummary
 {
     QString uuid;
@@ -107,4 +107,4 @@ private:
     QHash<QString, QString> m_unsaved;
 };
 
-} // namespace raf3d::sync
+} // namespace spatialae::sync

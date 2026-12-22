@@ -20,7 +20,7 @@
 #include <optional>
 #include <vector>
 
-namespace raf3d::viewport {
+namespace spatialae::viewport {
 
 enum class GizmoTool { Move, Rotate, Scale };
 
@@ -47,7 +47,7 @@ struct GizmoFrame
     std::array<bool, 3> scaleAxes{true, true, true};
 };
 
-// After Effects' world axes in RAF world space.
+// After Effects' world axes in SpatialAe world space.
 GizmoFrame worldGizmoFrame(const math::Vec3 &origin);
 
 // One drawn piece of the gizmo, in screen pixels.
@@ -129,4 +129,4 @@ std::optional<math::Vec3> rayPlane(const Ray &ray, const math::Vec3 &point, cons
 // Signed angle in degrees from `from` to `to` about `axis` (right-handed).
 double signedAngleDegrees(const math::Vec3 &from, const math::Vec3 &to, const math::Vec3 &axis);
 
-} // namespace raf3d::viewport
+} // namespace spatialae::viewport

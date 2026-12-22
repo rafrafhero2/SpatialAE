@@ -11,7 +11,7 @@
 
 #include <optional>
 
-namespace raf3d::assets {
+namespace spatialae::assets {
 
 // After Effects shows a glTF model at 512 px per glTF unit when its layer's
 // Scale is 100 % and the Object Scale of its Model Settings is 1, with the
@@ -34,8 +34,8 @@ struct ModelBox
     bool operator==(const ModelBox &) const = default;
 };
 
-// file point -> the object's local space (RAF axes, pixels at 100 %):
-// p * scale + offset. glTF's axes (+Y up, +Z towards the viewer) are RAF's.
+// file point -> the object's local space (SpatialAe axes, pixels at 100 %):
+// p * scale + offset. glTF's axes (+Y up, +Z towards the viewer) are SpatialAe's.
 struct ModelFit
 {
     double scale = 1.0;
@@ -58,4 +58,4 @@ struct ModelFit
 // when its size is not known. Remembered until the file changes.
 [[nodiscard]] ModelBox modelLocalBox(const QString &path);
 
-} // namespace raf3d::assets
+} // namespace spatialae::assets

@@ -4,10 +4,10 @@
 //
 // The claims checked:
 //  1. A null whose Anchor Point equals its Position, with no rotation and
-//     100 % scale, is an identity transform in AE and in RAF, at any pixel
+//     100 % scale, is an identity transform in AE and in SpatialAe, at any pixel
 //     aspect, under any parent (also rotated and non-uniformly scaled).
 //     Parenting a layer to it changes no AE value of that layer and no world
-//     pose; the RAF *local* transform of a top-level layer does change
+//     pose; the SpatialAe *local* transform of a top-level layer does change
 //     (the comp-centre offset), which is why native objects keep AE values.
 //  2. With Easy Ease keys (speed 0) on the control null, rest keys at the
 //     base's neighbouring keys and a solved key at the edit time:
@@ -29,8 +29,8 @@
 #include <cmath>
 #include <numbers>
 
-using namespace raf3d;
-using namespace raf3d::math;
+using namespace spatialae;
+using namespace spatialae::math;
 
 namespace {
 
@@ -87,7 +87,7 @@ struct AnimatedLayer
 
 Mat4 layerMatrix(const CompFrame &comp, const AeTransformValues &v, AeParenting parenting)
 {
-    return aeTransformToRaf(comp, v, parenting).toMatrix();
+    return aeTransformToSpatial(comp, v, parenting).toMatrix();
 }
 
 // Rotation part of a rigid (or uniformly scaled) matrix.
@@ -153,11 +153,11 @@ Solved solveControl(const CompFrame &comp, const Mat4 &parentWorld, AeParenting 
     const Mat4 cLocal = parentInv * desiredWorld * rigInv;
     AeTransformValues reference;
     reference.anchorPoint = anchor;
-    const Vec3 pivot = aeTransformToRaf(comp, reference, parenting).pivot;
+    const Vec3 pivot = aeTransformToSpatial(comp, reference, parenting).pivot;
     const DecomposeResult d = decompose(cLocal, pivot);
     if (!d.ok)
         return {};
-    const AeTransformResult ae = rafTransformToAe(comp, d.transform, parenting, reference);
+    const AeTransformResult ae = spatialTransformToAe(comp, d.transform, parenting, reference);
     return {ae.values, d.exact && ae.ok};
 }
 
@@ -216,8 +216,8 @@ void TestControlNullMath::identityAtRest()
     c.anchorPoint = r.position;
     c.position = r.position;
     const Mat4 cLocal = layerMatrix(comp, c, under);
-    // Identity in its parent's space (a top-level layer's RAF matrix maps
-    // AE layer space, whose origin is the comp's corner, to RAF world).
+    // Identity in its parent's space (a top-level layer's SpatialAe matrix maps
+    // AE layer space, whose origin is the comp's corner, to SpatialAe world).
     const Mat4 expectedRest = withParent ? Mat4::identity()
                                          : layerMatrix(comp, AeTransformValues{}, AeParenting::TopLevel);
     QVERIFY(fuzzyEqual(cLocal, expectedRest, 1e-9));
@@ -227,11 +227,11 @@ void TestControlNullMath::identityAtRest()
     QVERIFY2(fuzzyEqual(before, after, 1e-7), "parenting to a rest control null moved the rig");
 
     if (!withParent) {
-        // The RAF local transform of the rig is not the same top level and
-        // parented, although its AE values are: RAF values must not be the
+        // The SpatialAe local transform of the rig is not the same top level and
+        // parented, although its AE values are: SpatialAe values must not be the
         // stored form of native objects.
-        QVERIFY(!fuzzyEqual(aeTransformToRaf(comp, r, AeParenting::TopLevel).toMatrix(),
-                            aeTransformToRaf(comp, r, AeParenting::Parented).toMatrix(), 1e-6));
+        QVERIFY(!fuzzyEqual(aeTransformToSpatial(comp, r, AeParenting::TopLevel).toMatrix(),
+                            aeTransformToSpatial(comp, r, AeParenting::Parented).toMatrix(), 1e-6));
     }
 }
 

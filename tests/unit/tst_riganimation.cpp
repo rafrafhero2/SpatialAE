@@ -8,8 +8,8 @@
 
 #include <cmath>
 
-using namespace raf3d;
-using namespace raf3d::camera;
+using namespace spatialae;
+using namespace spatialae::camera;
 using anim::Keyframe;
 using anim::Value;
 using math::Vec3;
@@ -168,7 +168,7 @@ private slots:
         const PathContext c = context();
         const PathKeys keys = rigPathKeys(r, c);
         const RigPose at3 = rigPoseAt(r, {}, 3.0, c);
-        const RigPose expected = pathPoseToRaf(samplePath(keys, 3.0), c.frame);
+        const RigPose expected = pathPoseToSpatial(samplePath(keys, 3.0), c.frame);
         QVERIFY(near(at3.position, expected.position, 1e-9));
         QVERIFY(sameRotation(at3.rotation, expected.rotation));
         // Keyed progress: 0 % at 0 s to 100 % at 1 s runs the whole path in a second.
@@ -176,7 +176,7 @@ private slots:
         setRigKey(r, u"progress", 1.0, Value::scalar(100));
         const RigPose half = rigPoseAt(r, {}, 0.5, c);
         const RigPose mid =
-            pathPoseToRaf(samplePath(keys, keys.start() + 0.5 * (keys.end() - keys.start())), c.frame);
+            pathPoseToSpatial(samplePath(keys, keys.start() + 0.5 * (keys.end() - keys.start())), c.frame);
         QVERIFY(near(half.position, mid.position, 1e-9));
     }
 
@@ -222,7 +222,7 @@ private slots:
         for (int f = 0; f <= 25; ++f) {
             const double t = f * kFrame;
             const RigPose want = rigPoseAt(r, r.target.point, t, c);
-            const RigPose got = pathPoseToRaf(samplePath(keys, t), c.frame);
+            const RigPose got = pathPoseToSpatial(samplePath(keys, t), c.frame);
             QVERIFY2(near(got.position, want.position, 1e-6), qPrintable(QString::number(t)));
             QVERIFY2(sameRotation(got.rotation, want.rotation, 1e-9), qPrintable(QString::number(t)));
             QCOMPARE(got.zoom, want.zoom);

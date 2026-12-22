@@ -9,6 +9,7 @@
 #include "Application/FatalError.h"
 #include "Diagnostics/ErrorReporter.h"
 #include "Diagnostics/Logging.h"
+#include "Serialization/LegacyData.h"
 #include "ViewModels/AppSettings.h"
 #include "ViewModels/AppViewModel.h"
 #include "ViewModels/Feedback.h"
@@ -16,7 +17,7 @@
 #include "ViewModels/SceneViewModel.h"
 #include "ViewModels/ViewportAssets.h"
 #include "ViewModels/ViewportController.h"
-#include "raf3d/BuildInfo.h"
+#include "spatialae/BuildInfo.h"
 
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
@@ -31,6 +32,7 @@
 #include <QtCore/QSysInfo>
 #include <QtCore/QTimer>
 #include <QtGui/QGuiApplication>
+#include <QtGui/QIcon>
 #include <QtGui/QKeyEvent>
 #include <QtGui/QWindow>
 #include <QtGui/qpa/qwindowsysteminterface.h>
@@ -46,7 +48,7 @@
 
 #include <qt_windows.h>
 
-namespace raf3d::app {
+namespace spatialae::app {
 
 using diagnostics::ErrorReporter;
 using diagnostics::Logging;
@@ -94,7 +96,7 @@ private:
 
 constexpr int kSmokeTestFrameTimeoutMs = 15000;
 
-// Writes to the console the app was started from. RAF3D.exe is a GUI
+// Writes to the console the app was started from. SpatialAe.exe is a GUI
 // (WIN32 subsystem) executable, so it has no console of its own.
 void printToConsole(const QString &text)
 {
@@ -104,7 +106,7 @@ void printToConsole(const QString &text)
             out = GetStdHandle(STD_OUTPUT_HANDLE);
     }
     if (out == nullptr || out == INVALID_HANDLE_VALUE) {
-        MessageBoxW(nullptr, reinterpret_cast<const wchar_t *>(text.utf16()), L"RAF 3D",
+        MessageBoxW(nullptr, reinterpret_cast<const wchar_t *>(text.utf16()), L"SpatialAe",
                     MB_OK | MB_ICONINFORMATION);
         return;
     }
@@ -132,23 +134,41 @@ void ensureStderrAvailable()
 
 QString dataRoot()
 {
-    // %LOCALAPPDATA%\RAF3D
+    // %LOCALAPPDATA%\SpatialAe
     return QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation))
-        .filePath(QStringLiteral("RAF3D"));
+        .filePath(QStringLiteral("SpatialAe"));
+}
+
+// Notes where this SpatialAe.exe is, for the After Effects panel's Launch button
+// (integration/cep/js/launcher.js).
+void rememberExecutable()
+{
+    const QString path = QDir(dataRoot()).filePath(QStringLiteral("app.json"));
+    const QByteArray json =
+        QJsonDocument(QJsonObject{{QStringLiteral("executable"),
+                                   QDir::toNativeSeparators(QCoreApplication::applicationFilePath())}})
+            .toJson();
+    QFile old(path);
+    if (old.open(QIODevice::ReadOnly) && old.readAll() == json)
+        return;
+    old.close();
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(json) < 0 || !file.commit())
+        qCWarning(lcApp).noquote() << "Could not note SpatialAe's path in" << path << ":" << file.errorString();
 }
 
 QString roamingRoot()
 {
-    // %APPDATA%\RAF3D: small choices that follow the user (shortcuts).
+    // %APPDATA%\SpatialAe: small choices that follow the user (shortcuts).
     const QString appData = qEnvironmentVariable("APPDATA");
-    return appData.isEmpty() ? dataRoot() : QDir(QDir::fromNativeSeparators(appData)).filePath(QStringLiteral("RAF3D"));
+    return appData.isEmpty() ? dataRoot() : QDir(QDir::fromNativeSeparators(appData)).filePath(QStringLiteral("SpatialAe"));
 }
 
 } // namespace
 
 int Application::run(int argc, char *argv[])
 {
-    QCoreApplication::setOrganizationName(QStringLiteral("RAF3D"));
+    QCoreApplication::setOrganizationName(QStringLiteral("SpatialAe"));
     QCoreApplication::setApplicationName(QString::fromUtf8(build::kProductName));
     QCoreApplication::setApplicationVersion(QString::fromUtf8(build::kVersion));
 
@@ -159,12 +179,12 @@ int Application::run(int argc, char *argv[])
         Application application(commandLine);
         return application.exec(argc, argv);
     } catch (const std::exception &e) {
-        showFatalError(QStringLiteral("RAF 3D"),
-                       QStringLiteral("An unexpected error stopped RAF 3D:\n%1")
+        showFatalError(QStringLiteral("SpatialAe"),
+                       QStringLiteral("An unexpected error stopped SpatialAe:\n%1")
                            .arg(QString::fromLocal8Bit(e.what())));
     } catch (...) {
-        showFatalError(QStringLiteral("RAF 3D"),
-                       QStringLiteral("An unexpected error stopped RAF 3D."));
+        showFatalError(QStringLiteral("SpatialAe"),
+                       QStringLiteral("An unexpected error stopped SpatialAe."));
     }
     Logging::shutdown();
     return EXIT_FAILURE;
@@ -239,6 +259,7 @@ int Application::exec(int &argc, char **argv)
     QQuickStyle::setStyle(QStringLiteral("Fusion"));
 
     m_qtApp = std::make_unique<QGuiApplication>(argc, argv);
+    m_qtApp->setWindowIcon(QIcon(QStringLiteral(":/spatialae.ico")));
     m_qtApp->installEventFilter(new LayoutIndependentShortcuts(m_qtApp.get()));
 
     if (!m_commandLine.errorText.isEmpty()) {
@@ -317,17 +338,29 @@ int Application::exec(int &argc, char **argv)
     // use the defaults and save nothing.
     const bool testRun = m_commandLine.options.smokeTest || m_commandLine.options.noAeLink;
     const QString settingsFile = testRun ? QString() : QDir(dataRoot()).filePath(QStringLiteral("settings.ini"));
-    if (!settingsFile.isEmpty())
+    if (!settingsFile.isEmpty()) {
         QDir().mkpath(dataRoot());
+        if (m_commandLine.options.dataDirectory.isEmpty()) {
+            // What a version under the earlier name saved, once.
+            for (const QString &folder : {dataRoot(), roamingRoot()}) {
+                QString error;
+                if (const int files = importLegacyData(legacyFolderFor(folder), folder, &error); files > 0)
+                    qCInfo(lcApp).noquote() << "Took over" << files << "files of an earlier version into" << folder;
+                else if (!error.isEmpty())
+                    qCWarning(lcApp).noquote() << "An earlier version's files were not taken over:" << error;
+            }
+            rememberExecutable();
+        }
+    }
     m_settings = std::make_unique<ui::AppSettings>(settingsFile);
-    // Camera rigs and bookmarks are RAF 3D's own, kept per comp beside the
+    // Camera rigs and bookmarks are SpatialAe's own, kept per comp beside the
     // settings (never in the AE project). Test runs keep none.
-    // RAF 3D's own layers (native camera rigs) are kept per comp in
+    // SpatialAe's own layers (native camera rigs) are kept per comp in
     // native/, one file each (docs/decisions/0002, D7).
     const QString keep = !m_commandLine.options.dataDirectory.isEmpty()
                              ? QDir(m_commandLine.options.dataDirectory).absolutePath()
                              : (testRun ? QString() : dataRoot());
-    // Shortcut presets: %APPDATA%\RAF3D\shortcuts, or in a test's own folder.
+    // Shortcut presets: %APPDATA%\SpatialAe\shortcuts, or in a test's own folder.
     m_shortcuts = std::make_unique<ui::ShortcutRegistry>(
         keep.isEmpty()                                      ? QString()
         : m_commandLine.options.dataDirectory.isEmpty() ? roamingRoot() + QStringLiteral("/shortcuts")
@@ -361,7 +394,7 @@ int Application::exec(int &argc, char **argv)
         QObject::connect(scene->view(), &ui::ViewportController::toolChanged, settings,
                          [settings, scene] { settings->setLocalAxes(scene->view()->localSpace()); });
     }
-    // Pending edits survive a closed or crashed RAF 3D (docs/sync.md).
+    // Pending edits survive a closed or crashed SpatialAe (docs/sync.md).
     if (liveLink && m_commandLine.options.aeCompFile.isEmpty())
         m_sceneViewModel->setRecoveryFile(QDir(dataRoot()).filePath(QStringLiteral("recovery/pending-edits.json")));
     if (!m_commandLine.options.saveAeCompFile.isEmpty()) {
@@ -436,11 +469,11 @@ bool Application::loadUserInterface()
                                     {QStringLiteral("settings"), QVariant::fromValue(m_settings.get())},
                                     {QStringLiteral("shortcuts"), QVariant::fromValue(m_shortcuts.get())},
                                     {QStringLiteral("feedback"), QVariant::fromValue(m_feedback.get())}});
-    m_engine->loadFromModule("RAF3D.UI", "Main");
+    m_engine->loadFromModule("SpatialAe.UI", "Main");
 
     if (creationFailed || m_engine->rootObjects().isEmpty()) {
-        showFatalError(QStringLiteral("RAF 3D"),
-                       QStringLiteral("The RAF 3D user interface could not be loaded."));
+        showFatalError(QStringLiteral("SpatialAe"),
+                       QStringLiteral("The SpatialAe user interface could not be loaded."));
         return false;
     }
 
@@ -903,4 +936,4 @@ int Application::runSmokeTest()
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
-} // namespace raf3d::app
+} // namespace spatialae::app

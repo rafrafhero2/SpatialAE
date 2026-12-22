@@ -1,8 +1,8 @@
 // The CEP panel's protocol module (integration/cep/js/protocol.js, run in
-// Node with fake After Effects handlers) against RAF 3D's real listening
+// Node with fake After Effects handlers) against SpatialAe's real listening
 // client (AeLink in CEP mode): handshake, capability list, requests,
 // errors, host_busy, fingerprints that agree with the sync planner, and
-// goodbye. Skipped when Node is not installed (set RAF3D_NODE to its path).
+// goodbye. Skipped when Node is not installed (set SPATIALAE_NODE to its path).
 
 #include "AeCompReader.h"
 #include "AeLink.h"
@@ -23,7 +23,7 @@
 
 #include <optional>
 
-using namespace raf3d;
+using namespace spatialae;
 
 namespace {
 
@@ -77,14 +77,14 @@ private slots:
 
 void TestCepProtocol::panelProtocolAgainstListeningClient()
 {
-    QString node = qEnvironmentVariable("RAF3D_NODE");
+    QString node = qEnvironmentVariable("SPATIALAE_NODE");
     if (node.isEmpty())
         node = QStandardPaths::findExecutable(QStringLiteral("node"));
     if (node.isEmpty())
-        QSKIP("Node.js not found (set RAF3D_NODE): the CEP panel protocol test needs it");
+        QSKIP("Node.js not found (set SPATIALAE_NODE): the CEP panel protocol test needs it");
 
     const std::wstring pipe =
-        L"\\\\.\\pipe\\raf3d-cep-test-" + std::to_wstring(QCoreApplication::applicationPid());
+        L"\\\\.\\pipe\\spatialae-cep-test-" + std::to_wstring(QCoreApplication::applicationPid());
     ae::AeLink::Options options;
     options.pipeName = pipe;
     options.requireAfterEffects = false; // the peer is node.exe, not CEPHtmlEngine.exe
@@ -95,15 +95,15 @@ void TestCepProtocol::panelProtocolAgainstListeningClient()
 
     QProcess peer;
     peer.setProcessChannelMode(QProcess::SeparateChannels);
-    peer.start(node, {QStringLiteral(RAF3D_TEST_DIR "/cep_panel_peer.js"),
-                      QStringLiteral(RAF3D_CEP_DIR "/js/protocol.js"), QString::fromStdWString(pipe)});
+    peer.start(node, {QStringLiteral(SPATIALAE_TEST_DIR "/cep_panel_peer.js"),
+                      QStringLiteral(SPATIALAE_CEP_DIR "/js/protocol.js"), QString::fromStdWString(pipe)});
     QVERIFY2(peer.waitForStarted(5000), qPrintable(peer.errorString()));
     QVERIFY(peer.waitForReadyRead(10000));
     const QByteArray first = peer.readLine();
     const QJsonObject info = QJsonDocument::fromJson(first).object();
     QVERIFY2(!info.isEmpty(), first.constData());
 
-    // The panel derives the pipe name exactly as RAF 3D does.
+    // The panel derives the pipe name exactly as SpatialAe does.
     QCOMPARE(info.value(QStringLiteral("pipeName")).toString(),
              QString::fromStdWString(ipc::win::cepPipeNameFor(L"Ada L.\u00f6-x_9")));
     // Canonical JSON (sorted keys) and FNV-1a 64 over its UTF-8.
@@ -111,7 +111,7 @@ void TestCepProtocol::panelProtocolAgainstListeningClient()
     QCOMPARE(canonical, QStringLiteral("{\"a\":{\"c\":true,\"d\":null},\"b\":[1,2.5,\"x\"]}"));
     QCOMPARE(info.value(QStringLiteral("fingerprint")).toString(), fnv1a64(canonical.toUtf8()));
 
-    // Handshake: RAF 3D checks the server name and that the hello pid is
+    // Handshake: SpatialAe checks the server name and that the hello pid is
     // the process connected to the pipe.
     QTRY_VERIFY_WITH_TIMEOUT(link.state() == ae::AeLink::State::Connected, 15000);
     QCOMPARE(QString::fromStdString(link.serverHello()["server"]["name"].asString()),
@@ -167,7 +167,7 @@ void TestCepProtocol::panelProtocolAgainstListeningClient()
     // Heartbeats kept the connection while it waited.
     QCOMPARE(link.state(), ae::AeLink::State::Connected);
 
-    // RAF 3D closes: the panel hears goodbye.
+    // SpatialAe closes: the panel hears goodbye.
     link.stop(QStringLiteral("test finished"));
     QVERIFY(peer.waitForFinished(10000));
     QCOMPARE(peer.exitCode(), 0);

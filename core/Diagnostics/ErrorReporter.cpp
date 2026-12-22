@@ -6,7 +6,7 @@
 
 #include <algorithm>
 
-namespace raf3d::diagnostics {
+namespace spatialae::diagnostics {
 
 ErrorReporter::ErrorReporter(QObject *parent)
     : QObject(parent)
@@ -84,4 +84,4 @@ QString ErrorReporter::severityName(Severity severity)
     return QStringLiteral("Unknown");
 }
 
-} // namespace raf3d::diagnostics
+} // namespace spatialae::diagnostics

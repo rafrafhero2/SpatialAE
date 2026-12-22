@@ -4,11 +4,11 @@
 #include <cmath>
 #include <limits>
 
-namespace raf3d::viewport {
+namespace spatialae::viewport {
 
 using math::Mat4;
 using math::Vec3;
-using namespace raf3d::scene;
+using namespace spatialae::scene;
 
 SegmentDistance raySegmentDistance(const Ray &ray, const Vec3 &a, const Vec3 &b)
 {
@@ -184,4 +184,4 @@ QList<ObjectId> objectsInRect(const SceneData &scene, const ViewProjection &view
     return out;
 }
 
-} // namespace raf3d::viewport
+} // namespace spatialae::viewport

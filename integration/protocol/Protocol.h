@@ -1,8 +1,8 @@
 #pragma once
 
-// RAF 3D <-> After Effects protocol, version 1. See docs/ipc-protocol.md.
+// SpatialAe <-> After Effects protocol, version 1. See docs/ipc-protocol.md.
 //
-// Standard C++ only: shared by the RAF 3D application and the AEGP plug-in.
+// Standard C++ only: shared by the SpatialAe application and the AEGP plug-in.
 //
 // Wire format: each message is one frame, a 4-byte little-endian length
 // followed by that many bytes of UTF-8 JSON (one object). Every message has
@@ -21,16 +21,16 @@
 #include <string_view>
 #include <vector>
 
-namespace raf3d::ipc {
+namespace spatialae::ipc {
 
-inline constexpr std::string_view kProtocolName = "raf3d-ae";
+inline constexpr std::string_view kProtocolName = "spatialae-ae";
 inline constexpr int kProtocolVersion = 1;    // the version this build speaks
 inline constexpr int kMinProtocolVersion = 1; // oldest version it accepts
 
 // Names exchanged in the handshake; each side checks the other's.
-inline constexpr char kClientName[] = "RAF 3D";
-inline constexpr char kServerName[] = "RAF 3D AEGP Bridge";
-inline constexpr char kCepServerName[] = "RAF 3D CEP Panel"; // the fallback adapter (integration/cep)
+inline constexpr char kClientName[] = "SpatialAe";
+inline constexpr char kServerName[] = "SpatialAe AEGP Bridge";
+inline constexpr char kCepServerName[] = "SpatialAe CEP Panel"; // the fallback adapter (integration/cep)
 
 inline constexpr std::uint32_t kMaxFrameBytes = 1024 * 1024;
 inline constexpr std::int64_t kMaxId = (std::int64_t{1} << 53) - 1; // exact in JSON
@@ -148,4 +148,4 @@ private:
 // Method names: 1-64 characters of [A-Za-z0-9._-].
 bool isValidMethodName(std::string_view name);
 
-} // namespace raf3d::ipc
+} // namespace spatialae::ipc

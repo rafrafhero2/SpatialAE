@@ -1,10 +1,10 @@
-// AE <-> RAF coordinate conversion and Euler angles.
+// AE <-> SpatialAe coordinate conversion and Euler angles.
 //
 // The "ae*" cases compare against values measured in After Effects 26.3
 // (tests/fixtures/ae-measurements, produced by the probe*.jsx scripts there).
-// Every measured case converts AE's toWorld() frame into RAF space and
-// requires it to equal the RAF world matrix composed from converted
-// transform values, so the AE path and the RAF path must agree exactly.
+// Every measured case converts AE's toWorld() frame into SpatialAe space and
+// requires it to equal the SpatialAe world matrix composed from converted
+// transform values, so the AE path and the SpatialAe path must agree exactly.
 
 #include "Camera/CameraMath.h"
 #include "Math/AeCoordinates.h"
@@ -25,7 +25,7 @@
 #include <optional>
 #include <vector>
 
-using namespace raf3d::math;
+using namespace spatialae::math;
 
 namespace {
 
@@ -67,7 +67,7 @@ Vec3 vecFrom(const QJsonValue &value)
 
 QJsonObject loadResults(const QString &fileName)
 {
-    QFile file(QString::fromUtf8(RAF3D_AE_FIXTURES_DIR) + QLatin1Char('/') + fileName);
+    QFile file(QString::fromUtf8(SPATIALAE_AE_FIXTURES_DIR) + QLatin1Char('/') + fileName);
     if (!file.open(QIODevice::ReadOnly))
         return {};
     const QJsonObject o = QJsonDocument::fromJson(file.readAll()).object();
@@ -117,13 +117,13 @@ AeTransformValues aeValues(Vec3 position, Vec3 orientation = {}, Vec3 rotation =
     return v;
 }
 
-// RAF world matrix of the last object of a parent chain (root first).
-Mat4 rafWorldOfChain(const CompFrame &comp, const std::vector<AeObject> &chain)
+// SpatialAe world matrix of the last object of a parent chain (root first).
+Mat4 spatialWorldOfChain(const CompFrame &comp, const std::vector<AeObject> &chain)
 {
     Mat4 world;
     for (size_t i = 0; i < chain.size(); ++i) {
         const AeObject &obj = chain[i];
-        const Transform t = aeTransformToRaf(comp, obj.values, i == 0 ? AeParenting::TopLevel : AeParenting::Parented,
+        const Transform t = aeTransformToSpatial(comp, obj.values, i == 0 ? AeParenting::TopLevel : AeParenting::Parented,
                                              obj.pointOfInterest ? &*obj.pointOfInterest : nullptr);
         world = world * t.toMatrix();
     }
@@ -142,14 +142,14 @@ void verifyAgainstAe(const QJsonObject &results, const QString &key, const CompF
 {
     const std::optional<Mat4> ae = measuredFrame(results, key);
     QVERIFY2(ae.has_value(), qPrintable(QStringLiteral("missing measurement ") + key));
-    const Mat4 expected = aeWorldMatrixToRaf(comp, *ae, space);
-    const Mat4 actual = rafWorldOfChain(comp, chain);
+    const Mat4 expected = aeWorldMatrixToSpatial(comp, *ae, space);
+    const Mat4 actual = spatialWorldOfChain(comp, chain);
     QVERIFY2(fuzzyEqual(actual, expected, kMeasuredEps),
-             qPrintable(key + QStringLiteral("\nRAF chain:") + describe(actual) + QStringLiteral("\nfrom AE:") +
+             qPrintable(key + QStringLiteral("\nSpatialAe chain:") + describe(actual) + QStringLiteral("\nfrom AE:") +
                         describe(expected)));
-    // And back: the RAF world matrix converts to exactly AE's toWorld().
-    const Mat4 back = rafWorldMatrixToAe(comp, actual, space);
-    QVERIFY2(fuzzyEqual(back, *ae, kMeasuredEps), qPrintable(key + QStringLiteral(" (RAF -> AE)")));
+    // And back: the SpatialAe world matrix converts to exactly AE's toWorld().
+    const Mat4 back = spatialWorldMatrixToAe(comp, actual, space);
+    QVERIFY2(fuzzyEqual(back, *ae, kMeasuredEps), qPrintable(key + QStringLiteral(" (SpatialAe -> AE)")));
 }
 
 double randomIn(QRandomGenerator &rng, double lo, double hi)
@@ -178,9 +178,9 @@ double angleOf(const Vec3 &v, char axis)
 
 } // namespace
 
-Q_DECLARE_METATYPE(raf3d::math::EulerOrder)
-Q_DECLARE_METATYPE(raf3d::math::CompFrame)
-Q_DECLARE_METATYPE(raf3d::math::Vec3)
+Q_DECLARE_METATYPE(spatialae::math::EulerOrder)
+Q_DECLARE_METATYPE(spatialae::math::CompFrame)
+Q_DECLARE_METATYPE(spatialae::math::Vec3)
 
 class TestAeCoordinates : public QObject
 {
@@ -321,29 +321,29 @@ private slots:
         // A = diag(1, -1, -1) is the 180 degree rotation about X.
         const Quat a = Quat::fromAxisAngleDegrees({1, 0, 0}, 180);
         for (const Vec3 &v : {Vec3{1, 2, 3}, Vec3{-4, 5, 0.5}})
-            VERIFY_VEC(aeAxesToRaf(v), a.rotate(v), kEps);
+            VERIFY_VEC(aeAxesToSpatial(v), a.rotate(v), kEps);
         // Rotation conjugation equals A * R * A^-1.
         const Quat q = quatFromEulerDegrees({10, 20, 30}, EulerOrder::XYZ);
-        QVERIFY(fuzzySameRotation(aeRotationToRaf(q), a * q * a.conjugated()));
+        QVERIFY(fuzzySameRotation(aeRotationToSpatial(q), a * q * a.conjugated()));
         // Self-inverse.
-        QVERIFY(fuzzySameRotation(rafRotationToAe(aeRotationToRaf(q)), q));
-        VERIFY_VEC(rafAxesToAe(aeAxesToRaf({7, 8, 9})), Vec3(7, 8, 9), 0.0);
+        QVERIFY(fuzzySameRotation(spatialRotationToAe(aeRotationToSpatial(q)), q));
+        VERIFY_VEC(spatialAxesToAe(aeAxesToSpatial({7, 8, 9})), Vec3(7, 8, 9), 0.0);
         // Right-handed in both spaces: X cross Y = Z maps to itself.
-        VERIFY_VEC(aeAxesToRaf({1, 0, 0}).cross(aeAxesToRaf({0, 1, 0})), aeAxesToRaf({0, 0, 1}), 0.0);
+        VERIFY_VEC(aeAxesToSpatial({1, 0, 0}).cross(aeAxesToSpatial({0, 1, 0})), aeAxesToSpatial({0, 0, 1}), 0.0);
     }
 
-    void compPointsMapToRafWorld()
+    void compPointsMapToSpatialWorld()
     {
-        // Comp centre is the RAF origin; AE top-left is RAF top-left (+Y up).
-        VERIFY_VEC(aeCompPointToRaf(kHd, {960, 540, 0}), Vec3(0, 0, 0), 0.0);
-        VERIFY_VEC(aeCompPointToRaf(kHd, {0, 0, 0}), Vec3(-960, 540, 0), 0.0);
-        VERIFY_VEC(aeCompPointToRaf(kHd, {1920, 1080, 0}), Vec3(960, -540, 0), 0.0);
-        // AE +Z is away from the viewer, RAF +Z is towards the viewer.
-        VERIFY_VEC(aeCompPointToRaf(kHd, {960, 540, 100}), Vec3(0, 0, -100), 0.0);
-        // Non-square pixels: RAF is in square pixels, X scaled by PAR.
+        // Comp centre is the SpatialAe origin; AE top-left is SpatialAe top-left (+Y up).
+        VERIFY_VEC(aeCompPointToSpatial(kHd, {960, 540, 0}), Vec3(0, 0, 0), 0.0);
+        VERIFY_VEC(aeCompPointToSpatial(kHd, {0, 0, 0}), Vec3(-960, 540, 0), 0.0);
+        VERIFY_VEC(aeCompPointToSpatial(kHd, {1920, 1080, 0}), Vec3(960, -540, 0), 0.0);
+        // AE +Z is away from the viewer, SpatialAe +Z is towards the viewer.
+        VERIFY_VEC(aeCompPointToSpatial(kHd, {960, 540, 100}), Vec3(0, 0, -100), 0.0);
+        // Non-square pixels: SpatialAe is in square pixels, X scaled by PAR.
         const CompFrame d1{720, 480, 10.0 / 11.0};
-        VERIFY_VEC(aeCompPointToRaf(d1, {0, 0, 0}), Vec3(-360 * 10.0 / 11.0, 240, 0), 1e-12);
-        VERIFY_VEC(aeOffsetToRaf(d1, {11, 2, 3}), Vec3(10, -2, -3), 1e-12);
+        VERIFY_VEC(aeCompPointToSpatial(d1, {0, 0, 0}), Vec3(-360 * 10.0 / 11.0, 240, 0), 1e-12);
+        VERIFY_VEC(aeOffsetToSpatial(d1, {11, 2, 3}), Vec3(10, -2, -3), 1e-12);
     }
 
     void pointRoundTrip_data()
@@ -359,14 +359,14 @@ private slots:
     {
         QFETCH(CompFrame, comp);
         QRandomGenerator rng(99);
-        const Mat4 toRaf = aeCompToRafMatrix(comp);
-        const Mat4 toAe = rafToAeCompMatrix(comp);
-        QVERIFY(fuzzyEqual(toRaf * toAe, Mat4::identity(), 1e-12));
+        const Mat4 toSpatial = aeCompToSpatialMatrix(comp);
+        const Mat4 toAe = spatialToAeCompMatrix(comp);
+        QVERIFY(fuzzyEqual(toSpatial * toAe, Mat4::identity(), 1e-12));
         for (int i = 0; i < 200; ++i) {
             const Vec3 p = randomVec(rng, -5000, 5000);
-            VERIFY_VEC(rafPointToAeComp(comp, aeCompPointToRaf(comp, p)), p, 1e-9);
-            VERIFY_VEC(toRaf.mapPoint(p), aeCompPointToRaf(comp, p), 1e-9);
-            VERIFY_VEC(rafOffsetToAe(comp, aeOffsetToRaf(comp, p)), p, 1e-9);
+            VERIFY_VEC(spatialPointToAeComp(comp, aeCompPointToSpatial(comp, p)), p, 1e-9);
+            VERIFY_VEC(toSpatial.mapPoint(p), aeCompPointToSpatial(comp, p), 1e-9);
+            VERIFY_VEC(spatialOffsetToAe(comp, aeOffsetToSpatial(comp, p)), p, 1e-9);
         }
     }
 
@@ -381,8 +381,8 @@ private slots:
                 t.rotation = quatFromEulerDegrees(randomVec(rng, -180, 180), EulerOrder::XYZ);
                 t.scale = randomVec(rng, 0.2, 3);
                 t.pivot = randomVec(rng, -50, 50);
-                const Mat4 raf = t.toMatrix();
-                VERIFY_MAT(aeWorldMatrixToRaf(d1, rafWorldMatrixToAe(d1, raf, space), space), raf, 1e-9);
+                const Mat4 spatial = t.toMatrix();
+                VERIFY_MAT(aeWorldMatrixToSpatial(d1, spatialWorldMatrixToAe(d1, spatial, space), space), spatial, 1e-9);
             }
         }
     }
@@ -391,10 +391,10 @@ private slots:
 
     void identityTransformValues()
     {
-        const Transform t = aeTransformToRaf(kHd, AeTransformValues{}, AeParenting::Parented);
+        const Transform t = aeTransformToSpatial(kHd, AeTransformValues{}, AeParenting::Parented);
         QVERIFY(fuzzyEqual(t, Transform{}));
         // Top-level, AE position (0, 0, 0) is the comp's top-left corner.
-        const Transform top = aeTransformToRaf(kHd, AeTransformValues{}, AeParenting::TopLevel);
+        const Transform top = aeTransformToSpatial(kHd, AeTransformValues{}, AeParenting::TopLevel);
         VERIFY_VEC(top.position, Vec3(-960, 540, 0), 0.0);
         QVERIFY(fuzzySameRotation(top.rotation, Quat::identity()));
     }
@@ -402,7 +402,7 @@ private slots:
     void translationScaleAndAnchor()
     {
         const Transform t =
-            aeTransformToRaf(kHd, aeValues({1060, 440, -50}, {}, {}, {200, 50, 100}, {10, 20, 30}), AeParenting::TopLevel);
+            aeTransformToSpatial(kHd, aeValues({1060, 440, -50}, {}, {}, {200, 50, 100}, {10, 20, 30}), AeParenting::TopLevel);
         VERIFY_VEC(t.position, Vec3(100, 100, 50), 0.0);
         VERIFY_VEC(t.scale, Vec3(2, 0.5, 1), 0.0);
         VERIFY_VEC(t.pivot, Vec3(10, -20, -30), 0.0);
@@ -411,15 +411,15 @@ private slots:
     }
 
     // AE rotates about its own axes: +90 about AE Z (Y down) turns +X into
-    // +Y-down, which in RAF is -Y.
-    void rotationSignsInRaf()
+    // +Y-down, which in SpatialAe is -Y.
+    void rotationSignsInSpatial()
     {
-        const Transform z = aeTransformToRaf(kHd, aeValues({}, {}, {0, 0, 90}), AeParenting::Parented);
+        const Transform z = aeTransformToSpatial(kHd, aeValues({}, {}, {0, 0, 90}), AeParenting::Parented);
         VERIFY_VEC(z.rotation.rotate({1, 0, 0}), Vec3(0, -1, 0), kEps);
-        const Transform y = aeTransformToRaf(kHd, aeValues({}, {}, {0, 90, 0}), AeParenting::Parented);
+        const Transform y = aeTransformToSpatial(kHd, aeValues({}, {}, {0, 90, 0}), AeParenting::Parented);
         VERIFY_VEC(y.rotation.rotate({1, 0, 0}), Vec3(0, 0, 1), kEps);
         // A rotation about X keeps its angle: the axis change is itself about X.
-        const Transform x = aeTransformToRaf(kHd, aeValues({}, {}, {90, 0, 0}), AeParenting::Parented);
+        const Transform x = aeTransformToSpatial(kHd, aeValues({}, {}, {90, 0, 0}), AeParenting::Parented);
         VERIFY_VEC(x.rotation.rotate({0, 1, 0}), Vec3(0, 0, 1), kEps);
     }
 
@@ -439,7 +439,7 @@ private slots:
         }
     }
 
-    // AE values -> RAF -> AE gives back the same values when the original
+    // AE values -> SpatialAe -> AE gives back the same values when the original
     // values are the reference (keeps Orientation, solves X/Y/Z Rotation).
     void transformValuesRoundTrip()
     {
@@ -456,8 +456,8 @@ private slots:
             v.orientation = randomVec(rng, 0, 359);
             v.rotation = randomVec(rng, -170, 170);
             const Vec3 poi = randomVec(rng, -2000, 2000);
-            const Transform t = aeTransformToRaf(comp, v, parenting, withPoi ? &poi : nullptr);
-            const AeTransformResult back = rafTransformToAe(comp, t, parenting, v, withPoi ? &poi : nullptr);
+            const Transform t = aeTransformToSpatial(comp, v, parenting, withPoi ? &poi : nullptr);
+            const AeTransformResult back = spatialTransformToAe(comp, t, parenting, v, withPoi ? &poi : nullptr);
             QVERIFY(back.ok);
             VERIFY_VEC(back.values.position, v.position, 1e-8);
             VERIFY_VEC(back.values.anchorPoint, v.anchorPoint, 1e-9);
@@ -468,12 +468,12 @@ private slots:
     }
 
     // Writing a different rotation keeps Orientation and changes X/Y/Z Rotation.
-    void rafRotationWritesXyzRotation()
+    void spatialRotationWritesXyzRotation()
     {
         AeTransformValues reference = aeValues({960, 540, 0}, {10, 0, 0});
-        Transform t = aeTransformToRaf(kHd, reference, AeParenting::TopLevel);
-        t.rotation = aeRotationToRaf(aeOrientationRotationQuat({10, 0, 0}, {0, 0, 45}));
-        const AeTransformResult r = rafTransformToAe(kHd, t, AeParenting::TopLevel, reference);
+        Transform t = aeTransformToSpatial(kHd, reference, AeParenting::TopLevel);
+        t.rotation = aeRotationToSpatial(aeOrientationRotationQuat({10, 0, 0}, {0, 0, 45}));
+        const AeTransformResult r = spatialTransformToAe(kHd, t, AeParenting::TopLevel, reference);
         QVERIFY(r.ok);
         VERIFY_VEC(r.values.orientation, Vec3(10, 0, 0), 0.0);
         VERIFY_VEC(r.values.rotation, Vec3(0, 0, 45), 1e-9);
@@ -484,17 +484,17 @@ private slots:
         Transform t;
         const Vec3 poi{0, 0, 0};
         // Eye on the point of interest: no direction.
-        QVERIFY(!rafTransformToAe(kHd, t, AeParenting::Parented, {}, &poi).ok);
-        QVERIFY(!rafTransformToAe(CompFrame{0, 1080, 1}, t, AeParenting::TopLevel, {}).ok);
+        QVERIFY(!spatialTransformToAe(kHd, t, AeParenting::Parented, {}, &poi).ok);
+        QVERIFY(!spatialTransformToAe(CompFrame{0, 1080, 1}, t, AeParenting::TopLevel, {}).ok);
         t.position.x = std::numeric_limits<double>::quiet_NaN();
-        QVERIFY(!rafTransformToAe(kHd, t, AeParenting::TopLevel, {}).ok);
+        QVERIFY(!spatialTransformToAe(kHd, t, AeParenting::TopLevel, {}).ok);
         QVERIFY(!(CompFrame{1920, 1080, 0}.isValid()));
         QVERIFY(kHd.isValid());
     }
 
     void sceneSettingsBridge()
     {
-        raf3d::scene::SceneSettings s;
+        spatialae::scene::SceneSettings s;
         s.width = 720;
         s.height = 480;
         s.pixelAspect = 10.0 / 11.0;
@@ -552,13 +552,13 @@ private slots:
     }
 
     // A rotated child under a non-uniformly scaled parent is sheared in AE;
-    // the composed RAF matrix keeps the shear.
+    // the composed SpatialAe matrix keeps the shear.
     void aeNonUniformParentScaleShears()
     {
         const std::vector<AeObject> chain{{aeValues({0, 0, 0}, {}, {}, {300, 100, 100}), {}},
                                           {aeValues({0, 0, 0}, {}, {0, 0, 30}), {}}};
         verifyAgainstAe(m_r2, QStringLiteral("shear"), kHd, AeObjectSpace::Layer, chain);
-        const DecomposeResult d = decompose(rafWorldOfChain(kHd, chain));
+        const DecomposeResult d = decompose(spatialWorldOfChain(kHd, chain));
         QVERIFY(d.ok);
         QVERIFY(!d.exact);
     }
@@ -684,14 +684,14 @@ private slots:
         QFETCH(bool, twoNode);
         QFETCH(Vec3, poi);
         const QJsonObject results = loadResults(file);
-        const Transform cam = aeTransformToRaf(comp, aeValues(camPosition, camOrientation, camRotation),
+        const Transform cam = aeTransformToSpatial(comp, aeValues(camPosition, camOrientation, camRotation),
                                                AeParenting::TopLevel, twoNode ? &poi : nullptr);
         const Vec3 points[] = {{0, 0, 0}, {100, -50, 200}, {-300, 120, 500}, {comp.width, comp.height, 0},
                                {37, 11, -400}};
         for (int i = 0; i < 5; ++i) {
             const Vec3 measured = vecFrom(results.value(key + QStringLiteral(".pt") + QString::number(i)));
-            const raf3d::camera::CompProjection p =
-                raf3d::camera::projectToComp(cam.toMatrix(), zoom, comp, aeCompPointToRaf(comp, points[i]));
+            const spatialae::camera::CompProjection p =
+                spatialae::camera::projectToComp(cam.toMatrix(), zoom, comp, aeCompPointToSpatial(comp, points[i]));
             QVERIFY(p.inFront);
             QVERIFY2(std::abs(p.x - measured.x) < 1e-5 && std::abs(p.y - measured.y) < 1e-5,
                      qPrintable(QStringLiteral("pt%1: (%2, %3) != AE (%4, %5)")

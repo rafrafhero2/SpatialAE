@@ -6,7 +6,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace raf3d::camera {
+namespace spatialae::camera {
 
 using math::Quat;
 using math::Vec3;
@@ -429,4 +429,4 @@ void flyRig(CameraRig &rig, double forward, double right, double up, const Vec3 
     clampRig(rig);
 }
 
-} // namespace raf3d::camera
+} // namespace spatialae::camera

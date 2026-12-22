@@ -3,12 +3,12 @@
 ## C++
 
 - C++20, MSVC, warning level `/W4 /permissive-`. Code should compile without
-  warnings; CI may enable `RAF3D_WARNINGS_AS_ERRORS`.
+  warnings; CI may enable `SPATIALAE_WARNINGS_AS_ERRORS`.
 - Formatting is defined by `.clang-format` (4 spaces, 100 columns, braces on
   their own line for classes and functions). Run `clang-format -i` on changed
   files.
-- Namespaces: `raf3d::<module>` (`raf3d::core` areas use their own
-  sub-namespace, for example `raf3d::diagnostics`; `raf3d::ui`; `raf3d::app`).
+- Namespaces: `spatialae::<module>` (`spatialae::core` areas use their own
+  sub-namespace, for example `spatialae::diagnostics`; `spatialae::ui`; `spatialae::app`).
 - Naming:
   - Types: `PascalCase`. Functions and variables: `camelCase`.
   - Members: `m_name`. Constants: `kName`. Globals (avoid): `g_name`.
@@ -20,7 +20,7 @@
 - Ownership: prefer `std::unique_ptr` for owned objects and QObject parenting
   only where Qt needs it. Make destruction order explicit when objects depend
   on each other.
-- Logging: use `qCDebug/qCInfo/qCWarning/qCCritical` with a `raf3d.*` category.
+- Logging: use `qCDebug/qCInfo/qCWarning/qCCritical` with a `spatialae.*` category.
   Do not use unqualified `qDebug()` in project code.
 - Errors the user or developer must know about go through `ErrorReporter`.
   Never swallow a failure silently.
@@ -34,14 +34,14 @@
   colors in panels or components.
 - One component per file, `PascalCase.qml`. Reusable pieces go in
   `ui/qml/Components`, editor panels in `ui/qml/Panels`.
-- Add every new QML file to `RAF3D_QML_FILES` in `ui/CMakeLists.txt`.
+- Add every new QML file to `SPATIALAE_QML_FILES` in `ui/CMakeLists.txt`.
 - User-visible text is wrapped in `qsTr()`.
 
 ## CMake
 
 - Each module has its own `CMakeLists.txt` and a namespaced alias target
-  (`raf3d::core`).
-- Link `raf3d::compile_options` privately into every first-party target.
+  (`spatialae::core`).
+- Link `spatialae::compile_options` privately into every first-party target.
 - No global `add_compile_options` / `include_directories`.
 
 ## Git

@@ -6,7 +6,7 @@
 #include <compare>
 #include <functional>
 
-namespace raf3d::scene {
+namespace spatialae::scene {
 
 // Stable identity of a scene object.
 //
@@ -36,4 +36,4 @@ struct ObjectIdHash
     size_t operator()(ObjectId id) const noexcept { return std::hash<quint64>{}(id.value); }
 };
 
-} // namespace raf3d::scene
+} // namespace spatialae::scene

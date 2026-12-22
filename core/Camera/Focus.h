@@ -24,7 +24,7 @@
 #include <array>
 #include <optional>
 
-namespace raf3d::camera {
+namespace spatialae::camera {
 
 // After Effects' camera options that decide focus.
 struct FocusLens
@@ -55,11 +55,11 @@ struct SharpRange
 };
 SharpRange sharpRange(const FocusLens &lens, double limit = kSharpBlurPixels);
 
-// How far `point` (RAF world) is in front of the camera along its view axis;
+// How far `point` (SpatialAe world) is in front of the camera along its view axis;
 // negative behind it.
 double depthOf(const RigPose &camera, const math::Vec3 &point);
 
-// What the comp shows at a depth, as a rectangle in RAF world space: left
+// What the comp shows at a depth, as a rectangle in SpatialAe world space: left
 // top, right top, right bottom, left bottom.
 std::array<math::Vec3, 4> frameAtDepth(const RigPose &camera, const math::CompFrame &frame, double depth);
 
@@ -80,4 +80,4 @@ QString followFocus(QList<anim::Keyframe> &keys, const QList<anim::Keyframe> &fo
 // Drops linear one-dimensional keys the others reproduce within `tolerance`.
 QList<anim::Keyframe> thinLinearKeys(const QList<anim::Keyframe> &keys, double tolerance);
 
-} // namespace raf3d::camera
+} // namespace spatialae::camera

@@ -8,7 +8,7 @@
 #include <QtGui/QVector3D>
 #include <QtQml/qqmlregistration.h>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 // Where a model object is in the world (viewport::modelPlacement, from
 // SceneData), as node properties. Updates when the scene's drawing changes
@@ -57,4 +57,4 @@ private:
     bool m_exact = true;
 };
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

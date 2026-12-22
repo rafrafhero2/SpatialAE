@@ -5,20 +5,20 @@
 // A model file is converted once by Qt's asset tool (balsam) in a separate
 // process into Qt Quick 3D's runtime form (a QML component, .mesh files and
 // textures) under a cache folder named after the file's identity, so
-// loading never parses the source file on RAF 3D's UI or render thread.
+// loading never parses the source file on SpatialAe's UI or render thread.
 // Qt Core only: the conversion itself is run by the UI layer.
 
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 
-namespace raf3d::assets {
+namespace spatialae::assets {
 
-// Tag on a RAF 3D layer that shows a model file: "raf:model=<absolute path>"
-// (a native null; docs/decisions/0002). Such layers stay in RAF 3D: the
+// Tag on a SpatialAe layer that shows a model file: "spatialae:model=<absolute path>"
+// (a native null; docs/decisions/0002). Such layers stay in SpatialAe: the
 // commit does not send them to After Effects.
-inline constexpr const char *kModelTag = "raf:model=";
+inline constexpr const char *kModelTag = "spatialae:model=";
 
-// Lower-case extensions RAF 3D loads: glb, gltf, obj, fbx.
+// Lower-case extensions SpatialAe loads: glb, gltf, obj, fbx.
 QStringList supportedModelExtensions();
 // File dialog filter for them.
 QString modelFileFilter();
@@ -31,4 +31,4 @@ QString modelPathFromTags(const QStringList &flags);
 // path, size or modification time changes. Empty when the file is missing.
 QString modelCacheKey(const QString &path);
 
-} // namespace raf3d::assets
+} // namespace spatialae::assets

@@ -1,12 +1,12 @@
 #pragma once
 
-// RAF 3D camera rigs: cameras that exist only in RAF 3D.
+// SpatialAe camera rigs: cameras that exist only in SpatialAe.
 //
 // Three cameras must never be confused (CLAUDE.md, Camera System):
 //   - the viewport's navigation camera (viewport::OrbitView): where the
 //     editor looks from; moving it changes nothing;
-//   - a RAF 3D camera rig (this file): a saved, adjustable camera with a
-//     mode, a target and lens settings. It lives in RAF 3D only, as one
+//   - a SpatialAe camera rig (this file): a saved, adjustable camera with a
+//     mode, a target and lens settings. It lives in SpatialAe only, as one
 //     layer: it is not part of SceneData (the mirror of the AE comp). A
 //     commit makes After Effects layers from it (sync::expandRigForCommit)
 //     and the rig itself stays as it is;
@@ -32,7 +32,7 @@
 // a time. Keys use the same representation and interpolation rules as After
 // Effects keys (anim::Keyframe).
 //
-// RAF world conventions (docs/coordinate-systems.md): +Y up, units are AE
+// SpatialAe world conventions (docs/coordinate-systems.md): +Y up, units are AE
 // pixels, a camera looks down its local -Z with +Y up. Angles are degrees.
 //   pan        about world +Y; positive turns left (seen from above, counter-
 //              clockwise). 0 looks down -Z, as AE's default camera does.
@@ -54,7 +54,7 @@
 
 #include <optional>
 
-namespace raf3d::camera {
+namespace spatialae::camera {
 
 enum class RigMode { Free, Orbit, Advanced, Path };
 
@@ -237,4 +237,4 @@ void dollyRig(CameraRig &rig, double steps, const math::Vec3 &targetWorld);
 // target (the whole rig) and dolly for forward.
 void flyRig(CameraRig &rig, double forward, double right, double up, const math::Vec3 &targetWorld);
 
-} // namespace raf3d::camera
+} // namespace spatialae::camera

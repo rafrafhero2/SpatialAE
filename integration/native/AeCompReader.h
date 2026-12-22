@@ -1,6 +1,6 @@
 #pragma once
 
-// Reads one After Effects composition through the RAF 3D Bridge
+// Reads one After Effects composition through the SpatialAe Bridge
 // (ae.readComp, docs/ipc-protocol.md).
 //
 // A large comp arrives in pages; this class requests them one after another
@@ -18,12 +18,12 @@
 #include <QtCore/QPointer>
 #include <QtCore/QString>
 
-namespace raf3d::ipc {
+namespace spatialae::ipc {
 class Json;
 struct Message;
-} // namespace raf3d::ipc
+} // namespace spatialae::ipc
 
-namespace raf3d::ae {
+namespace spatialae::ae {
 
 class AeRouter;
 
@@ -46,7 +46,7 @@ public:
 
 signals:
     // {"comp": {...}, "layers": [...], "pages": n, "readMs": AE time in ms,
-    //  "elapsedMs": wall time}: ready for raf3d::sync::parseAeComp.
+    //  "elapsedMs": wall time}: ready for spatialae::sync::parseAeComp.
     void finished(const QJsonObject &data);
     // `code`: the protocol error name ("not_found", "host_busy", "timeout",
     // ...) or "inconsistent" when the comp kept changing during the read.
@@ -75,4 +75,4 @@ private:
 // occur, the protocol parser rejects them).
 QJsonValue toQJsonValue(const ipc::Json &value);
 
-} // namespace raf3d::ae
+} // namespace spatialae::ae

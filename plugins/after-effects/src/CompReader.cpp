@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace raf3d::bridge {
+namespace spatialae::bridge {
 
 namespace {
 
@@ -168,7 +168,7 @@ Json layerFlags(AEGP_LayerFlags flags)
     return Json(std::move(names));
 }
 
-// The stream's value at comp time `t`, or null for types RAF 3D does not
+// The stream's value at comp time `t`, or null for types SpatialAe does not
 // read (markers, masks, text documents, arbitrary data).
 Json streamValue(AEGP_StreamRefH h, AEGP_StreamType type, const A_Time &t, bool preExpression, Notes &notes)
 {
@@ -352,7 +352,7 @@ Json sourceItem(AEGP_ItemH item, Notes &notes)
             } else if (sig == AEGP_FootageSignature_MISSING) {
                 kind = "placeholder";
             } else {
-                // The main file (AE 3D model layers: the model file RAF 3D
+                // The main file (AE 3D model layers: the model file SpatialAe
                 // can show in its textured view).
                 AEGP_MemHandle path = nullptr;
                 if (NOTE_OK(notes, S().footage->AEGP_GetFootagePath(footage, 0, AEGP_FOOTAGE_MAIN_FILE_INDEX, &path)))
@@ -477,7 +477,7 @@ Json readLayer(AEGP_CompH comp, A_long index, const A_Time &t)
                                   {"opacity", AEGP_LayerStream_OPACITY}},
                                  true));
 
-    // Extrusion (Advanced 3D / Cinema 4D renderers): RAF 3D shows such
+    // Extrusion (Advanced 3D / Cinema 4D renderers): SpatialAe shows such
     // layers flat and marks them. AE reports no comp renderer through the
     // AEGP API, so the depth is read whenever the stream is legal.
     if ((flags & AEGP_LayerFlag_LAYER_IS_3D) &&
@@ -493,7 +493,7 @@ Json readLayer(AEGP_CompH comp, A_long index, const A_Time &t)
                               {"focusDistance", AEGP_LayerStream_FOCUS_DISTANCE},
                               {"aperture", AEGP_LayerStream_APERTURE},
                               {"blurLevel", AEGP_LayerStream_BLUR_LEVEL}},
-                             true); // keyframes listed: RAF 3D edits these
+                             true); // keyframes listed: SpatialAe edits these
         AEGP_CameraType type = AEGP_CameraType_NONE;
         if (NOTE_OK(notes, S().cameras->AEGP_GetCameraType(layer, &type)))
             cam.set("cameraType", type == AEGP_CameraType_PERSPECTIVE    ? "perspective"
@@ -521,7 +521,7 @@ Json readLayer(AEGP_CompH comp, A_long index, const A_Time &t)
                                 {"falloffType", AEGP_LayerStream_LIGHT_FALLOFF_TYPE},
                                 {"falloffStart", AEGP_LayerStream_LIGHT_FALLOFF_START},
                                 {"falloffDistance", AEGP_LayerStream_LIGHT_FALLOFF_DISTANCE}},
-                               true); // keyframes listed: RAF 3D edits these
+                               true); // keyframes listed: SpatialAe edits these
         AEGP_LightType type = AEGP_LightType_NONE;
         if (NOTE_OK(notes, S().lights->AEGP_GetLightType(layer, &type))) {
             const char *name = "unknown";
@@ -538,7 +538,7 @@ Json readLayer(AEGP_CompH comp, A_long index, const A_Time &t)
         L.set("light", std::move(light));
     }
 
-    // AE's own layer-to-comp matrix at this time: RAF 3D checks its
+    // AE's own layer-to-comp matrix at this time: SpatialAe checks its
     // conversion against it. A_Matrix4 is row-major with row vectors
     // (translation in row 3).
     A_Matrix4 world = {};
@@ -560,7 +560,7 @@ Json readLayer(AEGP_CompH comp, A_long index, const A_Time &t)
 }
 
 // The open project's name and file path (empty when never saved): item ids
-// are unique only inside one project, so RAF 3D checks this before reusing
+// are unique only inside one project, so SpatialAe checks this before reusing
 // ids it read earlier.
 Json projectIdentity()
 {
@@ -797,4 +797,4 @@ Json compState(const Json &params)
     return result;
 }
 
-} // namespace raf3d::bridge
+} // namespace spatialae::bridge

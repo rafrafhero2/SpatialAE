@@ -76,7 +76,7 @@ PanelFrame {
         ToolTip.delay: 500
         ToolTip.text: rowButton.tip
     }
-    Menu {
+    StyledMenu {
         id: interpolationMenu
         property var row: ({})
         property string side
@@ -91,9 +91,9 @@ PanelFrame {
                                                             side === "in" ? name : row["in"],
                                                             side === "out" ? name : row["out"]))
         }
-        MenuItem { text: "linear"; onTriggered: interpolationMenu.pick(text) }
-        MenuItem { text: "bezier"; onTriggered: interpolationMenu.pick(text) }
-        MenuItem { text: "hold"; onTriggered: interpolationMenu.pick(text) }
+        StyledMenuItem { text: qsTr("Linear"); onTriggered: interpolationMenu.pick("linear") }
+        StyledMenuItem { text: qsTr("Bezier"); onTriggered: interpolationMenu.pick("bezier") }
+        StyledMenuItem { text: qsTr("Hold"); onTriggered: interpolationMenu.pick("hold") }
     }
 
     title: qsTr("Inspector")
@@ -107,7 +107,7 @@ PanelFrame {
         contentWidth: width
         contentHeight: content.implicitHeight + Theme.spacingLg
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar {}
+        ScrollBar.vertical: StyledScrollBar {}
 
         Column {
             id: content
@@ -440,7 +440,7 @@ PanelFrame {
                                     active: valueColumn.kind === "toggle"
                                     visible: active
                                     width: parent.width
-                                    sourceComponent: CheckBox {
+                                    sourceComponent: StyledCheckBox {
                                         enabled: valueColumn.editable
                                         padding: 0
                                         height: 22
@@ -449,7 +449,7 @@ PanelFrame {
                                         tristate: false
                                         checkState: rowItem.modelData.mixed ? Qt.PartiallyChecked
                                                   : rowItem.modelData.checked ? Qt.Checked : Qt.Unchecked
-                                        palette.windowText: rowItem.modelData.edited ? Theme.accent : Theme.textPrimary
+                                        textColor: rowItem.modelData.edited ? Theme.accent : Theme.textPrimary
                                         // Mixed or off turns it on.
                                         nextCheckState: () => rowItem.modelData.mixed || !rowItem.modelData.checked
                                                               ? Qt.Checked : Qt.Unchecked
@@ -479,7 +479,7 @@ PanelFrame {
                                             border.width: 1
                                             border.color: Theme.divider
                                         }
-                                        TextField {
+                                        StyledTextField {
                                             width: 84
                                             height: 22
                                             padding: 2
@@ -509,7 +509,7 @@ PanelFrame {
                                     sourceComponent: Column {
                                         width: parent.width
                                         spacing: 2
-                                        TextField {
+                                        StyledTextField {
                                             id: nameField
                                             width: parent.width
                                             height: 24
@@ -560,7 +560,7 @@ PanelFrame {
                                     sourceComponent: Column {
                                         width: parent.width
                                         spacing: 2
-                                        ComboBox {
+                                        StyledComboBox {
                                             id: parentBox
                                             width: parent.width
                                             height: 24
@@ -582,7 +582,7 @@ PanelFrame {
                                             onActivated: root.report(root.sceneModel.setParents(
                                                              rowItem.modelData.objectIds, currentValue, keepPosition.checked))
                                         }
-                                        CheckBox {
+                                        StyledCheckBox {
                                             id: keepPosition
                                             visible: valueColumn.editable
                                             text: qsTr("Keep position")

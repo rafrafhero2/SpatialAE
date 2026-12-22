@@ -7,7 +7,7 @@ This document describes what exists today. Planned subsystems are listed in
 
 ```text
 ┌─────────────────────────────────────────────┐
-│ app/   RAF3D.exe                            │  process lifetime, wiring
+│ app/   SpatialAe.exe                            │  process lifetime, wiring
 │   Application ── owns ──► ErrorReporter     │
 │               ── owns ──► ae::AeLink        │
 │               ── owns ──► AppViewModel      │
@@ -15,14 +15,14 @@ This document describes what exists today. Planned subsystems are listed in
 └──────────────┬──────────────────────────────┘
                │ setInitialProperties({ appModel })
 ┌──────────────▼──────────────────────────────┐
-│ ui/    QML module RAF3D.UI (static)         │  presentation only
+│ ui/    QML module SpatialAe.UI (static)         │  presentation only
 │   ViewModels/  C++ QObjects exposed to QML  │
 │   qml/         Main.qml, Panels, Components,│
 │                Theme (design tokens)        │
 └──────────────┬──────────────────────────────┘
                │ uses
 ┌──────────────▼──────────────────────────────┐
-│ core/  raf3d_core (Qt Core only)            │  logic, no UI dependency
+│ core/  spatialae_core (Qt Core only)            │  logic, no UI dependency
 │   Diagnostics/   Logging, ErrorReporter     │
 │   Math/          Vec3, Quat, Mat4, Transform│
 │                  Euler, AeCoordinates       │
@@ -46,15 +46,19 @@ Dependency rules:
 
 ## C++ ↔ QML contract
 
-- C++ types are registered declaratively (`QML_ELEMENT`) in the `RAF3D.UI`
+- C++ types are registered declaratively (`QML_ELEMENT`) in the `SpatialAe.UI`
   module, which is built as a static library with `qt_add_qml_module` and
-  imported in `main.cpp` with `Q_IMPORT_QML_PLUGIN(RAF3D_UIPlugin)`.
+  imported in `main.cpp` with `Q_IMPORT_QML_PLUGIN(SpatialAe_UIPlugin)`.
 - View models are **created and owned by C++** and are `QML_UNCREATABLE`.
 - The root `Main.qml` declares `required property AppViewModel appModel`; the
   application provides it through `QQmlApplicationEngine::setInitialProperties`.
   Child panels receive it through their own `required property`. There are no
   context properties and no global singletons holding state.
 - QML-side styling values come from the `Theme` singleton only.
+- Buttons, drop-downs, fields, menus, dialogs and the like are the `Styled*`
+  components in `ui/qml/Controls`, never the stock Qt types (`tst_branding`
+  checks). `ToolbarButton` is for toolbars, `NumberField` for numbers. Tool
+  tips are Qt's, in the window's palette.
 - Preferences are two more C++ objects handed to `Main.qml` the same way:
   `AppSettings` (typed settings, clamped, saved to an INI file as they
   change) and `ShortcutRegistry` (which keys run which command, in which
@@ -75,14 +79,14 @@ from the two `AeLink`s. It offers
 
 ## After Effects link (`integration/`)
 
-RAF3D.exe talks to the `RAF3D_Bridge.aex` AEGP inside After Effects over a
+SpatialAe.exe talks to the `SpatialAe_Bridge.aex` AEGP inside After Effects over a
 Windows named pipe. Three libraries, each depending only on the one before:
 
-- `raf3d_protocol`: JSON, messages, framing and the session state machines.
+- `spatialae_protocol`: JSON, messages, framing and the session state machines.
   Standard C++ only, unit-tested with simulated time.
-- `raf3d_pipe`: the named-pipe client and server (Win32). The Bridge uses the
+- `spatialae_pipe`: the named-pipe client and server (Win32). The Bridge uses the
   server; the client runs on its own I/O thread.
-- `raf3d_ae_link`: `ae::AeLink`, a `QObject` that delivers responses and state
+- `spatialae_ae_link`: `ae::AeLink`, a `QObject` that delivers responses and state
   changes on the thread that owns it. `Application` owns it and gives it to
   `AppViewModel`.
 
@@ -117,7 +121,7 @@ result is AE's own temporal ease representation and commits unchanged.
 
 ## Coordinate and camera math (`core/Math`, `core/Camera`)
 
-The only place that converts between After Effects and RAF 3D space:
+The only place that converts between After Effects and SpatialAe space:
 
 - comp origin and axes;
 - pixel aspect ratio;
@@ -147,9 +151,9 @@ Looking through a rig makes navigation steer the rig in its own way
 (`camera::orbitRig`, `panRig`, `dollyRig`, `turnHead`, `flyRig`).
 
 Rigs (Free, Orbit, Advanced and Path; see `core/Camera/CameraRig.h` for the
-conventions) and view bookmarks are not part of `SceneData`: they are RAF
+conventions) and view bookmarks are not part of `SceneData`: they are SpatialAe
 3D's own, saved per comp (project path and comp id) in
-`%LOCALAPPDATA%\RAF3D\cameras.json` (`camera::CameraSetup`, versioned
+`%LOCALAPPDATA%\SpatialAe\cameras.json` (`camera::CameraSetup`, versioned
 JSON, read leniently). Test runs (`--smoke-test`, `--no-ae-link`) save
 none. A rig aimed at a layer is aimed at where that layer was
 (`RigTarget::placed`): the layers a commit makes cannot follow it, so the
@@ -180,7 +184,7 @@ where After Effects keys cannot hold the animation exactly (below).
 **Keyframe editing** (`ui::KeyframeEditor`, `SceneViewModel.keys`) is one
 selection and one set of edits for both kinds of keys: AE keys (pending
 `AeEditSession` edits that keep every ease, tangent and flag not changed,
-undone by Edit > Undo, written on Commit) and rig keys (`CameraRigs`, RAF
+undone by Edit > Undo, written on Commit) and rig keys (`CameraRigs`, SpatialAe
 3D's own history). Ids: channels `L|<layer>|<property>|<dimension>` and
 `R|<rig>|<param>`, keys `<channel>@<seconds>`. It serves the Timeline's
 twirled-open rows, retiming, copy / paste / delete, the ease commands (F9
@@ -193,7 +197,7 @@ point): retimed, eased (`PathPoint::ease`) and deleted like any key.
 `clickItem`: replace, toggle, range, both), shared by the Scene panel and the
 Timeline; Delete and U act on all of it.
 
-**A rig is one layer in RAF 3D and becomes AE layers on Commit**
+**A rig is one layer in SpatialAe and becomes AE layers on Commit**
 ([ADR 0002](decisions/0002-native-camera-rigs.md), "Revision"). Every rig is
 one `camera::CameraRig` with an in and out point. `sync::expandRigForCommit`
 makes its After Effects layers in a copy of the edit session: Root and control
@@ -201,9 +205,9 @@ nulls plus a camera (`sync::rigLayerChain`, one AE property per control), or
 one two-node camera for a Path rig; `newSpan` trims them. They go out with the
 other pending edits as one transaction and are verified by the re-read.
 
-- *What is hidden.* The created layers are tagged `raf:bakedOutput` by their
-  AE layer id in RAF 3D's store (`NativeStore`, `aeTags`), not in the AE
-  project. Only layers with that tag, of a rig RAF 3D knows, are left out of
+- *What is hidden.* The created layers are tagged `spatialae:bakedOutput` by their
+  AE layer id in SpatialAe's store (`NativeStore`, `aeTags`), not in the AE
+  project. Only layers with that tag, of a rig SpatialAe knows, are left out of
   the panels and the viewport: never by name or type.
 - *What is pending.* `CameraRigs` keeps each rig as last committed (`committed`
   in `cameras.json`, outside undo). A rig that differs is pending; a
@@ -212,13 +216,13 @@ other pending edits as one transaction and are verified by the re-read.
   ones in the same transaction; what was parented to them is unparented,
   keeping its place, and named in the status line.
 - *Undo in After Effects.* When a rig's camera is gone, or an older version is
-  back (`raf:replaced`), the rig is pending again.
-- *Older files.* Rigs kept as RAF 3D's own layers become single rigs when the
+  back (`spatialae:replaced`), the rig is pending again.
+- *Older files.* Rigs kept as SpatialAe's own layers become single rigs when the
   comp is shown (`CameraRigs::adoptNativeRigs`), unless another layer is
   parented to them, they are parented themselves, or the result would look
   different; those stay layers.
 
-`AeEditSession` still holds RAF 3D's own layers (3D models, and such older
+`AeEditSession` still holds SpatialAe's own layers (3D models, and such older
 rigs) as pending new layers marked native: they survive Discard and new reads
 and are saved per comp in `sync::NativeStore` (`<data>/native/<uuid>.json`).
 
@@ -267,7 +271,7 @@ view models as required properties; none holds scene state.
 
 Math the overlays need is done in C++ and unit-tested: the view presets
 (`viewport::presetRotation`) and the axis indicator
-(`viewport::aeAxesOnScreen`) use the central AE ↔ RAF axis change.
+(`viewport::aeAxesOnScreen`) use the central AE ↔ SpatialAe axis change.
 
 Viewport interaction that must be exact is C++ (`viewport/`), and QML only
 draws and forwards pointer positions:
@@ -303,9 +307,9 @@ and animation timings come from `Theme`.
 ### Logging (`core/Diagnostics/Logging`)
 
 - A process-wide Qt message handler writes every message to
-  `%LOCALAPPDATA%\RAF3D\logs\raf3d-<timestamp>.log`, to an attached debugger
+  `%LOCALAPPDATA%\SpatialAe\logs\spatialae-<timestamp>.log`, to an attached debugger
   (`OutputDebugString`) and optionally to stderr.
-- Categories: `raf3d.app`, `raf3d.core`, `raf3d.ui`, `raf3d.qml`, `raf3d.error`.
+- Categories: `spatialae.app`, `spatialae.core`, `spatialae.ui`, `spatialae.qml`, `spatialae.error`.
 - Debug messages are off unless `--verbose` is passed or `QT_LOGGING_RULES`
   enables them.
 - Warnings and worse are flushed immediately; source file and line are
@@ -327,7 +331,7 @@ and animation timings come from `Theme`.
 - If the QML root object cannot be created, a native Win32 message box is
   shown (no dependency on QML) and the process exits with code 1.
 - `CrashHandler` writes a report and a minidump of any crash to
-  `%LOCALAPPDATA%\RAF3D\crashes`; the next start offers to report it
+  `%LOCALAPPDATA%\SpatialAe\crashes`; the next start offers to report it
   (`CrashNotice`, `core/Diagnostics/CrashReports`). See
   [reliability.md](reliability.md).
 
@@ -336,19 +340,19 @@ and animation timings come from `Theme`.
 - Generator: Ninja Multi-Config, configurations `Debug` and `Release`.
 - Release builds keep a separate PDB (`/Zi /DEBUG /OPT:REF /OPT:ICF`) so crash
   dumps can be symbolised.
-- `RAF3D_BUILD_CONFIG` is compiled in and shown in the About dialog.
-- CMake options: `RAF3D_BUILD_TESTS` (ON), `RAF3D_WARNINGS_AS_ERRORS` (OFF),
-  `RAF3D_DEPLOY_ON_BUILD` (ON).
+- `SPATIALAE_BUILD_CONFIG` is compiled in and shown in the About dialog.
+- CMake options: `SPATIALAE_BUILD_TESTS` (ON), `SPATIALAE_WARNINGS_AS_ERRORS` (OFF),
+  `SPATIALAE_DEPLOY_ON_BUILD` (ON).
 
 ## Tests
 
 - `tst_errorreporter`, `tst_logging`: Qt Test unit tests for `core`.
 - `tst_stability`, `tst_crashhandler`: large scenes, lost connections, shutdown,
   long sessions and crashes (see [reliability.md](reliability.md)). Speed is measured
-  by `raf3d_bench`, by hand (see [performance.md](performance.md)).
+  by `spatialae_bench`, by hand (see [performance.md](performance.md)).
 - `tst_transformmath`, `tst_scenedata`, `tst_sceneserializer`: transform math,
   the SceneData model and its serialization (see [scene-data.md](scene-data.md)).
-- `tst_aecoordinates`, `tst_cameramath`: Euler angles, AE ↔ RAF conversion
+- `tst_aecoordinates`, `tst_cameramath`: Euler angles, AE ↔ SpatialAe conversion
   checked against After Effects measurements in `tests/fixtures/ae-measurements`,
   and camera optics (see [coordinate-systems.md](coordinate-systems.md)).
 - `tst_viewport`: drawing data, picking (both projections), box selection,
@@ -376,7 +380,7 @@ and animation timings come from `Theme`.
 - `tst_sceneviewmodel` (`cameraRigsNeverTouchTheScene`): through the
   viewport controller, AE cameras and every rig mode are looked through,
   steered, switched and bookmarked with no pending edit and every layer's
-  world matrix unchanged (rigs are RAF 3D's own layers); a rig aimed at a
+  world matrix unchanged (rigs are SpatialAe's own layers); a rig aimed at a
   layer is placed where the layer is and aimed again on request; rigs (in
   the native store) and bookmarks are kept per comp.
   `nativeRigsMigrateRedoAndOpen`: rigs of an older `cameras.json` become
@@ -414,7 +418,7 @@ and animation timings come from `Theme`.
   preset files (saved, renamed, deleted, damaged) and earlier versions' keys.
 - `tst_shortcutsui`, `tst_shortcutsapp`: real key events, in a small window
   with the dialog and in the app's own `Main.qml` with a comp loaded.
-- `app_smoke_test`: runs `RAF3D.exe --smoke-test`, which loads the real QML
+- `app_smoke_test`: runs `SpatialAe.exe --smoke-test`, which loads the real QML
   shell, waits for the first rendered frame, and fails on any QML warning or
   reported problem. With `--ae-comp` it also drags the gizmo through the
   controller (one pending edit, undone in one step) and compares Qt Quick

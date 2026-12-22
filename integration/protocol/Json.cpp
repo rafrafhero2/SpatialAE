@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstdio>
 
-namespace raf3d::ipc {
+namespace spatialae::ipc {
 
 namespace {
 
@@ -494,4 +494,4 @@ JsonParseResult parseJson(std::string_view text, const JsonParseLimits &limits)
     return Parser(text, limits).run();
 }
 
-} // namespace raf3d::ipc
+} // namespace spatialae::ipc

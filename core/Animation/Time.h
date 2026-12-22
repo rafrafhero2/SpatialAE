@@ -6,11 +6,11 @@
 
 #include <optional>
 
-namespace raf3d::anim {
+namespace spatialae::anim {
 
 // Time conversion. See docs/animation.md.
 //
-// RAF 3D stores time as double seconds of composition time (keyframe times,
+// SpatialAe stores time as double seconds of composition time (keyframe times,
 // sample times). Frames are derived from an exact rational frame rate.
 //
 // After Effects uses the decimal rate itself: a 29.97 comp has a frame
@@ -77,4 +77,4 @@ QString formatTimecode(qint64 frame, const FrameRate &rate, bool dropFrame);
 // malformed text, out-of-range fields and drop-frame labels that do not exist.
 std::optional<qint64> parseTimecode(QStringView text, const FrameRate &rate, bool dropFrame);
 
-} // namespace raf3d::anim
+} // namespace spatialae::anim

@@ -15,7 +15,7 @@
 
 #include <optional>
 
-namespace raf3d::viewport {
+namespace spatialae::viewport {
 
 struct Ray
 {
@@ -61,4 +61,4 @@ private:
     double m_tanHalf = 0.0; // tan(vertical fov / 2)
 };
 
-} // namespace raf3d::viewport
+} // namespace spatialae::viewport

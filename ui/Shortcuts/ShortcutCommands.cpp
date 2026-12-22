@@ -3,7 +3,7 @@
 #include <QtCore/QCoreApplication>
 #include <QtCore/QHash>
 
-namespace raf3d::shortcuts {
+namespace spatialae::shortcuts {
 
 namespace {
 
@@ -136,7 +136,7 @@ const QList<Command> &commands()
         {QStringLiteral("sync.live"), app, tr("Sync"), tr("Live Sync with After Effects")},
         {QStringLiteral("help.feedback"), app, tr("Help"), tr("Send Feedback")},
         {QStringLiteral("help.logFolder"), app, tr("Help"), tr("Open Log Folder")},
-        {QStringLiteral("help.about"), app, tr("Help"), tr("About RAF 3D")},
+        {QStringLiteral("help.about"), app, tr("Help"), tr("About SpatialAe")},
         {QStringLiteral("viewport.zoomIn"), Scope::Viewport, scopeLabel(Scope::Viewport), tr("Zoom In")},
         {QStringLiteral("viewport.zoomOut"), Scope::Viewport, scopeLabel(Scope::Viewport), tr("Zoom Out")},
         {QStringLiteral("viewport.orbitLeft"), Scope::Viewport, scopeLabel(Scope::Viewport), tr("Orbit Left")},
@@ -180,4 +180,4 @@ const Command *findCommand(const QString &id)
     return byId.value(id, nullptr);
 }
 
-} // namespace raf3d::shortcuts
+} // namespace spatialae::shortcuts

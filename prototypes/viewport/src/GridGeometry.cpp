@@ -5,7 +5,7 @@
 #include <cmath>
 #include <vector>
 
-namespace raf3d::proto {
+namespace spatialae::proto {
 
 GridGeometry::GridGeometry(QQuick3DObject *parent)
     : QQuick3DGeometry(parent)
@@ -80,4 +80,4 @@ void GridGeometry::rebuild()
     emit changed();
 }
 
-} // namespace raf3d::proto
+} // namespace spatialae::proto

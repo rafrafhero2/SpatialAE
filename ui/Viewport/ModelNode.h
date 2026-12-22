@@ -7,7 +7,7 @@
 #include <QtQml/qqmlregistration.h>
 #include <QtQuick3D/private/qquick3dnode_p.h>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 // A local model file (.glb, .gltf, .obj, .fbx) in the textured view, with
 // its own PBR materials and textures, sized and placed on this node by
@@ -69,4 +69,4 @@ private:
     assets::ModelBox m_loggedBounds;
 };
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

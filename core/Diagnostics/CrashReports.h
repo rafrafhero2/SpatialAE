@@ -4,11 +4,11 @@
 
 #include <optional>
 
-namespace raf3d::diagnostics {
+namespace spatialae::diagnostics {
 
 struct CrashReport
 {
-    QString name; // "raf3d-crash-20261222-150628", without a suffix
+    QString name; // "spatialae-crash-20261222-150628", without a suffix
     QString version, time, reason, where, logFile;
 
     // One line for a bug report: reason, place, version and time.
@@ -16,7 +16,7 @@ struct CrashReport
 };
 
 // The crash reports of earlier sessions: a folder with one
-// raf3d-crash-<time>.txt and .dmp per crash, written by the crash handler.
+// spatialae-crash-<time>.txt and .dmp per crash, written by the crash handler.
 // Everything stays on this computer.
 class CrashReports
 {
@@ -34,4 +34,4 @@ private:
     QString m_directory;
 };
 
-} // namespace raf3d::diagnostics
+} // namespace spatialae::diagnostics

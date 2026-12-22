@@ -1,13 +1,13 @@
-# RAF 3D ↔ After Effects protocol (version 1)
+# SpatialAe ↔ After Effects protocol (version 1)
 
 ```text
-RAF3D.exe                          AfterFX.exe
+SpatialAe.exe                          AfterFX.exe
 ┌────────────────────┐             ┌──────────────────────────────────────┐
 │ UI thread          │             │ main thread                          │
 │  AeLink (Qt)       │             │  idle hook: answers host requests    │
 │    ▲ queued        │             │    ▲ AEGP_CauseIdleRoutinesToBeCalled│
 │ I/O thread         │  named pipe │ I/O thread                           │
-│  PipeClient ───────┼─────────────┼── PipeServer (RAF3D_Bridge.aex)      │
+│  PipeClient ───────┼─────────────┼── PipeServer (SpatialAe_Bridge.aex)      │
 │  ClientSession     │             │   ServerSession                      │
 └────────────────────┘             └──────────────────────────────────────┘
 ```
@@ -16,10 +16,10 @@ Code:
 
 | Folder | Library | Contents | Depends on |
 | --- | --- | --- | --- |
-| `integration/protocol` | `raf3d_protocol` | JSON, message schema, framing, session state machines | standard C++ only |
-| `integration/transport` | `raf3d_pipe` | Windows named-pipe client and server | protocol, Win32 |
-| `integration/native` | `raf3d_ae_link` | `AeLink`, the application's Qt-facing link | transport, Qt Core |
-| `plugins/after-effects/src/Bridge.cpp` | `RAF3D_Bridge.aex` | the AEGP that serves the pipe | transport, AE SDK |
+| `integration/protocol` | `spatialae_protocol` | JSON, message schema, framing, session state machines | standard C++ only |
+| `integration/transport` | `spatialae_pipe` | Windows named-pipe client and server | protocol, Win32 |
+| `integration/native` | `spatialae_ae_link` | `AeLink`, the application's Qt-facing link | transport, Qt Core |
+| `plugins/after-effects/src/Bridge.cpp` | `SpatialAe_Bridge.aex` | the AEGP that serves the pipe | transport, AE SDK |
 
 The protocol and session code know nothing about pipes; the sessions are
 driven with explicit time values, so they are unit-tested without I/O
@@ -28,11 +28,11 @@ driven with explicit time values, so they are unit-tested without I/O
 
 ## Transport
 
-- **Pipe:** `\\.\pipe\raf3d-ae-v1-s<session>`, where `<session>` is the
+- **Pipe:** `\\.\pipe\spatialae-ae-v1-s<session>`, where `<session>` is the
   Windows logon session id. Pipe names are machine-wide, so two signed-in
   users must not share one.
-- **One client at a time.** A second RAF 3D gets `ERROR_PIPE_BUSY` and reports
-  that After Effects is already connected to another RAF 3D window.
+- **One client at a time.** A second SpatialAe gets `ERROR_PIPE_BUSY` and reports
+  that After Effects is already connected to another SpatialAe window.
 - **Byte mode, overlapped I/O** on both ends. Reads and writes are independent,
   so a peer that is sending never stops this side from reading.
 - **Access control:**
@@ -117,7 +117,7 @@ bytes of UTF-8 JSON (one object).
 
 `ae.applyEdits` is the only method that changes the project; every other one
 only reads. Not every server answers every method: the `hello` answer lists
-the methods it does (`methods`), and RAF 3D routes by that list
+the methods it does (`methods`), and SpatialAe routes by that list
 ([sync.md](sync.md), "Adapters"). A server from before the list is taken to
 answer `ae.getProjectInfo`, `ae.readComp` and `ae.applyEdits`.
 
@@ -143,7 +143,7 @@ duplicate ids, gaps and parents outside the comp. Errors: `not_found` (no
 active comp, or the comp is gone), `invalid_params`, `host_error`, `host_busy`.
 
 Everything is read at the comp's **current time**. Values are AE's, in AE units
-and axes, converted to RAF 3D only in `core/Sync/AeSceneImport`.
+and axes, converted to SpatialAe only in `core/Sync/AeSceneImport`.
 
 `comp`: `id`, `name`, `width`, `height`, `pixelAspect`, `frameRate`,
 `frameDuration`, `duration`, `currentTime`, `frameDurationExact` and
@@ -211,7 +211,7 @@ side in pixels (64 to 2048, default 1024), `time` a comp time `[value, scale]`
 
 Result: `{"path", "width", "height", "downsample", "rect", "sourceWidth",
 "sourceHeight", "renderedRegion", "renderMs"}`. `path` is a PNG (8-bit RGBA,
-straight alpha) in `%TEMP%\RAF3D\snapshots`; RAF 3D reads and deletes it, and
+straight alpha) in `%TEMP%\SpatialAe\snapshots`; SpatialAe reads and deletes it, and
 refuses a path anywhere else. `rect` is `[left, top, right, bottom]` in layer
 pixels. The Bridge empties the folder when it starts. It lists the method in
 `hello` only when AE has the render suites it needs. Errors: `not_found`,
@@ -283,14 +283,14 @@ the comp. Values: a number for 1D streams, else an array; speed ±1e7,
 influence 0.1–100 %.
 
 Each op may carry `expect`: `{"value"?, "keys"?, "parentId"?, "name"?,
-"order"?}`, what RAF 3D read (for key ops, the value of the key at `time`;
+"order"?}`, what SpatialAe read (for key ops, the value of the key at `time`;
 for `setSwitch`, the switch as a boolean `value`). If AE holds something
 else, the whole request fails with `conflict`.
 
 **Locked layers.** A locked layer takes no write in AE. The Bridge simulates
 the lock through the request: a layer may take other ops only after a
 `setSwitch locked false` earlier in the same request, and nothing after a
-`setSwitch locked true`. RAF 3D builds its requests in this order:
+`setSwitch locked true`. SpatialAe builds its requests in this order:
 unlocks (with a temporary unlock of a layer AE has locked that has other
 edits) → `setParent` → `setName` → `setOrder` → values and keys → `video`
 switches → locks (and the relock of temporarily unlocked layers). A
@@ -331,24 +331,24 @@ compares it with the request and with everything it did not change
 1. The client opens the pipe and checks the **server process**: the pipe
    server's executable must be `AfterFX.exe`.
 2. The client sends `hello` with:
-   - `protocol: "raf3d-ae"`;
+   - `protocol: "spatialae-ae"`;
    - `minVersion` and `maxVersion`;
-   - `client: {name: "RAF 3D", version, pid}`.
+   - `client: {name: "SpatialAe", version, pid}`.
 3. The server checks, rejecting with an error and closing:
    - the protocol name;
    - the version range: it picks the highest common version;
    - that `client.pid` is the pid connected to the pipe;
-   - that this process's executable is `RAF3D.exe`;
-   - that `client.name` is `"RAF 3D"`.
+   - that this process's executable is `SpatialAe.exe`;
+   - that `client.name` is `"SpatialAe"`.
 4. The server answers with:
    - `protocol` and `protocolVersion`;
-   - `server: {name: "RAF 3D AEGP Bridge", version, pid}`;
+   - `server: {name: "SpatialAe AEGP Bridge", version, pid}`;
    - `host: {application, version, aegpApiVersion}`;
    - `timing`.
 5. The client checks that `server.pid` is the pipe server's pid and that
    `server.name` is right.
 
-These checks keep RAF 3D from talking to something else that took the pipe
+These checks keep SpatialAe from talking to something else that took the pipe
 name, and keep other programs from driving the Bridge by accident. They are
 not a security boundary against software already running as the same user,
 which could inject into either process anyway.
@@ -377,7 +377,7 @@ The server closes a connection that sends no `hello` within 3 s.
   thread-safe.
 - AE's main thread answers them in the Bridge's idle hook.
 - The idle hook only takes a short lock: the main thread never waits for the
-  pipe or for RAF 3D.
+  pipe or for SpatialAe.
 - If the main thread does not reach a request within 4 s, the I/O thread
   answers `host_busy`. The request is then never handed to AE, so it is not run
   late.
@@ -397,19 +397,19 @@ does not document this either way.
 
 ## Lifetime
 
-- **RAF 3D starts:** the link searches every 250 ms to 2 s until After Effects
+- **SpatialAe starts:** the link searches every 250 ms to 2 s until After Effects
   appears. Requests made while it is not connected fail at once with
   `disconnected`. They are never held across reconnects.
 - **After Effects quits:**
   - The death hook makes the Bridge send `goodbye` and close.
-  - RAF 3D shows "not connected" with the reason and reconnects when After
+  - SpatialAe shows "not connected" with the reason and reconnects when After
     Effects is back.
   - Pending requests fail with `disconnected`.
-- **After Effects or RAF 3D dies:**
+- **After Effects or SpatialAe dies:**
   - The other side sees a broken pipe and closes.
   - If the process is hung instead, the heartbeat silence timeouts close the
     connection.
-- **RAF 3D quits:** sends `goodbye`, then closes. The Bridge waits for the next
+- **SpatialAe quits:** sends `goodbye`, then closes. The Bridge waits for the next
   client.
 - **Shutdown:**
   - Neither side blocks shutdown for long.
@@ -419,23 +419,23 @@ does not document this either way.
 
 ## CEP fallback transport
 
-The RAF 3D CEP panel (`integration/cep`, [sync.md](sync.md)) speaks this
-protocol with the same roles: RAF 3D is the client (sends `hello`, heartbeats
+The SpatialAe CEP panel (`integration/cep`, [sync.md](sync.md)) speaks this
+protocol with the same roles: SpatialAe is the client (sends `hello`, heartbeats
 and requests), the panel is the server. Only the pipe's direction differs,
-because a panel cannot create a pipe RAF 3D could trust:
+because a panel cannot create a pipe SpatialAe could trust:
 
-- **RAF 3D creates** `\\.\pipe\raf3d-cep-v1-<user>` (Windows user name:
+- **SpatialAe creates** `\\.\pipe\spatialae-cep-v1-<user>` (Windows user name:
   ASCII letters lowercased, digits, `.`, `_`, `-` kept, anything else `_`),
   with `FILE_FLAG_FIRST_PIPE_INSTANCE`, `PIPE_REJECT_REMOTE_CLIENTS` and a
-  current-user DACL, and waits for one connection at a time. A second RAF 3D
+  current-user DACL, and waits for one connection at a time. A second SpatialAe
   cannot create it and reports that.
 - **The panel connects** with Node's `net.connect` from CEP's Node runtime,
-  and reconnects every 250 ms to 2 s while RAF 3D is not running.
-- **RAF 3D checks the panel's process** before reading anything: the
+  and reconnects every 250 ms to 2 s while SpatialAe is not running.
+- **SpatialAe checks the panel's process** before reading anything: the
   connecting process (`GetNamedPipeClientProcessId`) must be
   `CEPHtmlEngine.exe`, have `AfterFX.exe` among its ancestors (up to 4
-  levels), and run in RAF 3D's Windows session. The `hello` answer must name
-  the server `"RAF 3D CEP Panel"` and give that process's pid.
+  levels), and run in SpatialAe's Windows session. The `hello` answer must name
+  the server `"SpatialAe CEP Panel"` and give that process's pid.
 - **The panel checks** the protocol, version range and client name. It cannot
   check the pipe server's process (Node has no API for it); the pipe's DACL
   and first-instance flag are what it relies on.
@@ -450,7 +450,7 @@ because a panel cannot create a pipe RAF 3D could trust:
   `time` only (no exact `t`); see [sync.md](sync.md) for what else is absent.
 
 Tested by `tst_cepprotocol` (the panel's protocol module in Node against
-RAF 3D's listening client) and, with After Effects, `RAF3D.exe
+SpatialAe's listening client) and, with After Effects, `SpatialAe.exe
 --ae-cep-test` (the same comp read through both adapters and compared).
 
 ## Versioning
@@ -468,8 +468,8 @@ changes to existing fields or meanings.
 | --- | --- |
 | `tst_ipcprotocol` | JSON, schema, framing and both state machines, with simulated time |
 | `tst_ipcpipe` | real pipes in one process: concurrency (2,300 requests in flight, frames larger than the pipe buffer), `host_busy` while heartbeats continue, server restart and reconnection, a second client turned away, a second server refused, identity checks, junk and silent clients, a silent server, and `AeLink` delivering on the UI thread |
-| `RAF3D.exe --ae-link-test [--ae-link-soak S]` | the real application against a running After Effects with the Bridge installed (exit code 0 = all checks passed) |
-| `RAF3D.exe --ae-write-test` | commits test edits to the comp built by `tests/fixtures/ae-comps/build-write-test.jsx` (and no other) and verifies each by reading back |
+| `SpatialAe.exe --ae-link-test [--ae-link-soak S]` | the real application against a running After Effects with the Bridge installed (exit code 0 = all checks passed) |
+| `SpatialAe.exe --ae-write-test` | commits test edits to the comp built by `tests/fixtures/ae-comps/build-write-test.jsx` (and no other) and verifies each by reading back |
 | `tst_aeedits` | the edit model: refusals, keyframe rules, the request it builds, keep-position parenting, verification, rebasing |
 
 Install the Bridge as described in
@@ -509,7 +509,7 @@ with that shell.
 
 The evidence points away from the Bridge:
 
-- One crash happened before any RAF 3D client had connected. The Bridge had
+- One crash happened before any SpatialAe client had connected. The Bridge had
   made no project call; its idle hook had nothing to do.
 - Both recorded crashes followed, by about 3 s, a UI-automation tool reading
   AE's accessibility tree (used during testing to open a dialog).

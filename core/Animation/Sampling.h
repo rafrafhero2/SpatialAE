@@ -2,7 +2,7 @@
 
 #include "Animation/Animation.h"
 
-namespace raf3d::anim {
+namespace spatialae::anim {
 
 // Keyframe sampling: the value of an animated property at a time, computed
 // independently of After Effects with AE's own interpolation rules. Every
@@ -25,7 +25,7 @@ struct Sample
 {
     Value value;
     SampleSource source = SampleSource::NoValue;
-    // The channel has an active expression that RAF 3D did not evaluate:
+    // The channel has an active expression that SpatialAe did not evaluate:
     // `value` is the pre-expression value, which may differ from AE's result.
     bool expressionNotEvaluated = false;
     // A rule that has not been verified against After Effects was used
@@ -48,4 +48,4 @@ Value sampleKeyframes(const QList<Keyframe> &keys, ChannelKind kind, int dimensi
 // and next.value.
 double spatialPathLength(const Keyframe &from, const Keyframe &to);
 
-} // namespace raf3d::anim
+} // namespace spatialae::anim

@@ -8,7 +8,7 @@
 #endif
 #include <windows.h>
 
-namespace raf3d::ipc::win {
+namespace spatialae::ipc::win {
 
 
 // ---------------------------------------------------------------------------
@@ -88,7 +88,7 @@ private:
             if (!pid || static_cast<unsigned long>(*pid) != clientPid)
                 return "the hello pid does not match the process connected to the pipe";
             if (!imageNameAllowed(clientImage, allowed))
-                return "process " + toUtf8(clientImage) + " is not an accepted RAF 3D application";
+                return "process " + toUtf8(clientImage) + " is not an accepted SpatialAe application";
             return userCheck ? userCheck(hello) : std::string();
         };
         return config;
@@ -144,7 +144,7 @@ bool PipeServer::start(std::string &error)
     void *pipe = createPrivatePipe(m_config.pipeName, error);
     if (!pipe) {
         if (error.find("already in use") != std::string::npos)
-            error += " (is another After Effects instance running the RAF 3D plug-in?)";
+            error += " (is another After Effects instance running the SpatialAe plug-in?)";
         return false;
     }
     m_pipe = pipe;
@@ -297,4 +297,4 @@ void PipeServer::run()
     log("server stopped");
 }
 
-} // namespace raf3d::ipc::win
+} // namespace spatialae::ipc::win

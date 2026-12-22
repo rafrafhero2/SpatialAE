@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Controls
 
 // The comp's timeline as read from After Effects: one track per layer (AE
-// order), the layer's time span, and its transform keyframes, then RAF 3D's
-// camera rigs. The playhead is RAF 3D's own: dragging in the ruler or
+// order), the layer's time span, and its transform keyframes, then SpatialAe's
+// camera rigs. The playhead is SpatialAe's own: dragging in the ruler or
 // playing shows the scene at that time, sampled from the keyframes (After
 // Effects' time does not change; a small marker in the ruler shows it).
 // Clicking a track selects its layer (or rig).
@@ -345,7 +345,7 @@ PanelFrame {
                 implicitHeight: 24
                 iconName: root.sceneModel.playing ? "pause" : "play"
                 checked: root.sceneModel.playing
-                toolTipText: (root.sceneModel.playing ? qsTr("Pause") : qsTr("Play the comp in RAF 3D, looping"))
+                toolTipText: (root.sceneModel.playing ? qsTr("Pause") : qsTr("Play the comp in SpatialAe, looping"))
                              + Keymap.hint("time.play")
                 onClicked: root.sceneModel.playing = !root.sceneModel.playing
             }
@@ -369,7 +369,7 @@ PanelFrame {
                 }
                 ToolTip.visible: timeMouse.containsMouse
                 ToolTip.delay: 400
-                ToolTip.text: qsTr("RAF 3D's playhead. After Effects was read at %1; its own time does not move. Double-click to go back to it.")
+                ToolTip.text: qsTr("SpatialAe's playhead. After Effects was read at %1; its own time does not move. Double-click to go back to it.")
                               .arg(root.sceneModel.timecodeAt(root.readTime))
             }
             Icon {
@@ -591,7 +591,7 @@ PanelFrame {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             model: root.rows
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: StyledScrollBar {}
 
             // Empty space (both name column and lanes): click clears selection; drag in lanes draws marquee.
             MouseArea {
@@ -1224,7 +1224,7 @@ PanelFrame {
                     toolTipText: qsTr("Zoom out horizontally (Alt+wheel down)")
                     onClicked: root.zoomStep(0.75)
                 }
-                Slider {
+                StyledSlider {
                     id: zoomSlider
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - 20 * 2 - zoomLabel.width - Theme.spacingXxs * 3
@@ -1282,7 +1282,7 @@ PanelFrame {
                 color: Theme.divider
             }
 
-            ScrollBar {
+            StyledScrollBar {
                 id: hScroll
                 anchors.left: parent.left
                 anchors.leftMargin: Theme.timelineNameWidth + 1

@@ -1,8 +1,8 @@
-// RAF 3D After Effects measurement script (see README.md in this folder).
+// SpatialAe After Effects measurement script (see README.md in this folder).
 // Run in AE: File > Scripts > Run Script File. Results: results5.json next to this file.
 // Pass 5: keyframe sampling. Builds animated properties, then records every
 // key exactly as AE reports it (time, value, interpolation, temporal ease,
-// spatial tangents, flags) and valueAtTime() samples, so the RAF sampler can be
+// spatial tangents, flags) and valueAtTime() samples, so the SpatialAe sampler can be
 // checked against AE from AE's own key data. Also records time/frame-rate
 // facts and expression state. Does not quit After Effects.
 (function () {
@@ -111,7 +111,7 @@
     }
 
     if (app.project && app.project.dirty) {
-        alert("RAF 3D probe: save or close the current project first. This script replaces it with a new, unsaved project.");
+        alert("SpatialAe probe: save or close the current project first. This script replaces it with a new, unsaved project.");
         return;
     }
     app.beginSuppressDialogs();
@@ -251,7 +251,7 @@
         out.separatedY = {value: yp.value, numKeys: yp.numKeys, matchName: yp.matchName};
         out.separatedPositionMatchName = pos.matchName;
 
-        // Expressions: state only (RAF 3D does not evaluate them).
+        // Expressions: state only (SpatialAe does not evaluate them).
         var ex = nullLayer(c, "expr").transform.zRotation;
         ex.setValue(5);
         ex.expression = "value + time * 10";

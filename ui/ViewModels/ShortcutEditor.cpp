@@ -10,7 +10,7 @@
 #include <array>
 #include <optional>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 using shortcuts::Command;
 using shortcuts::Preset;
@@ -33,7 +33,7 @@ struct ModifierRow
     Qt::KeyboardModifiers modifiers;
     const char *text;
 };
-const std::array<ModifierRow, 8> kModifierRows{{{Qt::NoModifier, QT_TRANSLATE_NOOP("raf3d::ui::ShortcutEditor", "None")},
+const std::array<ModifierRow, 8> kModifierRows{{{Qt::NoModifier, QT_TRANSLATE_NOOP("spatialae::ui::ShortcutEditor", "None")},
                                                 {Qt::ControlModifier, "Ctrl"},
                                                 {Qt::AltModifier, "Alt"},
                                                 {Qt::ShiftModifier, "Shift"},
@@ -262,7 +262,7 @@ QString ShortcutEditor::deletePreset()
 
 QString ShortcutEditor::asText() const
 {
-    QString text = tr("RAF 3D keyboard shortcuts: %1").arg(presetName()) + (modified() ? tr(" (modified)") : QString()) +
+    QString text = tr("SpatialAe keyboard shortcuts: %1").arg(presetName()) + (modified() ? tr(" (modified)") : QString()) +
                    QLatin1Char('\n');
     QString group;
     for (const Command &c : shortcuts::commands()) {
@@ -663,4 +663,4 @@ QHash<int, QByteArray> ShortcutEditor::roleNames() const
             {OpenRole, "opened"}, {CountRole, "count"},   {FixedRole, "fixed"}, {ChangedRole, "changed"}};
 }
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

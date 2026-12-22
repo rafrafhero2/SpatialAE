@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     Generates THIRD_PARTY_NOTICES.txt and license-inventory.json for a deployed
-    RAF 3D folder from the SPDX SBOMs that ship with Qt.
+    SpatialAe folder from the SPDX SBOMs that ship with Qt.
 
 .DESCRIPTION
     Every Qt binary in the deployment folder is mapped to its SBOM package via
@@ -21,7 +21,7 @@ param(
     [Parameter(Mandatory)] [string] $DeployDir,
     [Parameter(Mandatory)] [string] $QtSbomDir,
     [Parameter(Mandatory)] [string] $LicenseTextDir,
-    [string] $ProductName = 'RAF 3D'
+    [string] $ProductName = 'SpatialAe'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -106,7 +106,7 @@ function Test-GplOnly([string] $license) {
 # Map deployed files to SBOM packages.
 # ---------------------------------------------------------------------------
 $deployRoot = (Resolve-Path $DeployDir).Path.TrimEnd('\')
-$ownFiles = '^(RAF3D.*\.exe|tst_.*\.exe|.*\.pdb|.*\.ilk|THIRD_PARTY_NOTICES\.txt|license-inventory\.json)$'
+$ownFiles = '^(SpatialAe.*\.exe|tst_.*\.exe|.*\.pdb|.*\.ilk|THIRD_PARTY_NOTICES\.txt|license-inventory\.json)$'
 $entries = New-Object System.Collections.Generic.List[object]
 $unmapped = New-Object System.Collections.Generic.List[string]
 

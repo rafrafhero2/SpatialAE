@@ -4,7 +4,7 @@
 #include <QtQml/qqmlregistration.h>
 #include <QtQuick3D/QQuick3DTextureData>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 // A cached layer snapshot as texture data. The PNG is decoded on a worker
 // thread (never the UI or render thread) and kept in a small shared memory
@@ -39,4 +39,4 @@ private:
     quint64 m_generation = 0;
 };
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

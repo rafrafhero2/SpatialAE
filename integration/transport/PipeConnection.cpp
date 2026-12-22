@@ -16,14 +16,14 @@
 #include <iterator>
 #include <vector>
 
-namespace raf3d::ipc::win {
+namespace spatialae::ipc::win {
 
 std::wstring defaultPipeName()
 {
     DWORD session = 0;
     if (!ProcessIdToSessionId(GetCurrentProcessId(), &session))
         session = 0;
-    return L"\\\\.\\pipe\\raf3d-ae-v1-s" + std::to_wstring(session);
+    return L"\\\\.\\pipe\\spatialae-ae-v1-s" + std::to_wstring(session);
 }
 
 std::wstring cepPipeNameFor(const std::wstring &userName)
@@ -37,7 +37,7 @@ std::wstring cepPipeNameFor(const std::wstring &userName)
         else
             safe += L'_';
     }
-    return L"\\\\.\\pipe\\raf3d-cep-v1-" + safe;
+    return L"\\\\.\\pipe\\spatialae-cep-v1-" + safe;
 }
 
 std::wstring cepPipeName()
@@ -448,4 +448,4 @@ void waitForPeerClose(void *pipeHandle, unsigned long timeoutMs)
     }
 }
 
-} // namespace raf3d::ipc::win
+} // namespace spatialae::ipc::win

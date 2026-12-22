@@ -3,7 +3,7 @@
 #include <QtQml/qqmlregistration.h>
 #include <QtQuick3D/QQuick3DInstancing>
 
-namespace raf3d::proto {
+namespace spatialae::proto {
 
 // Public QQuick3DInstancing API test: `count` instances on a square grid in
 // one draw call. Used to compare against one Model node per object.
@@ -34,4 +34,4 @@ private:
     float m_spacing = 150.0f;
 };
 
-} // namespace raf3d::proto
+} // namespace spatialae::proto

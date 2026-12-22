@@ -1,11 +1,11 @@
-// RAF 3D CEP panel: wires the protocol (protocol.js) to After Effects.
+// SpatialAe CEP panel: wires the protocol (protocol.js) to After Effects.
 //
-// Runs in the panel's mixed Node/browser context. Each request from RAF 3D
-// becomes one RAF3D.handle(method, params) call in ExtendScript
-// (jsx/raf3d.jsx) through CEP's own evalScript; nothing here interprets
+// Runs in the panel's mixed Node/browser context. Each request from SpatialAe
+// becomes one SpatialAe.handle(method, params) call in ExtendScript
+// (jsx/spatialae.jsx) through CEP's own evalScript; nothing here interprets
 // the project. Calls are run one at a time, in order.
 
-/* global window, document, require, process */
+/* global window, document, require, process, setTimeout, clearTimeout */
 'use strict';
 
 (function () {
@@ -17,6 +17,8 @@
     const root = decodeURI(cep.getSystemPath('extension')).replace(/^file:\/{2,3}/, '');
     const protocol = require(path.join(root, 'js', 'protocol.js'));
     const {ProtocolError} = protocol;
+    const launcher = require(path.join(root, 'js', 'launcher.js'));
+    const {spawn} = require('child_process');
     const PANEL_VERSION = '0.1.0';
 
     // --- The status view ---------------------------------------------------
@@ -25,19 +27,68 @@
     const detailText = document.getElementById('detail');
     const statsText = document.getElementById('stats');
     const dot = document.getElementById('dot');
+    const launchButton = document.getElementById('launch');
+    const errorText = document.getElementById('error');
+    const LAUNCH_TIMEOUT_MS = 20000;
+    let connection = 'waiting';
+    let launching = false;
+    let launchTimer;
     const stats = {requests: 0, errors: 0, lastMethod: '', lastMs: 0};
 
     function showState(state, detail) {
         const label = {
-            connected: 'Connected to RAF 3D',
-            handshaking: 'Connecting to RAF 3D\u2026',
-            waiting: 'Waiting for RAF 3D',
+            connected: 'Connected',
+            handshaking: 'Connecting to SpatialAe\u2026',
+            waiting: 'Waiting for SpatialAe',
             stopped: 'Stopped'
         }[state] || state;
         stateText.textContent = label;
         detailText.textContent = detail || '';
         dot.className = 'dot ' + state;
+        connection = state;
+        if (state === 'connected') {
+            endLaunch('');
+        }
+        showButton();
     }
+
+    // --- Launch SpatialAe -----------------------------------------------------
+
+    // The button is off while SpatialAe is connected, connecting or starting,
+    // so a second copy is not started by accident.
+    function showButton() {
+        const connected = connection === 'connected';
+        launchButton.disabled = connected || connection === 'handshaking' || launching;
+        launchButton.className = connected ? 'connected' : '';
+        launchButton.textContent = connected ? 'Connected to SpatialAe'
+            : launching ? 'Starting SpatialAe\u2026'
+            : connection === 'handshaking' ? 'Connecting\u2026' : 'Launch SpatialAe';
+    }
+
+    function endLaunch(message) {
+        clearTimeout(launchTimer);
+        launching = false;
+        errorText.textContent = message;
+        showButton();
+    }
+
+    launchButton.addEventListener('click', () => {
+        if (launchButton.disabled) return;
+        const found = launcher.findApp(process.env.LOCALAPPDATA, root);
+        if (!found.executable) {
+            endLaunch('SpatialAe.exe was not found. Start SpatialAe once yourself, and this button will remember where ' +
+                'it is.\nLooked for:\n' + found.tried.join('\n'));
+            return;
+        }
+        errorText.textContent = '';
+        launching = true;
+        showButton();
+        launchTimer = setTimeout(() => endLaunch('SpatialAe was started but has not connected yet.'), LAUNCH_TIMEOUT_MS);
+        // Only while starting: quitting it later is not an error here.
+        launcher.launch(spawn, found.executable, (message) => {
+            if (launching) endLaunch(message);
+        });
+    });
 
     function showStats() {
         statsText.textContent = stats.requests === 0 ? '' :
@@ -55,10 +106,10 @@
 
     let chain = Promise.resolve();
 
-    // Runs RAF3D.handle(method, params) in After Effects; one at a time.
+    // Runs SpatialAe.handle(method, params) in After Effects; one at a time.
     function host(method, params) {
         const run = () => new Promise((resolve, reject) => {
-            const script = 'RAF3D.handle(' + literal(method) + ',' + literal(params || {}) + ')';
+            const script = 'SpatialAe.handle(' + literal(method) + ',' + literal(params || {}) + ')';
             cep.evalScript(script, (answer) => {
                 let parsed;
                 try {
@@ -94,7 +145,7 @@
         };
     }
 
-    // The methods RAF 3D can call (the same names and data as the Bridge's).
+    // The methods SpatialAe can call (the same names and data as the Bridge's).
     const handlers = {
         'ae.getProjectInfo': counted('ae.getProjectInfo', (params) => host('ae.getProjectInfo', params)),
         'ae.readComp': counted('ae.readComp', async (params) => {
@@ -130,7 +181,7 @@
         hostInfo: {application: 'After Effects', version: hostEnv.appVersion || 'unknown', adapter: 'cep'},
         handlers,
         net,
-        log: (line) => console.log('[RAF 3D] ' + line),
+        log: (line) => console.log('[SpatialAe] ' + line),
         onState: showState
     });
     server.start();

@@ -1,11 +1,11 @@
 #pragma once
 
-// Keeping RAF 3D's copy of an After Effects comp in step with AE without
+// Keeping SpatialAe's copy of an After Effects comp in step with AE without
 // re-reading everything (docs/sync.md).
 //
 // The Bridge (or the CEP panel) answers ae.compState with one fingerprint
 // per layer and one for the comp record: a hash of everything ae.readComp
-// sends for it, except the layer's stack position. RAF 3D keeps the
+// sends for it, except the layer's stack position. SpatialAe keeps the
 // fingerprints of its last read in the records themselves ("fp"), so
 // comparing the two says exactly which layers changed, appeared or went
 // away. Only those are read again (ae.readComp with "layerIds") and merged
@@ -22,7 +22,7 @@
 
 #include <optional>
 
-namespace raf3d::sync {
+namespace spatialae::sync {
 
 // Which AE project a read came from. Item and layer ids are unique only
 // inside one project, so ids from an earlier read are reused only when the
@@ -69,7 +69,7 @@ struct AeCompStateParse
 AeCompStateParse parseAeCompState(const QJsonObject &json);
 
 enum class AeSyncAction {
-    None,           // RAF 3D's read matches AE
+    None,           // SpatialAe's read matches AE
     ReadLayers,     // read `layerIds` (possibly none: the comp record only) and merge
     ReadAll,        // read the whole comp again
     CompGone,       // the comp no longer exists in AE
@@ -82,13 +82,13 @@ struct AeSyncPlan
     AeSyncAction action = AeSyncAction::None;
     qint64 compId = 0;
     QList<qint64> layerIds; // ReadLayers: changed and new layers, stack order
-    int removed = 0;        // layers RAF 3D has that AE no longer has
+    int removed = 0;        // layers SpatialAe has that AE no longer has
     bool reordered = false;
     bool compChanged = false; // the comp record changed (settings or current time)
     QString reason;           // for the log
 };
 
-// What to read so that `known` (RAF 3D's last read) matches `state` again.
+// What to read so that `known` (SpatialAe's last read) matches `state` again.
 // More than `maxLayerIds` changed layers, a read without fingerprints or
 // another comp make it ReadAll.
 AeSyncPlan planSync(const AeCompSnapshot &known, const AeCompState &state, int maxLayerIds = 100);
@@ -137,4 +137,4 @@ AeSyncDelta diffSnapshots(const AeCompSnapshot &before, const AeCompSnapshot &af
 QStringList describeDelta(const AeSyncDelta &delta, const AeCompSnapshot &before, const AeCompSnapshot &after,
                           int maxNames = 3);
 
-} // namespace raf3d::sync
+} // namespace spatialae::sync

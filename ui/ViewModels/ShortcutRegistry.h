@@ -8,7 +8,7 @@
 #include <QtCore/QStringList>
 #include <QtQml/qqmlregistration.h>
 
-namespace raf3d::ui {
+namespace spatialae::ui {
 
 // The keyboard shortcuts in use: the one place that knows which keys run
 // which command (ui/Shortcuts: commands, presets, files).
@@ -92,4 +92,4 @@ private:
     int m_liveRevision = 0;
 };
 
-} // namespace raf3d::ui
+} // namespace spatialae::ui

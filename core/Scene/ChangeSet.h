@@ -6,7 +6,7 @@
 #include <QtCore/QHash>
 #include <QtCore/QSet>
 
-namespace raf3d::scene {
+namespace spatialae::scene {
 
 enum class ChangeFlag : quint32 {
     Name = 1u << 0,
@@ -44,4 +44,4 @@ struct ChangeSet
     }
 };
 
-} // namespace raf3d::scene
+} // namespace spatialae::scene

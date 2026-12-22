@@ -1,6 +1,6 @@
 #include "Sync/AeRigLayers.h"
 
-namespace raf3d::sync {
+namespace spatialae::sync {
 
 using camera::RigMode;
 using math::AeParenting;
@@ -56,13 +56,13 @@ RigChain rigLayerChain(const camera::CameraRig &rig, const Vec3 &targetWorld, co
         if (rig.lookAt) {
             RigChainLayer cam = cameraLayer(rig.zoom);
             cam.twoNode = true;
-            cam.values.position = math::rafPointToAeComp(comp, rig.position);
-            cam.pointOfInterest = math::rafPointToAeComp(comp, targetWorld);
+            cam.values.position = math::spatialPointToAeComp(comp, rig.position);
+            cam.pointOfInterest = math::spatialPointToAeComp(comp, targetWorld);
             cam.values.rotation = {0.0, 0.0, -rig.roll};
             chain.layers = {cam};
             break;
         }
-        rootLayer.values.position = math::rafPointToAeComp(comp, rig.position);
+        rootLayer.values.position = math::spatialPointToAeComp(comp, rig.position);
         RigChainLayer pan = null(RigPart::Pan);
         pan.values.rotation = {0.0, -rig.pan, 0.0};
         RigChainLayer cam = cameraLayer(rig.zoom);
@@ -72,7 +72,7 @@ RigChain rigLayerChain(const camera::CameraRig &rig, const Vec3 &targetWorld, co
     }
     case RigMode::Orbit:
     case RigMode::Advanced: {
-        rootLayer.values.position = math::rafPointToAeComp(comp, targetWorld);
+        rootLayer.values.position = math::spatialPointToAeComp(comp, targetWorld);
         RigChainLayer azimuth = null(RigPart::Azimuth);
         azimuth.values.rotation = {0.0, -rig.azimuth, 0.0};
         RigChainLayer elevation = null(RigPart::Elevation);
@@ -107,7 +107,7 @@ math::Mat4 rigChainCameraWorld(const RigChain &chain, const math::CompFrame &com
         const RigChainLayer &l = chain.layers[i];
         const AeParenting parenting = i == 0 ? AeParenting::TopLevel : AeParenting::Parented;
         const math::Transform t =
-            math::aeTransformToRaf(comp, l.values, parenting, l.twoNode ? &l.pointOfInterest : nullptr);
+            math::aeTransformToSpatial(comp, l.values, parenting, l.twoNode ? &l.pointOfInterest : nullptr);
         world = world * t.toMatrix();
     }
     return world;
@@ -209,4 +209,4 @@ QList<RigControlMap> rigControlMaps(RigMode mode, bool lookAt, const math::CompF
     return maps;
 }
 
-} // namespace raf3d::sync
+} // namespace spatialae::sync

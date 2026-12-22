@@ -8,12 +8,12 @@
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 
-namespace raf3d::scene {
+namespace spatialae::scene {
 
 enum class ObjectType {
     Null,   // transform-only object (AE null layer, grouping)
     Layer,  // planar AE 3D layer (solid, footage, precomp, text, shape)
-    Model,  // 3D mesh (RAF 3D primitive or imported asset)
+    Model,  // 3D mesh (SpatialAe primitive or imported asset)
     Camera, // scene camera (maps to an AE camera layer)
     Light,  // scene light (maps to an AE light layer)
 };
@@ -33,7 +33,7 @@ struct SceneSettings
     qint64 hostCompId = 0;    // AE composition item id; 0 = not linked
 
     [[nodiscard]] QStringList validate() const;
-    // Composition frame for AE <-> RAF coordinate conversion.
+    // Composition frame for AE <-> SpatialAe coordinate conversion.
     [[nodiscard]] math::CompFrame compFrame() const
     {
         return {static_cast<double>(width), static_cast<double>(height), pixelAspect};
@@ -71,7 +71,7 @@ struct LayerData
     double width = 100.0;
     double height = 100.0;
     // AE extrusion depth in pixels (Advanced 3D / Cinema 4D renderers);
-    // 0 = flat. RAF 3D shows the layer flat and marks it.
+    // 0 = flat. SpatialAe shows the layer flat and marks it.
     double extrusionDepth = 0.0;
     LayerTexture texture;
     bool operator==(const LayerData &) const = default;
@@ -85,7 +85,7 @@ struct ModelData
     // A local model file the textured viewport loads (.glb, .gltf, .obj,
     // .fbx); empty when there is none (drawn as a box).
     QString assetPath;
-    // The space it takes in the object's local space (RAF axes, pixels at
+    // The space it takes in the object's local space (SpatialAe axes, pixels at
     // 100 % scale); assets::modelLocalBox for a file.
     assets::ModelBox box;
     bool operator==(const ModelData &) const = default;
@@ -139,7 +139,7 @@ struct LightData
 };
 
 enum class SyncStatus {
-    Unlinked,      // exists only in RAF 3D
+    Unlinked,      // exists only in SpatialAe
     Linked,        // mirrors a host (AE) layer
     Conflict,      // both sides changed since the last sync; needs a decision
     MissingInHost, // was linked, but the host layer no longer exists
@@ -160,11 +160,11 @@ struct SyncInfo
     // SceneObject::revision at the last successful sync. The object has
     // unsynced local edits when its revision differs.
     quint64 syncedRevision = 0;
-    // Host properties RAF 3D does not model, kept verbatim so they are never
+    // Host properties SpatialAe does not model, kept verbatim so they are never
     // silently discarded (CLAUDE.md section 7, data preservation).
     QJsonObject preservedHostData;
 
     bool operator==(const SyncInfo &) const = default;
 };
 
-} // namespace raf3d::scene
+} // namespace spatialae::scene

@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace raf3d::sync {
+namespace spatialae::sync {
 
 namespace {
 
@@ -106,7 +106,7 @@ AePathCommitPlan planPathOnCamera(const AeEditSession &session, qint64 layerId, 
             return fail(QStringLiteral("\u201c%1\u201d %2 has separated dimensions; join them in After Effects first")
                             .arg(layer->name, QLatin1String(c.label)));
         if (p.hasExpression && p.expressionEnabled)
-            return fail(QStringLiteral("\u201c%1\u201d %2 has an expression; RAF 3D keeps expressions and does not "
+            return fail(QStringLiteral("\u201c%1\u201d %2 has an expression; SpatialAe keeps expressions and does not "
                                        "write under them").arg(layer->name, QLatin1String(c.label)));
         if (const QString why = session.whyNotEditable(t); !why.isEmpty())
             return fail(why);
@@ -156,4 +156,4 @@ AePathCommitPlan planPathOnCamera(const AeEditSession &session, qint64 layerId, 
     return plan;
 }
 
-} // namespace raf3d::sync
+} // namespace spatialae::sync

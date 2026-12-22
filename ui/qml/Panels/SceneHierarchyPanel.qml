@@ -12,7 +12,7 @@ import QtQuick.Controls
 // to it; on the comp row, removes their parent. Parenting keeps the layers'
 // position or their values as Preferences say; Alt does the other.
 //
-// Under the layers: the comp's camera rigs (RAF 3D's own cameras, not AE
+// Under the layers: the comp's camera rigs (SpatialAe's own cameras, not AE
 // layers; ViewportController.rigs). Double-click one to look through it and
 // open its panel; its menu applies it to an After Effects camera.
 PanelFrame {
@@ -193,7 +193,7 @@ PanelFrame {
         model: root.sceneModel.tree
         boundsBehavior: Flickable.StopAtBounds
         interactive: !root.dragging
-        ScrollBar.vertical: ScrollBar {}
+        ScrollBar.vertical: StyledScrollBar {}
         // A comp loaded before this panel existed gets no sceneChanged.
         Component.onCompleted: Qt.callLater(expandRecursively)
 
@@ -373,7 +373,7 @@ PanelFrame {
                     visible: active
                     width: nameText.width
                     height: Theme.rowHeight - 2
-                    sourceComponent: TextField {
+                    sourceComponent: StyledTextField {
                         id: renameField
                         padding: 1
                         leftPadding: 3
@@ -501,12 +501,12 @@ PanelFrame {
             ToolTip.delay: 700
             ToolTip.text: rowItem.detail + (rowItem.shown ? "" : qsTr(", video off")) + (rowItem.locked ? qsTr(", locked") : "")
                           + (rowItem.edited ? qsTr("; has edits not committed to After Effects") : "")
-                          + (rowItem.extruded ? qsTr("; extruded in After Effects (shown flat in RAF 3D)") : "")
+                          + (rowItem.extruded ? qsTr("; extruded in After Effects (shown flat in SpatialAe)") : "")
                           + qsTr("\nDrag to reorder (row edges) or parent (row middle); double-click the name to rename")
         }
     }
 
-    // Camera rigs: RAF 3D's own cameras of this comp.
+    // Camera rigs: SpatialAe's own cameras of this comp.
     Item {
         id: rigSection
         visible: root.sceneModel.hasScene
@@ -553,7 +553,7 @@ PanelFrame {
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: qsTr("RAF 3D \u00b7 %n rig(s)", "", root.rigs.rigs.length)
+                    text: qsTr("SpatialAe \u00b7 %n rig(s)", "", root.rigs.rigs.length)
                     color: Theme.textDisabled
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSizeXs
@@ -567,18 +567,18 @@ PanelFrame {
                 iconName: "plus"
                 toolTipText: qsTr("New camera rig from the current view, or with a motion path from an animation preset")
                 onClicked: newRigMenu.popup(newRigButton, 0, newRigButton.height)
-                Menu {
+                StyledMenu {
                     id: newRigMenu
-                    MenuItem { text: qsTr("New Free Rig"); onTriggered: root.newRig("free") }
-                    MenuItem { text: qsTr("New Orbit Rig"); onTriggered: root.newRig("orbit") }
-                    MenuItem { text: qsTr("New Advanced Rig"); onTriggered: root.newRig("advanced") }
-                    MenuSeparator {}
-                    Menu {
+                    StyledMenuItem { text: qsTr("New Free Rig"); onTriggered: root.newRig("free") }
+                    StyledMenuItem { text: qsTr("New Orbit Rig"); onTriggered: root.newRig("orbit") }
+                    StyledMenuItem { text: qsTr("New Advanced Rig"); onTriggered: root.newRig("advanced") }
+                    StyledMenuSeparator {}
+                    StyledMenu {
                         id: presetRigMenu
                         title: qsTr("New Rig from Animation Preset")
                         Instantiator {
                             model: root.rigs.pathPresets
-                            delegate: MenuItem {
+                            delegate: StyledMenuItem {
                                 required property var modelData
                                 text: modelData.name
                                 onTriggered: root.newPath(modelData.id)
@@ -603,7 +603,7 @@ PanelFrame {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             model: root.rigs.rigs
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: StyledScrollBar {}
 
             Text {
                 id: emptyRigs
@@ -682,7 +682,7 @@ PanelFrame {
                         visible: active
                         width: parent.width - 16 - Theme.spacingXs
                         height: Theme.rowHeight - 2
-                        sourceComponent: TextField {
+                        sourceComponent: StyledTextField {
                             padding: 1
                             leftPadding: 3
                             font.family: Theme.fontFamily
@@ -746,25 +746,25 @@ PanelFrame {
     }
 
     // A camera rig's context menu (the row clicked last).
-    Menu {
+    StyledMenu {
         id: rigMenu
         readonly property var aeCameras: root.sceneModel.view.cameraChoices.filter(c => c.kind === "ae" && c.layerId > 0)
-        MenuItem {
+        StyledMenuItem {
             text: qsTr("Look Through")
             onTriggered: root.sceneModel.view.switchTo("rig:" + root.currentRigId)
         }
-        MenuItem {
+        StyledMenuItem {
             text: qsTr("Show in Inspector")
             onTriggered: root.rigs.selectedRig = root.currentRigId
         }
-        MenuSeparator {}
-        Menu {
+        StyledMenuSeparator {}
+        StyledMenu {
             id: applyMenu
             title: qsTr("Apply to After Effects Camera")
             enabled: rigMenu.aeCameras.length > 0
             Instantiator {
                 model: rigMenu.aeCameras
-                delegate: MenuItem {
+                delegate: StyledMenuItem {
                     required property var modelData
                     text: modelData.name
                     onTriggered: root.applyRig(root.currentRigId, modelData.layerId)
@@ -773,12 +773,12 @@ PanelFrame {
                 onObjectRemoved: (index, object) => applyMenu.removeItem(object)
             }
         }
-        MenuSeparator {}
-        MenuItem {
+        StyledMenuSeparator {}
+        StyledMenuItem {
             text: qsTr("Rename")
             onTriggered: root.renamingRigId = root.currentRigId
         }
-        MenuItem {
+        StyledMenuItem {
             text: qsTr("Duplicate")
             onTriggered: {
                 const id = root.rigs.duplicateRig(root.currentRigId)
@@ -786,55 +786,55 @@ PanelFrame {
                     root.currentRigId = id
             }
         }
-        MenuItem {
+        StyledMenuItem {
             text: qsTr("Delete")
             onTriggered: root.report(root.sceneModel.deleteSelected()) // the rig is part of the selection
         }
     }
 
     // The rows' context menu (one for the panel; it acts on the selection).
-    Menu {
+    StyledMenu {
         id: rowMenu
-        MenuItem {
+        StyledMenuItem {
             text: qsTr("Rename")
             enabled: root.sceneModel.selectionCount === 1
             onTriggered: root.renameSelection()
         }
-        MenuSeparator {}
-        MenuItem {
+        StyledMenuSeparator {}
+        StyledMenuItem {
             text: root.sceneModel.selectionVisible ? qsTr("Hide (Video off)") : qsTr("Show (Video on)")
             onTriggered: root.report(root.sceneModel.setLayerSwitch(root.sceneModel.selectedIds, "video",
                                                                     !root.sceneModel.selectionVisible))
         }
-        MenuItem {
+        StyledMenuItem {
             text: root.sceneModel.selectionLocked ? qsTr("Unlock") : qsTr("Lock")
             onTriggered: root.report(root.sceneModel.setLayerSwitch(root.sceneModel.selectedIds, "locked",
                                                                     !root.sceneModel.selectionLocked))
         }
-        MenuItem {
+        StyledMenuItem {
             text: qsTr("Unparent")
             onTriggered: root.report(root.sceneModel.setParents(root.sceneModel.selectedIds, 0,
                                                                 root.settings.parentKeepsPosition))
         }
-        MenuSeparator {}
-        MenuItem {
+        StyledMenuSeparator {}
+        StyledMenuItem {
             text: qsTr("Bring to Front")
             onTriggered: root.report(root.sceneModel.arrangeSelection("front"))
         }
-        MenuItem {
+        StyledMenuItem {
             text: qsTr("Bring Forward")
             onTriggered: root.report(root.sceneModel.arrangeSelection("forward"))
         }
-        MenuItem {
+        StyledMenuItem {
             text: qsTr("Send Backward")
             onTriggered: root.report(root.sceneModel.arrangeSelection("backward"))
         }
-        MenuItem {
+        StyledMenuItem {
             text: qsTr("Send to Back")
             onTriggered: root.report(root.sceneModel.arrangeSelection("back"))
         }
-        MenuSeparator {}
-        MenuItem {
+        StyledMenuSeparator {}
+        StyledMenuItem {
             text: qsTr("Frame in Viewport")
             onTriggered: root.sceneModel.view.frameSelection()
         }

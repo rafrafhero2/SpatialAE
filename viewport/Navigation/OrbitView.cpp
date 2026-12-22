@@ -8,7 +8,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace raf3d::viewport {
+namespace spatialae::viewport {
 
 using math::Quat;
 using math::Vec3;
@@ -121,7 +121,7 @@ std::array<ScreenAxis, 3> aeAxesOnScreen(const Quat &viewRotation)
     const char labels[3] = {'X', 'Y', 'Z'};
     std::array<ScreenAxis, 3> out;
     for (std::size_t i = 0; i < 3; ++i) {
-        const Vec3 v = toView.rotate(math::aeAxesToRaf(ae[i])); // view space: +Y up, +Z to the viewer
+        const Vec3 v = toView.rotate(math::aeAxesToSpatial(ae[i])); // view space: +Y up, +Z to the viewer
         out[i] = {labels[i], v.x, -v.y, v.z};
     }
     return out;
@@ -164,4 +164,4 @@ std::optional<ViewPose> cameraViewPose(const scene::SceneData &scene, scene::Obj
     return pose;
 }
 
-} // namespace raf3d::viewport
+} // namespace spatialae::viewport

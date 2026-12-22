@@ -2,7 +2,7 @@
 
 #include <cmath>
 
-namespace raf3d::math {
+namespace spatialae::math {
 
 // Double-precision 3D vector. Plain value type; no dependency on Qt Gui so the
 // core stays usable without a UI (QVector3D lives in Qt Gui and is float-only).
@@ -60,4 +60,4 @@ inline bool fuzzyEqual(const Vec3 &a, const Vec3 &b, double epsilon = 1e-9)
            std::abs(a.z - b.z) <= epsilon;
 }
 
-} // namespace raf3d::math
+} // namespace spatialae::math

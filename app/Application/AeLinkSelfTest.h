@@ -1,10 +1,10 @@
 #pragma once
 
-namespace raf3d::ae {
+namespace spatialae::ae {
 class AeLink;
 }
 
-namespace raf3d::app {
+namespace spatialae::app {
 
 struct AeLinkSelfTestOptions
 {
@@ -15,8 +15,8 @@ struct AeLinkSelfTestOptions
 };
 
 // Exchanges test messages with a running After Effects through `link` and
-// logs the results (raf3d.app). Returns 0 when every check passed.
+// logs the results (spatialae.app). Returns 0 when every check passed.
 // Runs nested event loops; call it from the main thread before the UI exists.
 int runAeLinkSelfTest(ae::AeLink &link, const AeLinkSelfTestOptions &options);
 
-} // namespace raf3d::app
+} // namespace spatialae::app

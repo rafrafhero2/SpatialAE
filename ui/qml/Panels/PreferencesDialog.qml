@@ -4,7 +4,7 @@ import QtQuick.Layouts
 
 // Edit > Preferences: every application setting (AppSettings). Changes apply
 // and are saved at once. Shortcuts have a dialog of their own.
-Dialog {
+StyledDialog {
     id: root
 
     required property AppSettings settings
@@ -12,19 +12,10 @@ Dialog {
     signal shortcutsRequested()
 
     title: qsTr("Preferences")
-    modal: true
-    anchors.centerIn: Overlay.overlay
     width: Math.min(680, (parent ? parent.width : 680) - 80)
     height: Math.min(600, (parent ? parent.height : 600) - 80)
     padding: 0
     standardButtons: Dialog.Close
-
-    background: Rectangle {
-        color: Theme.panelBackground
-        radius: Theme.radiusMd
-        border.width: 1
-        border.color: Theme.divider
-    }
 
     header: Column {
         Text {
@@ -38,9 +29,10 @@ Dialog {
         }
         TabBar {
             id: tabs
-            leftPadding: Theme.spacingLg
-            TabButton { text: qsTr("General"); width: implicitWidth + 24 }
-            TabButton { text: qsTr("Viewport"); width: implicitWidth + 24 }
+            leftPadding: Theme.spacingXs
+            background: null
+            StyledTabButton { text: qsTr("General") }
+            StyledTabButton { text: qsTr("Viewport") }
         }
     }
 
@@ -98,16 +90,16 @@ Dialog {
         ColumnLayout {
             spacing: Theme.spacingSm
             Heading { text: qsTr("After Effects") }
-            CheckBox {
+            StyledCheckBox {
                 text: qsTr("Live sync with After Effects")
                 checked: root.settings.liveSync
                 onToggled: root.settings.liveSync = checked
             }
             Note {
-                text: qsTr("Follow the active comp and its changes as they happen (Sync menu). Saved as last chosen; applies when RAF 3D starts.")
+                text: qsTr("Follow the active comp and its changes as they happen (Sync menu). Saved as last chosen; applies when SpatialAe starts.")
             }
             Heading { text: qsTr("Parenting") }
-            CheckBox {
+            StyledCheckBox {
                 text: qsTr("Keep the layer's position when parenting")
                 checked: root.settings.parentKeepsPosition
                 onToggled: root.settings.parentKeepsPosition = checked
@@ -116,7 +108,7 @@ Dialog {
                 text: qsTr("On: Position, Rotation and Scale change so the layer stays where it is, as After Effects' pick whip does. Off: the values stay and the layer moves with its new parent. Alt while dropping in the Scene panel does the other.")
             }
             Heading { text: qsTr("Animation") }
-            CheckBox {
+            StyledCheckBox {
                 text: qsTr("Offset nulls for moves between keys")
                 checked: root.settings.offsetNulls
                 onToggled: root.settings.offsetNulls = checked
@@ -125,7 +117,7 @@ Dialog {
                 text: qsTr("On: moving a camera or null in the viewport at a time between two of its Position keys does not add a key to it. A new 3D null, parented above it, carries the move instead: eased keys at the two neighbouring keys (no offset) and at the playhead (the move). The layer's own animation stays as it is. Moving that null between its keys does the same again.")
             }
             Heading { text: qsTr("Keyboard") }
-            Button {
+            StyledButton {
                 text: qsTr("Keyboard Shortcuts\u2026")
                 onClicked: {
                     root.close()
@@ -138,7 +130,7 @@ Dialog {
                                                         : qsTr("This session does not save preferences (test run).")
                 color: Theme.textDisabled
             }
-            Button {
+            StyledButton {
                 text: qsTr("Reset Settings to Defaults")
                 onClicked: root.settings.resetAll()
             }
@@ -148,23 +140,23 @@ Dialog {
         ColumnLayout {
             spacing: Theme.spacingSm
             Heading { text: qsTr("Show") }
-            CheckBox {
+            StyledCheckBox {
                 text: qsTr("Grid and axes")
                 checked: root.settings.showGrid
                 onToggled: root.settings.showGrid = checked
             }
-            CheckBox {
+            StyledCheckBox {
                 text: qsTr("Parent links")
                 checked: root.settings.showParentLinks
                 onToggled: root.settings.showParentLinks = checked
             }
-            CheckBox {
+            StyledCheckBox {
                 text: qsTr("Camera and light names")
                 checked: root.settings.showLabels
                 onToggled: root.settings.showLabels = checked
             }
             Heading { text: qsTr("Transform gizmo") }
-            CheckBox {
+            StyledCheckBox {
                 text: qsTr("Local axes")
                 checked: root.settings.localAxes
                 onToggled: root.settings.localAxes = checked
