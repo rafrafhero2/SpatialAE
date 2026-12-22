@@ -3793,9 +3793,9 @@ QString SceneViewModel::deleteSelected()
                                            [&](const QString &id) { return rigs->isCommitted(id); });
         const int n = rigs->deleteRigs(rigIds);
         if (n > 0 && m_status)
-            m_status(committed ? tr("%n rig(s) deleted: the After Effects layers go with the next Commit (Ctrl+Z undoes).",
+            m_status(committed ? tr("%n rig(s) deleted: the After Effects layers go with the next Commit (Undo brings them back).",
                                     "", n)
-                               : tr("%n rig(s) deleted (Ctrl+Z undoes).", "", n));
+                               : tr("%n rig(s) deleted (Undo brings them back).", "", n));
         return n > 0 ? rigs->lastUndoSerial() : 0;
     };
     if (layers.isEmpty()) {
@@ -3814,8 +3814,8 @@ QString SceneViewModel::deleteSelected()
     }
     const qsizetype inAe = std::count_if(deleted.cbegin(), deleted.cend(), [](qint64 id) { return id > 0; });
     if (m_status)
-        m_status(inAe > 0 ? tr("%n layer(s) deleted: pending until Commit (Ctrl+Z undoes).", "", static_cast<int>(deleted.size()))
-                          : tr("%n layer(s) deleted (Ctrl+Z undoes).", "", static_cast<int>(deleted.size())));
+        m_status(inAe > 0 ? tr("%n layer(s) deleted: pending until Commit (Undo brings them back).", "", static_cast<int>(deleted.size()))
+                          : tr("%n layer(s) deleted (Undo brings them back).", "", static_cast<int>(deleted.size())));
     return {};
 }
 

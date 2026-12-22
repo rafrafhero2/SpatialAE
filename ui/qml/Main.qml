@@ -19,18 +19,17 @@ ApplicationWindow {
     // A refused menu edit (Layer menu) is shown as a warning toast.
     function report(error) {
         if (error.length > 0)
-            errorToast.show("warning", qsTr("Edit"), qsTr("Not changed: %1").arg(error))
+            errorToast.show(errorToast.severityWarning, qsTr("Edit"), qsTr("Not changed: %1").arg(error))
     }
 
     // A refused keyframe edit (Keyframes menu, F9...) is shown as a warning toast.
     function keyEdit(error) {
         if (error.length > 0)
-            errorToast.show("warning", qsTr("Keyframes"), error)
+            errorToast.show(errorToast.severityWarning, qsTr("Keyframes"), error)
     }
     // The Delete key, as in After Effects: selected keyframes first, else
-    // every selected layer and camera rig (one undo step). A text field being edited keeps the key for itself (the
-    // shortcut does not fire there).
-    // Ignore keyboard shortcuts that type characters when a text or number field is active.
+    // every selected layer and camera rig (one undo step).
+    // While a text or number field is being typed in, no shortcut fires.
     readonly property bool textInputFocused: {
         const item = window.activeFocusItem
         return !!item && item.readOnly === false && item.selectByMouse !== undefined
@@ -44,8 +43,41 @@ ApplicationWindow {
         } else if (window.anySelected) {
             const why = window.sceneModel.deleteSelected()
             if (why.length > 0)
-                errorToast.show("warning", qsTr("Delete"), why)
+                errorToast.show(errorToast.severityWarning, qsTr("Delete"), why)
         }
+    }
+
+    // Escape, wherever the keyboard is: puts back what is being dragged,
+    // else leaves click to focus, else clears the selection.
+    function cancel() {
+        if (Keymap.dragOwner)
+            Keymap.dragOwner.cancelDrag()
+        else if (window.sceneModel.view.pathDragging || window.sceneModel.view.gizmoDragging)
+            viewportPanel.cancelDrag()
+        else if (window.sceneModel.focus.pickMode.length > 0)
+            window.sceneModel.focus.pickMode = ""
+        else if (window.anySelected)
+            window.sceneModel.clearSelection()
+    }
+
+    // The panels whose own shortcuts work now, the one that wins first:
+    // those of the panel clicked last. Looking through a rig, the viewport
+    // and the rig's Inspector steer it.
+    readonly property var activePanels: {
+        const steering = window.sceneModel.view.activeRig.length > 0
+        switch (Keymap.activePanel) {
+        case viewportPanel: return steering ? ["cameraRig", "viewport"] : ["viewport"]
+        case timelinePanel: return timelinePanel.graphOpen ? ["graphEditor", "timeline"] : ["timeline"]
+        case inspectorPanel: return steering && window.sceneModel.showsRig ? ["cameraRig"] : []
+        default: return []
+        }
+    }
+    onActivePanelsChanged: window.shortcuts.setActivePanels(window.activePanels)
+    // Only the viewport shows (UI state only).
+    property bool viewportMaximized: false
+    Component.onCompleted: {
+        Keymap.registry = window.shortcuts
+        Keymap.activePanel = viewportPanel
     }
 
     width: 1600
@@ -80,6 +112,7 @@ ApplicationWindow {
         text: Theme.textPrimary
         button: Theme.surfaceRaised
         buttonText: Theme.textPrimary
+        accent: Theme.accent // not the Windows accent colour
         highlight: Theme.accent
         highlightedText: Theme.textOnAccent
         light: Theme.surfaceHover
@@ -92,116 +125,127 @@ ApplicationWindow {
         placeholderText: Theme.textDisabled
     }
 
-    // Every shortcut comes from the ShortcutRegistry (Edit > Preferences >
-    // Shortcuts), so a change applies at once.
+    // Each CommandAction gets its keys from the ShortcutRegistry (Edit >
+    // Keyboard Shortcuts) through CommandKeys, below.
     menuBar: MenuBar {
         Menu {
             title: qsTr("&File")
             delegate: ShortcutMenuItem {}
-            Action {
+            CommandAction {
                 text: qsTr("&Read Active Comp")
-                shortcut: window.shortcuts.keys["file.read"] || ""
+                command: "file.read"
                 enabled: window.sceneModel.canRead
                 onTriggered: window.sceneModel.readActiveComp()
             }
-            Action {
+            CommandAction {
                 text: qsTr("&Import 3D Model\u2026")
-                shortcut: window.shortcuts.keys["file.importModel"] || ""
+                command: "file.importModel"
                 enabled: window.sceneModel.hasScene
                 onTriggered: modelDialog.open()
             }
             MenuSeparator {}
-            Action {
+            CommandAction {
                 text: qsTr("E&xit")
-                shortcut: window.shortcuts.keys["file.exit"] || ""
+                command: "file.exit"
                 onTriggered: window.close()
             }
         }
         Menu {
             title: qsTr("&Edit")
             delegate: ShortcutMenuItem {}
-            Action {
+            CommandAction {
                 text: qsTr("&Undo Edit")
-                shortcut: window.shortcuts.keys["edit.undo"] || ""
+                command: "edit.undo"
                 enabled: window.sceneModel.canUndoEdit
                 onTriggered: window.sceneModel.undoEdit()
             }
-            Action {
+            CommandAction {
                 text: qsTr("&Redo Edit")
-                shortcut: window.shortcuts.keys["edit.redo"] || ""
+                command: "edit.redo"
                 enabled: window.sceneModel.canRedoEdit
                 onTriggered: window.sceneModel.redoEdit()
             }
             MenuSeparator {}
-            Action {
+            CommandAction {
                 text: qsTr("Select &All")
-                shortcut: window.shortcuts.keys["edit.selectAll"] || ""
+                command: "edit.selectAll"
                 enabled: window.sceneModel.hasScene
                 onTriggered: window.sceneModel.selectAll()
             }
-            Action {
+            CommandAction {
                 text: qsTr("Deselect All")
-                shortcut: window.shortcuts.keys["edit.deselectAll"] || ""
+                command: "edit.deselectAll"
                 enabled: window.anySelected
                 onTriggered: window.sceneModel.clearSelection()
             }
-            Action {
+            CommandAction {
+                text: qsTr("Ca&ncel / Clear Selection")
+                command: "edit.cancel"
+                enabled: window.sceneModel.hasScene
+                onTriggered: window.cancel()
+            }
+            CommandAction {
                 text: qsTr("&Delete")
-                shortcut: window.shortcuts.keys["keys.delete"] || ""
+                command: "keys.delete"
                 enabled: window.canDelete
                 onTriggered: window.deleteSelection()
             }
             MenuSeparator {}
-            Action {
+            CommandAction {
                 text: qsTr("&Commit to After Effects")
-                shortcut: window.shortcuts.keys["edit.commit"] || ""
+                command: "edit.commit"
                 enabled: window.sceneModel.canCommit
                 onTriggered: window.sceneModel.commitEdits()
             }
-            Action {
+            CommandAction {
                 text: qsTr("&Discard Edits")
-                shortcut: window.shortcuts.keys["edit.discard"] || ""
+                command: "edit.discard"
                 enabled: window.sceneModel.editCount > 0 && !window.sceneModel.committing
                 onTriggered: window.sceneModel.discardEdits()
             }
             MenuSeparator {}
-            Action {
+            CommandAction {
+                text: qsTr("&Keyboard Shortcuts\u2026")
+                command: "edit.shortcuts"
+                onTriggered: shortcutsDialog.open()
+            }
+            CommandAction {
                 text: qsTr("&Preferences\u2026")
-                shortcut: window.shortcuts.keys["edit.preferences"] || ""
+                command: "edit.preferences"
                 onTriggered: preferencesDialog.open()
             }
         }
         Menu {
             title: qsTr("&Layer")
             delegate: ShortcutMenuItem {}
-            Action {
+            CommandAction {
                 text: qsTr("&Rename")
-                shortcut: window.shortcuts.keys["layer.rename"] || ""
+                command: "layer.rename"
                 enabled: window.sceneModel.selectionCount === 1
                 onTriggered: hierarchyPanel.renameSelection()
             }
             MenuSeparator {}
-            Action {
+            CommandAction {
                 text: qsTr("&Video (Show)")
-                shortcut: window.shortcuts.keys["layer.video"] || ""
+                command: "layer.video"
                 checkable: true
                 checked: window.sceneModel.selectionVisible
                 enabled: window.sceneModel.selectionCount > 0
                 onTriggered: window.report(window.sceneModel.setLayerSwitch(window.sceneModel.selectedIds, "video",
                                                                             !window.sceneModel.selectionVisible))
             }
-            Action {
+            CommandAction {
                 text: qsTr("&Lock")
-                shortcut: window.shortcuts.keys["layer.lock"] || ""
+                command: "layer.lock"
                 checkable: true
                 checked: window.sceneModel.selectionLocked
                 enabled: window.sceneModel.selectionCount > 0
                 onTriggered: window.report(window.sceneModel.setLayerSwitch(window.sceneModel.selectedIds, "locked",
                                                                             !window.sceneModel.selectionLocked))
             }
-            Action {
+            CommandAction {
                 text: qsTr("&Unparent")
-                shortcut: window.shortcuts.keys["layer.unparent"] || ""
+                command: "layer.unparent"
                 enabled: window.sceneModel.selectionCount > 0
                 onTriggered: window.report(window.sceneModel.setParents(window.sceneModel.selectedIds, 0,
                                                                         window.settings.parentKeepsPosition))
@@ -210,27 +254,27 @@ ApplicationWindow {
                 title: qsTr("&Arrange")
                 delegate: ShortcutMenuItem {}
                 enabled: window.sceneModel.selectionCount > 0
-                Action {
+                CommandAction {
                     text: qsTr("Bring Layer to &Front")
-                    shortcut: window.shortcuts.keys["layer.bringToFront"] || ""
+                    command: "layer.bringToFront"
                     enabled: window.sceneModel.selectionCount > 0
                     onTriggered: window.report(window.sceneModel.arrangeSelection("front"))
                 }
-                Action {
+                CommandAction {
                     text: qsTr("Bring Layer For&ward")
-                    shortcut: window.shortcuts.keys["layer.bringForward"] || ""
+                    command: "layer.bringForward"
                     enabled: window.sceneModel.selectionCount > 0
                     onTriggered: window.report(window.sceneModel.arrangeSelection("forward"))
                 }
-                Action {
+                CommandAction {
                     text: qsTr("Send Layer Back&ward")
-                    shortcut: window.shortcuts.keys["layer.sendBackward"] || ""
+                    command: "layer.sendBackward"
                     enabled: window.sceneModel.selectionCount > 0
                     onTriggered: window.report(window.sceneModel.arrangeSelection("backward"))
                 }
-                Action {
+                CommandAction {
                     text: qsTr("Send Layer to &Back")
-                    shortcut: window.shortcuts.keys["layer.sendToBack"] || ""
+                    command: "layer.sendToBack"
                     enabled: window.sceneModel.selectionCount > 0
                     onTriggered: window.report(window.sceneModel.arrangeSelection("back"))
                 }
@@ -239,78 +283,78 @@ ApplicationWindow {
         Menu {
             title: qsTr("&View")
             delegate: ShortcutMenuItem {}
-            Action {
+            CommandAction {
                 text: qsTr("&Comp View")
-                shortcut: window.shortcuts.keys["view.compView"] || ""
+                command: "view.compView"
                 enabled: window.sceneModel.hasScene
                 onTriggered: viewportPanel.compView()
             }
-            Action {
+            CommandAction {
                 text: qsTr("&Frame Selection")
-                shortcut: window.shortcuts.keys["view.frameSelection"] || ""
+                command: "view.frameSelection"
                 enabled: window.sceneModel.hasScene
                 onTriggered: window.sceneModel.view.frameSelection()
             }
-            Action {
+            CommandAction {
                 text: qsTr("Frame &All")
-                shortcut: window.shortcuts.keys["view.frameAll"] || ""
+                command: "view.frameAll"
                 enabled: window.sceneModel.hasScene
                 onTriggered: window.sceneModel.view.frameAll()
             }
-            Action {
+            CommandAction {
                 text: qsTr("&Look Through Camera")
-                shortcut: window.shortcuts.keys["view.lookThrough"] || ""
+                command: "view.lookThrough"
                 enabled: window.sceneModel.hasScene
                 onTriggered: viewportPanel.lookThrough()
             }
             MenuSeparator {}
-            Action {
+            CommandAction {
                 text: qsTr("&Orthographic")
-                shortcut: window.shortcuts.keys["view.orthographic"] || ""
+                command: "view.orthographic"
                 enabled: window.sceneModel.hasScene
                 checkable: true
                 checked: window.sceneModel.view.orthographic
                 onTriggered: viewportPanel.toggleProjection()
             }
-            Action { text: qsTr("Front"); shortcut: window.shortcuts.keys["view.front"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.showPreset("front", qsTr("Front")) }
-            Action { text: qsTr("Back"); shortcut: window.shortcuts.keys["view.back"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.showPreset("back", qsTr("Back")) }
-            Action { text: qsTr("Left"); shortcut: window.shortcuts.keys["view.left"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.showPreset("left", qsTr("Left")) }
-            Action { text: qsTr("Right"); shortcut: window.shortcuts.keys["view.right"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.showPreset("right", qsTr("Right")) }
-            Action { text: qsTr("Top"); shortcut: window.shortcuts.keys["view.top"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.showPreset("top", qsTr("Top")) }
-            Action { text: qsTr("Bottom"); shortcut: window.shortcuts.keys["view.bottom"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.showPreset("bottom", qsTr("Bottom")) }
+            CommandAction { text: qsTr("Front"); command: "view.front"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.showPreset("front", qsTr("Front")) }
+            CommandAction { text: qsTr("Back"); command: "view.back"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.showPreset("back", qsTr("Back")) }
+            CommandAction { text: qsTr("Left"); command: "view.left"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.showPreset("left", qsTr("Left")) }
+            CommandAction { text: qsTr("Right"); command: "view.right"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.showPreset("right", qsTr("Right")) }
+            CommandAction { text: qsTr("Top"); command: "view.top"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.showPreset("top", qsTr("Top")) }
+            CommandAction { text: qsTr("Bottom"); command: "view.bottom"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.showPreset("bottom", qsTr("Bottom")) }
             MenuSeparator {}
-            Action {
+            CommandAction {
                 text: qsTr("&Grid and Axes")
-                shortcut: window.shortcuts.keys["view.grid"] || ""
+                command: "view.grid"
                 checkable: true
                 checked: window.settings.showGrid
                 onTriggered: window.settings.showGrid = !window.settings.showGrid
             }
-            Action {
+            CommandAction {
                 text: qsTr("&Parent Links")
-                shortcut: window.shortcuts.keys["view.parentLinks"] || ""
+                command: "view.parentLinks"
                 checkable: true
                 checked: window.sceneModel.parentLinks
                 onTriggered: window.sceneModel.parentLinks = !window.sceneModel.parentLinks
             }
-            Action {
+            CommandAction {
                 text: qsTr("Camera and Light &Names")
-                shortcut: window.shortcuts.keys["view.names"] || ""
+                command: "view.names"
                 checkable: true
                 checked: window.settings.showLabels
                 onTriggered: window.settings.showLabels = !window.settings.showLabels
             }
             MenuSeparator {}
-            Action {
+            CommandAction {
                 text: qsTr("&Textured View")
-                shortcut: window.shortcuts.keys["view.textured"] || ""
+                command: "view.textured"
                 checkable: true
                 checked: window.settings.texturedView
                 onTriggered: window.settings.texturedView = !window.settings.texturedView
             }
-            Action {
+            CommandAction {
                 text: qsTr("&Refresh Textures")
-                shortcut: window.shortcuts.keys["view.refreshTextures"] || ""
+                command: "view.refreshTextures"
                 enabled: window.sceneModel.assets.canRefresh && !window.sceneModel.assets.refreshing
                 onTriggered: window.sceneModel.assets.refreshTextures()
             }
@@ -318,38 +362,46 @@ ApplicationWindow {
                 text: qsTr("Clear Texture Cache")
                 onTriggered: window.sceneModel.assets.clearCache()
             }
+            MenuSeparator {}
+            CommandAction {
+                text: qsTr("Ma&ximize Viewport")
+                command: "view.maximize"
+                checkable: true
+                checked: window.viewportMaximized
+                onTriggered: window.viewportMaximized = !window.viewportMaximized
+            }
         }
         Menu {
             title: qsTr("&Transform")
             delegate: ShortcutMenuItem {}
-            Action {
+            CommandAction {
                 text: qsTr("&Move")
-                shortcut: window.shortcuts.keys["transform.move"] || ""
+                command: "transform.move"
                 enabled: window.sceneModel.hasScene
                 checkable: true
                 checked: window.sceneModel.view.tool === "move"
                 onTriggered: window.sceneModel.view.tool = "move"
             }
-            Action {
+            CommandAction {
                 text: qsTr("&Rotate")
-                shortcut: window.shortcuts.keys["transform.rotate"] || ""
+                command: "transform.rotate"
                 enabled: window.sceneModel.hasScene
                 checkable: true
                 checked: window.sceneModel.view.tool === "rotate"
                 onTriggered: window.sceneModel.view.tool = "rotate"
             }
-            Action {
+            CommandAction {
                 text: qsTr("&Scale")
-                shortcut: window.shortcuts.keys["transform.scale"] || ""
+                command: "transform.scale"
                 enabled: window.sceneModel.hasScene
                 checkable: true
                 checked: window.sceneModel.view.tool === "scale"
                 onTriggered: window.sceneModel.view.tool = "scale"
             }
             MenuSeparator {}
-            Action {
+            CommandAction {
                 text: qsTr("&Local Axes")
-                shortcut: window.shortcuts.keys["transform.localAxes"] || ""
+                command: "transform.localAxes"
                 enabled: window.sceneModel.hasScene
                 checkable: true
                 checked: window.sceneModel.view.localSpace
@@ -359,53 +411,53 @@ ApplicationWindow {
         Menu {
             title: qsTr("T&ime")
             delegate: ShortcutMenuItem {}
-            Action {
+            CommandAction {
                 text: window.sceneModel.playing ? qsTr("&Pause") : qsTr("&Play")
-                shortcut: window.shortcuts.keys["time.play"] || ""
+                command: "time.play"
                 enabled: window.sceneModel.hasScene
                 onTriggered: window.sceneModel.playing = !window.sceneModel.playing
             }
             MenuSeparator {}
-            Action {
+            CommandAction {
                 text: qsTr("&Next Frame")
-                shortcut: window.shortcuts.keys["time.nextFrame"] || ""
+                command: "time.nextFrame"
                 enabled: window.sceneModel.hasScene
                 onTriggered: window.sceneModel.stepFrames(1)
             }
-            Action {
+            CommandAction {
                 text: qsTr("P&revious Frame")
-                shortcut: window.shortcuts.keys["time.previousFrame"] || ""
+                command: "time.previousFrame"
                 enabled: window.sceneModel.hasScene
                 onTriggered: window.sceneModel.stepFrames(-1)
             }
-            Action {
+            CommandAction {
                 text: qsTr("&Forward 10 Frames")
-                shortcut: window.shortcuts.keys["time.forward10"] || ""
+                command: "time.forward10"
                 enabled: window.sceneModel.hasScene
                 onTriggered: window.sceneModel.stepFrames(10)
             }
-            Action {
+            CommandAction {
                 text: qsTr("&Back 10 Frames")
-                shortcut: window.shortcuts.keys["time.back10"] || ""
+                command: "time.back10"
                 enabled: window.sceneModel.hasScene
                 onTriggered: window.sceneModel.stepFrames(-10)
             }
             MenuSeparator {}
-            Action {
+            CommandAction {
                 text: qsTr("Go to &Start")
-                shortcut: window.shortcuts.keys["time.start"] || ""
+                command: "time.start"
                 enabled: window.sceneModel.hasScene
                 onTriggered: window.sceneModel.setTime(0)
             }
-            Action {
+            CommandAction {
                 text: qsTr("Go to &End")
-                shortcut: window.shortcuts.keys["time.end"] || ""
+                command: "time.end"
                 enabled: window.sceneModel.hasScene
                 onTriggered: window.sceneModel.setTime(1e9)
             }
-            Action {
+            CommandAction {
                 text: qsTr("Go to &After Effects' Time")
-                shortcut: window.shortcuts.keys["time.readTime"] || ""
+                command: "time.readTime"
                 enabled: window.sceneModel.hasScene
                 onTriggered: window.sceneModel.goToReadTime()
             }
@@ -415,46 +467,46 @@ ApplicationWindow {
         Menu {
             title: qsTr("&Keyframes")
             delegate: ShortcutMenuItem {}
-            Action {
+            CommandAction {
                 text: qsTr("&Easy Ease")
-                shortcut: window.shortcuts.keys["keys.easyEase"] || ""
+                command: "keys.easyEase"
                 enabled: window.sceneModel.keys.selectionCount > 0
                 onTriggered: window.keyEdit(window.sceneModel.keys.applyEase("easyEase"))
             }
-            Action {
+            CommandAction {
                 text: qsTr("Easy Ease &In")
-                shortcut: window.shortcuts.keys["keys.easeIn"] || ""
+                command: "keys.easeIn"
                 enabled: window.sceneModel.keys.selectionCount > 0
                 onTriggered: window.keyEdit(window.sceneModel.keys.applyEase("easeIn"))
             }
-            Action {
+            CommandAction {
                 text: qsTr("Easy Ease &Out")
-                shortcut: window.shortcuts.keys["keys.easeOut"] || ""
+                command: "keys.easeOut"
                 enabled: window.sceneModel.keys.selectionCount > 0
                 onTriggered: window.keyEdit(window.sceneModel.keys.applyEase("easeOut"))
             }
-            Action {
+            CommandAction {
                 text: qsTr("&Linear")
-                shortcut: window.shortcuts.keys["keys.linear"] || ""
+                command: "keys.linear"
                 enabled: window.sceneModel.keys.selectionCount > 0
                 onTriggered: window.keyEdit(window.sceneModel.keys.applyEase("linear"))
             }
-            Action {
+            CommandAction {
                 text: qsTr("&Hold")
-                shortcut: window.shortcuts.keys["keys.hold"] || ""
+                command: "keys.hold"
                 enabled: window.sceneModel.keys.selectionCount > 0
                 onTriggered: window.keyEdit(window.sceneModel.keys.applyEase("hold"))
             }
             MenuSeparator {}
-            Action {
+            CommandAction {
                 text: qsTr("&Copy Keyframes")
-                shortcut: window.shortcuts.keys["keys.copy"] || ""
+                command: "keys.copy"
                 enabled: window.sceneModel.keys.selectionCount > 0
                 onTriggered: window.keyEdit(window.sceneModel.keys.copySelected())
             }
-            Action {
+            CommandAction {
                 text: qsTr("&Paste Keyframes at the Playhead")
-                shortcut: window.shortcuts.keys["keys.paste"] || ""
+                command: "keys.paste"
                 enabled: window.sceneModel.keys.canPasteKeys
                 onTriggered: window.keyEdit(window.sceneModel.keys.paste())
             }
@@ -463,23 +515,23 @@ ApplicationWindow {
                 enabled: window.sceneModel.keys.selectionCount > 0
                 onTriggered: window.keyEdit(window.sceneModel.keys.deleteSelected())
             }
-            Action {
+            CommandAction {
                 text: qsTr("&Reveal Animated Properties")
-                shortcut: window.shortcuts.keys["keys.reveal"] || ""
+                command: "keys.reveal"
                 enabled: window.sceneModel.hasScene
                 onTriggered: timelinePanel.revealAnimated()
             }
             MenuSeparator {}
-            Action {
+            CommandAction {
                 text: qsTr("Copy E&ase")
-                shortcut: window.shortcuts.keys["keys.copyEase"] || ""
-                enabled: !window.textInputFocused && window.sceneModel.keys.selectionCount > 0
+                command: "keys.copyEase"
+                enabled: window.sceneModel.keys.selectionCount > 0
                 onTriggered: window.keyEdit(window.sceneModel.keys.copyEase())
             }
-            Action {
+            CommandAction {
                 text: qsTr("Paste Ea&se")
-                shortcut: window.shortcuts.keys["keys.pasteEase"] || ""
-                enabled: !window.textInputFocused && window.sceneModel.keys.selectionCount > 0
+                command: "keys.pasteEase"
+                enabled: window.sceneModel.keys.selectionCount > 0
                          && window.sceneModel.keys.canPasteEase
                 onTriggered: window.keyEdit(window.sceneModel.keys.pasteEase())
             }
@@ -489,9 +541,9 @@ ApplicationWindow {
                 onTriggered: window.sceneModel.keys.clearSelection()
             }
             MenuSeparator {}
-            Action {
+            CommandAction {
                 text: qsTr("&Graph Editor")
-                shortcut: window.shortcuts.keys["keys.graphEditor"] || ""
+                command: "keys.graphEditor"
                 checkable: true
                 checked: timelinePanel.graphOpen
                 enabled: window.sceneModel.hasScene
@@ -501,48 +553,48 @@ ApplicationWindow {
         Menu {
             title: qsTr("&Camera")
             delegate: ShortcutMenuItem {}
-            Action {
+            CommandAction {
                 text: qsTr("&Next Camera")
-                shortcut: window.shortcuts.keys["camera.next"] || ""
+                command: "camera.next"
                 enabled: window.sceneModel.hasScene
                 onTriggered: viewportPanel.nextCamera(1)
             }
-            Action {
+            CommandAction {
                 text: qsTr("&Previous Camera")
-                shortcut: window.shortcuts.keys["camera.previous"] || ""
+                command: "camera.previous"
                 enabled: window.sceneModel.hasScene
                 onTriggered: viewportPanel.nextCamera(-1)
             }
-            Action {
+            CommandAction {
                 text: qsTr("&Free View")
-                shortcut: window.shortcuts.keys["camera.freeView"] || ""
+                command: "camera.freeView"
                 enabled: window.sceneModel.hasScene
                 checkable: true
                 checked: window.sceneModel.view.camera === "free"
                 onTriggered: viewportPanel.freeView()
             }
             MenuSeparator {}
-            Action {
+            CommandAction {
                 text: qsTr("New Free &Rig")
-                shortcut: window.shortcuts.keys["camera.newFree"] || ""
+                command: "camera.newFree"
                 enabled: window.sceneModel.hasScene
                 onTriggered: viewportPanel.newRig("free")
             }
-            Action {
+            CommandAction {
                 text: qsTr("New &Orbit Rig")
-                shortcut: window.shortcuts.keys["camera.newOrbit"] || ""
+                command: "camera.newOrbit"
                 enabled: window.sceneModel.hasScene
                 onTriggered: viewportPanel.newRig("orbit")
             }
-            Action {
+            CommandAction {
                 text: qsTr("New &Advanced Rig")
-                shortcut: window.shortcuts.keys["camera.newAdvanced"] || ""
+                command: "camera.newAdvanced"
                 enabled: window.sceneModel.hasScene
                 onTriggered: viewportPanel.newRig("advanced")
             }
-            Action {
+            CommandAction {
                 text: qsTr("Aim Rig at &Selection")
-                shortcut: window.shortcuts.keys["camera.aimAtSelection"] || ""
+                command: "camera.aimAtSelection"
                 enabled: window.sceneModel.hasScene && window.sceneModel.view.activeRig.length > 0
                          && window.sceneModel.selectionCount > 0
                 onTriggered: viewportPanel.aimRigAtSelection()
@@ -581,78 +633,78 @@ ApplicationWindow {
                     onObjectRemoved: (index, object) => newPathMenu.removeItem(object)
                 }
             }
-            Action {
+            CommandAction {
                 text: qsTr("Show Rig in &Inspector")
-                shortcut: window.shortcuts.keys["camera.rigPanel"] || ""
+                command: "camera.rigPanel"
                 enabled: window.sceneModel.view.activeRig.length > 0
                 onTriggered: window.sceneModel.view.rigs.selectedRig = window.sceneModel.view.activeRig
             }
             MenuSeparator {}
-            Action {
+            CommandAction {
                 text: qsTr("Focus Pane&l")
-                shortcut: window.shortcuts.keys["camera.focusPanel"] || ""
+                command: "camera.focusPanel"
                 enabled: window.sceneModel.hasScene
                 checkable: true
                 checked: viewportPanel.focusOpen
                 onTriggered: viewportPanel.toggleFocusPanel()
             }
-            Action {
+            CommandAction {
                 text: qsTr("Click &to Focus")
-                shortcut: window.shortcuts.keys["camera.clickToFocus"] || ""
+                command: "camera.clickToFocus"
                 enabled: window.sceneModel.hasScene
                 checkable: true
                 checked: window.sceneModel.focus.pickMode === "focus"
                 onTriggered: viewportPanel.toggleClickToFocus()
             }
-            Action {
+            CommandAction {
                 text: qsTr("Focus on Selection")
-                shortcut: window.shortcuts.keys["camera.focusSelection"] || ""
+                command: "camera.focusSelection"
                 enabled: window.sceneModel.hasScene && window.sceneModel.selectionCount > 0
                 onTriggered: viewportPanel.focusOnSelection()
             }
-            Action {
+            CommandAction {
                 text: qsTr("Focus Plane (viewport)")
-                shortcut: window.shortcuts.keys["camera.focusPlane"] || ""
+                command: "camera.focusPlane"
                 checkable: true
                 enabled: window.sceneModel.focus.state.available === true
                 checked: window.sceneModel.focus.planeShown
                 onTriggered: window.sceneModel.focus.planeShown = !window.sceneModel.focus.planeShown
             }
-            Action {
+            CommandAction {
                 text: qsTr("Focus Peaking (viewport)")
-                shortcut: window.shortcuts.keys["camera.focusPeaking"] || ""
+                command: "camera.focusPeaking"
                 checkable: true
                 enabled: window.sceneModel.focus.state.available === true
                 checked: window.sceneModel.focus.peakingShown
                 onTriggered: window.sceneModel.focus.peakingShown = !window.sceneModel.focus.peakingShown
             }
             MenuSeparator {}
-            Action {
+            CommandAction {
                 text: qsTr("Add &Bookmark")
-                shortcut: window.shortcuts.keys["camera.addBookmark"] || ""
+                command: "camera.addBookmark"
                 enabled: window.sceneModel.hasScene
                 onTriggered: viewportPanel.addBookmark()
             }
             Menu {
                 title: qsTr("&Go to Bookmark")
                 delegate: ShortcutMenuItem {}
-                Action { text: qsTr("Bookmark &1"); shortcut: window.shortcuts.keys["camera.bookmark1"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(1) }
-                Action { text: qsTr("Bookmark &2"); shortcut: window.shortcuts.keys["camera.bookmark2"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(2) }
-                Action { text: qsTr("Bookmark &3"); shortcut: window.shortcuts.keys["camera.bookmark3"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(3) }
-                Action { text: qsTr("Bookmark &4"); shortcut: window.shortcuts.keys["camera.bookmark4"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(4) }
-                Action { text: qsTr("Bookmark &5"); shortcut: window.shortcuts.keys["camera.bookmark5"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(5) }
-                Action { text: qsTr("Bookmark &6"); shortcut: window.shortcuts.keys["camera.bookmark6"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(6) }
-                Action { text: qsTr("Bookmark &7"); shortcut: window.shortcuts.keys["camera.bookmark7"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(7) }
-                Action { text: qsTr("Bookmark &8"); shortcut: window.shortcuts.keys["camera.bookmark8"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(8) }
-                Action { text: qsTr("Bookmark &9"); shortcut: window.shortcuts.keys["camera.bookmark9"] || ""; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(9) }
+                CommandAction { text: qsTr("Bookmark &1"); command: "camera.bookmark1"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(1) }
+                CommandAction { text: qsTr("Bookmark &2"); command: "camera.bookmark2"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(2) }
+                CommandAction { text: qsTr("Bookmark &3"); command: "camera.bookmark3"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(3) }
+                CommandAction { text: qsTr("Bookmark &4"); command: "camera.bookmark4"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(4) }
+                CommandAction { text: qsTr("Bookmark &5"); command: "camera.bookmark5"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(5) }
+                CommandAction { text: qsTr("Bookmark &6"); command: "camera.bookmark6"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(6) }
+                CommandAction { text: qsTr("Bookmark &7"); command: "camera.bookmark7"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(7) }
+                CommandAction { text: qsTr("Bookmark &8"); command: "camera.bookmark8"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(8) }
+                CommandAction { text: qsTr("Bookmark &9"); command: "camera.bookmark9"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.goToBookmark(9) }
             }
         }
         Menu {
             title: qsTr("&Sync")
             delegate: ShortcutMenuItem {}
-            Action {
+            CommandAction {
                 text: qsTr("&Live Sync with After Effects")
-                shortcut: window.shortcuts.keys["sync.live"] || ""
+                command: "sync.live"
                 checkable: true
                 checked: window.sceneModel.liveSync
                 onTriggered: window.sceneModel.liveSync = checked
@@ -667,14 +719,18 @@ ApplicationWindow {
             title: qsTr("&Help")
             delegate: ShortcutMenuItem {}
             Action {
+                text: qsTr("&Keyboard Shortcuts\u2026")
+                onTriggered: shortcutsDialog.open()
+            }
+            CommandAction {
                 text: qsTr("Send &Feedback...")
-                shortcut: window.shortcuts.keys["help.feedback"] || ""
+                command: "help.feedback"
                 onTriggered: feedbackDialog.open()
             }
             MenuSeparator {}
-            Action {
+            CommandAction {
                 text: qsTr("Open &Log Folder")
-                shortcut: window.shortcuts.keys["help.logFolder"] || ""
+                command: "help.logFolder"
                 onTriggered: window.appModel.openLogFolder()
             }
             Menu {
@@ -686,9 +742,9 @@ ApplicationWindow {
                 }
             }
             MenuSeparator {}
-            Action {
+            CommandAction {
                 text: qsTr("&About RAF 3D")
-                shortcut: window.shortcuts.keys["help.about"] || ""
+                command: "help.about"
                 onTriggered: aboutDialog.open()
             }
         }
@@ -724,6 +780,7 @@ ApplicationWindow {
 
         SceneHierarchyPanel {
             id: hierarchyPanel
+            visible: !window.viewportMaximized
             sceneModel: window.sceneModel
             settings: window.settings
             onOpenRig: rigId => viewportPanel.openRig(rigId)
@@ -750,14 +807,16 @@ ApplicationWindow {
 
             TimelinePanel {
                 id: timelinePanel
+                visible: !window.viewportMaximized
                 sceneModel: window.sceneModel
-                shortcuts: window.shortcuts
                 SplitView.preferredHeight: Theme.timelineHeight
                 SplitView.minimumHeight: Theme.timelineMinHeight
             }
         }
 
         InspectorPanel {
+            id: inspectorPanel
+            visible: !window.viewportMaximized
             sceneModel: window.sceneModel
             settings: window.settings
             SplitView.preferredWidth: Theme.sidePanelWidth
@@ -773,7 +832,7 @@ ApplicationWindow {
         onAccepted: {
             const why = window.sceneModel.importModel(selectedFile)
             if (why.length > 0)
-                errorToast.show("warning", qsTr("Import 3D Model"), why)
+                errorToast.show(errorToast.severityWarning, qsTr("Import 3D Model"), why)
             else
                 window.settings.texturedView = true // models only show there
         }
@@ -809,7 +868,12 @@ ApplicationWindow {
     PreferencesDialog {
         id: preferencesDialog
         settings: window.settings
-        shortcuts: window.shortcuts
+        onShortcutsRequested: shortcutsDialog.open()
+    }
+
+    ShortcutsDialog {
+        id: shortcutsDialog
+        registry: window.shortcuts
     }
 
     CloseDialog {
@@ -821,28 +885,42 @@ ApplicationWindow {
         }
     }
 
-    Shortcut {
-        sequences: ["F2"]
-        enabled: !window.textInputFocused && window.sceneModel.hasScene
-                 && window.anySelected
-        onActivated: timelinePanel.clearSelection()
-    }
-    Shortcut {
-        sequences: ["Escape"]
-        enabled: !window.textInputFocused && window.sceneModel.hasScene
-                 && window.sceneModel.focus.pickMode.length === 0
-                 && !window.sceneModel.view.gizmoDragging
-                 && !window.sceneModel.view.pathDragging
-                 && !timelinePanel.graphHandleDragging
-                 && window.anySelected
-        onActivated: timelinePanel.clearSelection()
-    }
+    // Commands of single panels that no menu lists.
+    CommandAction { command: "viewport.zoomIn"; enabled: window.sceneModel.hasScene; onTriggered: window.sceneModel.view.dolly(1) }
+    CommandAction { command: "viewport.zoomOut"; enabled: window.sceneModel.hasScene; onTriggered: window.sceneModel.view.dolly(-1) }
+    // 15 degrees, or 40 pixels, a press.
+    CommandAction { command: "viewport.orbitLeft"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.orbitBy(50, 0) }
+    CommandAction { command: "viewport.orbitRight"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.orbitBy(-50, 0) }
+    CommandAction { command: "viewport.orbitUp"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.orbitBy(0, 50) }
+    CommandAction { command: "viewport.orbitDown"; enabled: window.sceneModel.hasScene; onTriggered: viewportPanel.orbitBy(0, -50) }
+    CommandAction { command: "viewport.panLeft"; enabled: window.sceneModel.hasScene; onTriggered: window.sceneModel.view.pan(40, 0) }
+    CommandAction { command: "viewport.panRight"; enabled: window.sceneModel.hasScene; onTriggered: window.sceneModel.view.pan(-40, 0) }
+    CommandAction { command: "viewport.panUp"; enabled: window.sceneModel.hasScene; onTriggered: window.sceneModel.view.pan(0, 40) }
+    CommandAction { command: "viewport.panDown"; enabled: window.sceneModel.hasScene; onTriggered: window.sceneModel.view.pan(0, -40) }
+    // Held while dragging: the viewport asks the registry (isHeld). Taken
+    // here so that the key does nothing else.
+    CommandAction { command: "viewport.navigate"; enabled: window.sceneModel.hasScene }
+    CommandAction { command: "timeline.zoomIn"; enabled: window.sceneModel.hasScene; onTriggered: timelinePanel.zoomStep(1.3333) }
+    CommandAction { command: "timeline.zoomOut"; enabled: window.sceneModel.hasScene; onTriggered: timelinePanel.zoomStep(0.75) }
+    CommandAction { command: "timeline.fit"; enabled: window.sceneModel.hasScene; onTriggered: timelinePanel.fitTime() }
+    CommandAction { command: "graph.fit"; enabled: window.sceneModel.hasScene; onTriggered: timelinePanel.graph.fitToView() }
+    CommandAction { command: "graph.toggleSpeed"; enabled: window.sceneModel.hasScene; onTriggered: timelinePanel.graph.toggleSpeed() }
+    CommandAction { command: "rig.flyForward"; enabled: window.sceneModel.hasScene; onTriggered: window.sceneModel.view.fly(1, 0, 0) }
+    CommandAction { command: "rig.flyBack"; enabled: window.sceneModel.hasScene; onTriggered: window.sceneModel.view.fly(-1, 0, 0) }
+    CommandAction { command: "rig.flyLeft"; enabled: window.sceneModel.hasScene; onTriggered: window.sceneModel.view.fly(0, -1, 0) }
+    CommandAction { command: "rig.flyRight"; enabled: window.sceneModel.hasScene; onTriggered: window.sceneModel.view.fly(0, 1, 0) }
+    CommandAction { command: "rig.flyUp"; enabled: window.sceneModel.hasScene; onTriggered: window.sceneModel.view.fly(0, 0, 1) }
+    CommandAction { command: "rig.flyDown"; enabled: window.sceneModel.hasScene; onTriggered: window.sceneModel.view.fly(0, 0, -1) }
+    CommandAction { command: "rig.fastForward"; enabled: window.sceneModel.hasScene; onTriggered: window.sceneModel.view.fly(10, 0, 0) }
+    CommandAction { command: "rig.fastBack"; enabled: window.sceneModel.hasScene; onTriggered: window.sceneModel.view.fly(-10, 0, 0) }
+    CommandAction { command: "rig.fastLeft"; enabled: window.sceneModel.hasScene; onTriggered: window.sceneModel.view.fly(0, -10, 0) }
+    CommandAction { command: "rig.fastRight"; enabled: window.sceneModel.hasScene; onTriggered: window.sceneModel.view.fly(0, 10, 0) }
+    CommandAction { command: "rig.fastUp"; enabled: window.sceneModel.hasScene; onTriggered: window.sceneModel.view.fly(0, 0, 10) }
+    CommandAction { command: "rig.fastDown"; enabled: window.sceneModel.hasScene; onTriggered: window.sceneModel.view.fly(0, 0, -10) }
 
-    // Escape first leaves click to focus, wherever the keyboard is.
-    Shortcut {
-        sequences: ["Escape"]
-        enabled: !window.textInputFocused && window.sceneModel.focus.pickMode.length > 0
-        onActivated: window.sceneModel.focus.pickMode = ""
+    CommandKeys {
+        registry: window.shortcuts
+        typing: window.textInputFocused
     }
 
     Connections {

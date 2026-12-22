@@ -35,8 +35,24 @@ Item {
     property real vLo: 0
     property real vHi: 1
     property bool autoFit: true
-    // Exposed so global Escape shortcut does not clear selection while dragging an ease handle.
+    // An ease handle is being dragged: Escape puts it back.
     property bool handleDragging: false
+    onHandleDraggingChanged: Keymap.setDragging(root, root.handleDragging)
+    function cancelDrag() {
+        handleThrottle.stop()
+        root.pendingHandleMove = null
+        handleDrag.active = false
+        root.keys.cancelHandleDrag()
+        root.readout = ""
+        root.refresh()
+    }
+    function fitToView() {
+        root.autoFit = true
+        root.refresh()
+    }
+    function toggleSpeed() {
+        root.mode = root.mode === "speed" ? "value" : "speed"
+    }
     // Live readout while a handle is dragged.
     property string readout
     property point readoutAt
@@ -310,9 +326,9 @@ Item {
                             toolTipText: {
                                 const tips = {
                                     linear: qsTr("Linear: constant speed into and out of the selected keys"),
-                                    easyEase: qsTr("Easy Ease (F9): both sides slow to a stop, 33% influence"),
-                                    easeIn: qsTr("Easy Ease In (Shift+F9): slows into the keys"),
-                                    easeOut: qsTr("Easy Ease Out (Ctrl+Shift+F9): starts slowly out of the keys"),
+                                    easyEase: qsTr("Easy Ease%1: both sides slow to a stop, 33% influence").arg(Keymap.hint("keys.easyEase")),
+                                    easeIn: qsTr("Easy Ease In%1: slows into the keys").arg(Keymap.hint("keys.easeIn")),
+                                    easeOut: qsTr("Easy Ease Out%1: starts slowly out of the keys").arg(Keymap.hint("keys.easeOut")),
                                     hold: qsTr("Hold: the value stays until the next key"),
                                     snappyPop: qsTr("Snappy pop: a fast start out of the key, a soft landing into the next"),
                                     smoothSettle: qsTr("Smooth settle: long, gentle eases on both sides"),
@@ -334,14 +350,14 @@ Item {
                     implicitHeight: 24
                     text: qsTr("Copy Ease")
                     enabled: root.keys.selectionCount > 0
-                    toolTipText: qsTr("Copy the first selected key's ease (Shift+C): influence and speed of each side")
+                    toolTipText: qsTr("Copy the first selected key's ease%1: influence and speed of each side").arg(Keymap.hint("keys.copyEase"))
                     onClicked: window_keyEdit(root.keys.copyEase())
                 }
                 ToolbarButton {
                     implicitHeight: 24
                     text: qsTr("Paste Ease")
                     enabled: root.keys.selectionCount > 0 && root.keys.canPasteEase
-                    toolTipText: qsTr("Give the selected keys the copied ease (Shift+V)")
+                    toolTipText: qsTr("Give the selected keys the copied ease%1").arg(Keymap.hint("keys.pasteEase"))
                     onClicked: window_keyEdit(root.keys.pasteEase())
                 }
             }
@@ -721,16 +737,6 @@ Item {
                     if (ids.length > 0 || marquee.selectMode === "replace")
                         root.keys.select(ids, marquee.selectMode)
                     canvas.requestPaint()
-                }
-            }
-            Keys.onEscapePressed: {
-                if (handleDrag.active) {
-                    handleThrottle.stop()
-                    root.pendingHandleMove = null
-                    handleDrag.active = false
-                    root.keys.cancelHandleDrag()
-                    root.readout = ""
-                    root.refresh()
                 }
             }
             onDoubleClicked: mouse => {

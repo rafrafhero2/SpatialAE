@@ -187,7 +187,7 @@ Rectangle {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     iconName: "close"
-                    toolTipText: qsTr("Close (Shift+F)")
+                    toolTipText: qsTr("Close%1").arg(Keymap.hint("camera.focusPanel"))
                     onClicked: root.closed()
                 }
             }
@@ -224,7 +224,7 @@ Rectangle {
                     text: qsTr("Click to Focus")
                     enabled: root.available
                     checked: root.focusTools.pickMode === "focus"
-                    toolTipText: qsTr("Click what should be sharp (Ctrl+Shift+F). Keyed Focus Distance gets a key at the playhead")
+                    toolTipText: qsTr("Click what should be sharp%1. Keyed Focus Distance gets a key at the playhead").arg(Keymap.hint("camera.clickToFocus"))
                     onClicked: root.focusTools.pickMode = checked ? "" : "focus"
                 }
                 ToolbarButton {
@@ -311,7 +311,7 @@ Rectangle {
                 enabled: root.available
                 checked: root.focusTools.peakingShown
                 onToggled: root.focusTools.peakingShown = checked
-                ToolTip.text: qsTr("Colours edges estimated to be in focus. Most useful in the Textured view (Shift+P)")
+                ToolTip.text: qsTr("Colours edges estimated to be in focus. Most useful in the Textured view%1").arg(Keymap.hint("camera.focusPeaking"))
             }
             Toggle {
                 text: qsTr("Blur map")

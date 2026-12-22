@@ -57,10 +57,13 @@ Dependency rules:
 - QML-side styling values come from the `Theme` singleton only.
 - Preferences are two more C++ objects handed to `Main.qml` the same way:
   `AppSettings` (typed settings, clamped, saved to an INI file as they
-  change) and `ShortcutRegistry` (every shortcut's action id, default and
-  the user's choice). Every menu `Action` binds its shortcut to
-  `shortcuts.keys[id]`, so changes apply at once; the application applies
-  the settings C++ owns (live sync, parent links, snapping steps, local axes).
+  change) and `ShortcutRegistry` (which keys run which command, in which
+  panel; docs/shortcuts.md). The application applies the settings C++ owns
+  (live sync, parent links, snapping steps, local axes).
+- Shortcuts are listened for in one place, `CommandKeys` in `Main.qml`, which
+  triggers the `CommandAction` with the command's id. The `Keymap` singleton
+  links the two within the window and knows the panel clicked last; it holds
+  no scene state.
 
 `AppViewModel` currently exposes: application name, version, build
 configuration, Qt version, log file path, status message, error count, and
@@ -258,7 +261,8 @@ view models as required properties; none holds scene state.
 | `FeedbackDialog` | Help > Send Feedback: category, name, email, message, preview of the diagnostic info (docs/feedback.md) | `Feedback` |
 | `RigInspector` | the selected rig (`CameraRigs.selectedRig`) in the Inspector: mode (Free, Orbit, Advanced, Motion Path), animation preset and Preview, target, values with stopwatches and key navigation, the motion path (timing, aim, lens, points), lens and depth of field, Apply to an AE camera; angles as turns and degrees (`RotationField`) | `CameraRigs` (`rig`, `setRigValue`, `setRigMode`, `setRigAnimated`, `toggleRigKey`, `goToRigKey`, `applyRigPreset`, path API), `ViewportController` (`applyRigToAeCamera`) |
 | `InspectorPanel` | properties of the selection (one layer, or what several share) or the comp, editing | `SceneViewModel.inspectorSections`; rows carry `objectIds`, edits through `setComponents`, `setColor`, `setParents`, `setLayerSwitch`, `renameObject`; dragged numbers through `beginScrub` / `scrubBy` / `endScrub` / `cancelScrub` (one undo group, preview at most every 33 ms). Sections and rows are repeated by count and read their data by index, so a new selection or edit updates the existing rows instead of re-creating them; each row loads only the editor its kind needs |
-| `PreferencesDialog` | General, Viewport and Shortcuts tabs (key capture, conflicts, reset) | `AppSettings`, `ShortcutRegistry` |
+| `PreferencesDialog` | General and Viewport tabs | `AppSettings` |
+| `ShortcutsDialog`, `ShortcutKeyboard` | Edit > Keyboard Shortcuts: presets, the drawn keyboard, commands and their keys (docs/shortcuts.md) | `ShortcutEditor` on `ShortcutRegistry` |
 | `StatusBar` | messages, problems, pending edits, live sync | both view models |
 
 Math the overlays need is done in C++ and unit-tested: the view presets
@@ -404,9 +408,12 @@ and animation timings come from `Theme`.
   tags, the layer JSON round trip, native layers out of the recovery file,
   merged undo steps, and the native store (same-comp attach, backup
   fallback).
-- `tst_preferences`: the shortcut registry (unique valid defaults, changes,
-  conflicts and replacing, reserved keys, key presses to sequences, saving
-  and ignoring a hand-edited file) and the settings (ranges, saving).
+- `tst_preferences`: the settings (ranges, saving).
+- `tst_shortcuts`: the built-in presets (no clashes, each application's own
+  keys), modifiers and key presses to keys, panel keys, conflicts, undo,
+  preset files (saved, renamed, deleted, damaged) and earlier versions' keys.
+- `tst_shortcutsui`, `tst_shortcutsapp`: real key events, in a small window
+  with the dialog and in the app's own `Main.qml` with a comp loaded.
 - `app_smoke_test`: runs `RAF3D.exe --smoke-test`, which loads the real QML
   shell, waits for the first rendered frame, and fails on any QML warning or
   reported problem. With `--ae-comp` it also drags the gizmo through the

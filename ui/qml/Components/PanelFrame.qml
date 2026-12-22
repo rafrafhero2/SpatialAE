@@ -13,6 +13,9 @@ Rectangle {
     property alias headerTools: headerToolsRow.data
     property alias headerHeight: header.height
     default property alias content: body.data
+    // The panel clicked last has the keyboard: its own shortcuts work, and
+    // win over the application's (Keymap). A thin line shows which it is.
+    readonly property bool active: Keymap.activePanel === root
 
     color: Theme.panelBackground
     clip: true
@@ -80,6 +83,23 @@ Rectangle {
             id: body
             Layout.fillWidth: true
             Layout.fillHeight: true
+        }
+    }
+
+    // Above everything, taking nothing: only notes the press.
+    Item {
+        anchors.fill: parent
+        z: 1000
+        PointHandler {
+            acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+            onActiveChanged: if (active) Keymap.activePanel = root
+        }
+        Rectangle {
+            anchors.fill: parent
+            visible: root.active
+            color: "transparent"
+            border.width: 1
+            border.color: Theme.accentMuted
         }
     }
 }

@@ -227,7 +227,7 @@ Column {
                 ToolTip.visible: containsMouse
                 ToolTip.delay: 500
                 ToolTip.text: paramRow.keyed
-                              ? qsTr("Stop animating %1: its %n key(s) go and it keeps its value at the playhead (Ctrl+Z brings them back)",
+                              ? qsTr("Stop animating %1: its %n key(s) go and it keeps its value at the playhead (Undo brings them back)",
                                      "", paramRow.info.keyCount || 0).arg(paramRow.label)
                               : qsTr("Animate %1: keys it at the playhead; changing it at other times keys it there").arg(paramRow.label)
             }
@@ -329,7 +329,7 @@ Column {
                 ToolTip.visible: containsMouse
                 ToolTip.delay: 500
                 ToolTip.text: rotRow.keyed
-                              ? qsTr("Stop animating %1: its %n key(s) go and it keeps its value at the playhead (Ctrl+Z brings them back)",
+                              ? qsTr("Stop animating %1: its %n key(s) go and it keeps its value at the playhead (Undo brings them back)",
                                      "", rotRow.info.keyCount || 0).arg(rotRow.label)
                               : qsTr("Animate %1: keys it at the playhead; changing it at other times keys it there").arg(rotRow.label)
             }
@@ -595,7 +595,7 @@ Column {
         }
         ToolbarButton {
             iconName: "discard"
-            toolTipText: qsTr("Delete this rig (Ctrl+Z brings it back)")
+            toolTipText: qsTr("Delete this rig (Undo brings it back)")
             onClicked: root.rigs.deleteRig(root.rigId)
         }
         ToolbarButton {
@@ -716,8 +716,8 @@ Column {
             anchors.verticalCenter: parent.verticalCenter
             text: qsTr("Apply")
             toolTipText: root.isPath
-                         ? qsTr("Replace the path with the preset's keyframes (freely movable on the timeline; Ctrl+Z undoes it).")
-                         : qsTr("Apply this animation preset directly onto this unified rig layer (freely movable keyframes; Ctrl+Z undoes it).")
+                         ? qsTr("Replace the path with the preset's keyframes (freely movable on the timeline; Undo takes it back).")
+                         : qsTr("Apply this animation preset directly onto this unified rig layer (freely movable keyframes; Undo takes it back).")
             onClicked: {
                 const why = root.rigs.applyRigPreset(root.rigId, presetBox.currentValue, amountField.value, 5.0)
                 if (why.length > 0)
@@ -734,7 +734,7 @@ Column {
             text: root.sceneModel.playing && root.lookingThrough ? qsTr("Stop") : qsTr("Preview")
             iconName: root.sceneModel.playing && root.lookingThrough ? "pause" : "play"
             primary: true
-            toolTipText: qsTr("Look through the rig and play its animation from the start (Space plays and pauses). "
+            toolTipText: qsTr("Look through the rig and play its animation from the start (the Time menu plays and pauses). "
                               + "Nothing reaches After Effects.")
             onClicked: root.preview()
         }
@@ -1195,6 +1195,6 @@ Column {
                ? qsTr("Alt+drag circles the target \u00b7 Middle-drag moves the target \u00b7 Wheel changes the distance. ")
                : qsTr("Alt+drag swings the boom \u00b7 Ctrl+Alt+drag turns the head \u00b7 Middle-drag trucks and pedestals. "))
               + qsTr("While looking through it, steering a keyed value keys it at the playhead. Keys: Timeline "
-                     + "(twirl the rig open), Shift+C / Shift+V copies/pastes ease, F9 eases them, Shift+F3 opens the Graph Editor.")
+                     + "(twirl the rig open); the Keyframes menu eases them, copies and pastes eases and opens the Graph Editor.")
     }
 }

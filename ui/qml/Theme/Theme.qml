@@ -71,6 +71,14 @@ QtObject {
     readonly property color graphW: "#c678dd"           // a fourth dimension
     readonly property color graphHandle: "#f2d16b"
 
+    // Keyboard Shortcuts, as After Effects' own dialog draws it.
+    readonly property color keyApplication: "#744ac4"
+    readonly property color keyPanel: "#1fb58f"
+    readonly property color keyHeld: "#0d66d0"
+    readonly property color keyFree: "#6e6e6e"
+    readonly property color keyModifier: "#4b4b4b"
+    readonly property color keyName: "#101010"
+
     // Layer kinds (scene hierarchy, timeline). Keys of objectTypeName().
     function kindColor(kind) {
         switch (kind) {

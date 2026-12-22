@@ -1,106 +1,95 @@
 #pragma once
 
-#include <QtCore/QHash>
+#include "Shortcuts/ShortcutPresets.h"
+
 #include <QtCore/QList>
 #include <QtCore/QObject>
 #include <QtCore/QString>
-#include <QtCore/QVariant>
+#include <QtCore/QStringList>
 #include <QtQml/qqmlregistration.h>
-
-#include <memory>
-
-class QSettings;
 
 namespace raf3d::ui {
 
-// Every RAF 3D keyboard shortcut: its action id, menu category, label and
-// default, and the user's choice (Edit > Preferences > Shortcuts).
+// The keyboard shortcuts in use: the one place that knows which keys run
+// which command (ui/Shortcuts: commands, presets, files).
 //
-// Main.qml binds each menu Action's shortcut to `keys[id]`, so a change
-// applies at once. Sequences are Qt portable text ("Ctrl+R", "F2"); an empty
-// sequence means the action has no shortcut. Only changes from the default
-// are saved (INI group "shortcuts"); with an empty path nothing is saved.
+// CommandKeys.qml has one Shortcut per command, bound to liveKeys(id), and
+// runs the CommandAction with that id; nothing else in the app listens for a
+// shortcut. Menus and tooltips show text(id).
 //
-// All shortcuts are window-wide; a text field that has focus keeps the keys
-// it types (Qt gives it the key first), so single-letter keys such as F or V
-// work everywhere except while typing. Escape is fixed: it cancels a drag or
-// a rename, and in the viewport clears the selection.
+// A panel's keys work while the panel has the keyboard (setActivePanels) and
+// then win over an application command with the same keys. Keys are changed
+// in Edit > Keyboard Shortcuts (ShortcutEditor).
 class ShortcutRegistry final : public QObject
 {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("ShortcutRegistry is provided by the application.")
 
-    // id -> sequence (portable text), for Action.shortcut bindings.
-    Q_PROPERTY(QVariantMap keys READ keys NOTIFY changed)
-    // [{id, category, label, sequence, text, defaultSequence, defaultText,
-    //   isDefault, conflict}] in menu order; text is the sequence as Windows
-    //   shows it, conflict names another action with the same keys.
-    Q_PROPERTY(QVariantList actions READ actions NOTIFY changed)
-    Q_PROPERTY(int customCount READ customCount NOTIFY changed)
+    // Changes with the keys: read it in a binding that calls text().
+    Q_PROPERTY(int revision READ revision NOTIFY changed)
+    // Changes with the keys and the active panels: for liveKeys().
+    Q_PROPERTY(int liveRevision READ liveRevision NOTIFY liveChanged)
+    // The preset in use ("Blender"), and whether it has unsaved changes.
+    Q_PROPERTY(QString presetName READ presetName NOTIFY changed)
+    Q_PROPERTY(bool presetModified READ presetModified NOTIFY changed)
 
 public:
-    struct Definition
-    {
-        QString id;
-        QString category;
-        QString label;
-        QString defaultSequence;
-    };
+    // `folder`: where presets are kept ("": nowhere). `oldSettingsFile`: the
+    // INI file that held shortcuts before presets existed; its choices are
+    // taken over once, as the preset "My Shortcuts".
+    explicit ShortcutRegistry(const QString &folder, const QString &oldSettingsFile = {}, QObject *parent = nullptr);
 
-    explicit ShortcutRegistry(const QString &filePath, QObject *parent = nullptr);
-    ~ShortcutRegistry() override;
+    [[nodiscard]] int revision() const { return m_revision; }
+    [[nodiscard]] int liveRevision() const { return m_liveRevision; }
+    [[nodiscard]] QString presetId() const { return m_presetId; }
+    [[nodiscard]] QString presetName() const;
+    [[nodiscard]] bool presetModified() const;
+    [[nodiscard]] const shortcuts::ShortcutBindings &bindings() const { return m_bindings; }
+    [[nodiscard]] shortcuts::PresetStore &store() { return m_store; }
 
-    // The actions, in menu order.
-    static const QList<Definition> &definitions();
+    // Every command id, in list order.
+    Q_INVOKABLE QStringList commandIds() const;
+    // The keys that run a command now, given the active panels.
+    Q_INVOKABLE QStringList liveKeys(const QString &id) const;
+    // A command's first keys as Windows shows them ("" for none), for menus
+    // and tooltips; hint() is the same in brackets with a space before.
+    Q_INVOKABLE QString text(const QString &id) const;
+    Q_INVOKABLE QString hint(const QString &id) const;
+    // Whether one of a command's keys is held down (for keys that are held
+    // while the mouse drags).
+    Q_INVOKABLE bool isHeld(const QString &id) const;
 
-    [[nodiscard]] QVariantMap keys() const;
-    [[nodiscard]] QVariantList actions() const;
-    [[nodiscard]] int customCount() const;
+    // The panel scopes with the keyboard ("viewport", "cameraRig"...), the
+    // one that wins first.
+    Q_INVOKABLE void setActivePanels(const QStringList &scopeIds);
 
-    // The sequence of an action (empty: none or unknown id).
-    Q_INVOKABLE QString sequence(const QString &id) const;
-    // Sets an action's keys. Returns why not (unknown action, invalid or
-    // reserved keys, or "used by <label>" when another action has them and
-    // `replace` is false); with `replace` the other action loses them.
-    Q_INVOKABLE QString setSequence(const QString &id, const QString &sequence, bool replace = false);
-    Q_INVOKABLE void clearSequence(const QString &id);
-    Q_INVOKABLE void resetToDefault(const QString &id);
-    Q_INVOKABLE void resetAll();
-    // The action that uses these keys, other than `exceptId` (empty: none).
-    Q_INVOKABLE QString actionUsing(const QString &sequence, const QString &exceptId = {}) const;
-    // A key press as a sequence (portable text) for the key-capture field;
-    // empty while only modifiers are down. With a keyboard layout whose
-    // letters are not Latin (Hebrew, Russian...), `nativeScanCode` gives the
-    // key's place, so the shortcut is recorded as the Latin key there (as
-    // it is matched; see latinKeyForVirtualKey).
-    Q_INVOKABLE QString sequenceFromKey(int key, int modifiers, int nativeScanCode = 0) const;
+    // Puts a set of keys to use and saves the choice. Returns why it could
+    // not be saved (it is in use all the same).
+    QString use(const QString &presetId, const shortcuts::ShortcutBindings &bindings);
 
     // Shortcuts follow the key's place, not the layout's letter: the Qt key
     // of the US layout for a Windows virtual-key code (letters, digits and
     // the punctuation keys), or 0 when it has none.
     static int latinKeyForVirtualKey(quint32 virtualKey);
-    // The same from a keyboard scan code (0 when unknown).
-    static int latinKeyForScanCode(quint32 scanCode);
-    // How Windows shows a sequence ("Ctrl+Shift+]").
-    Q_INVOKABLE QString displayText(const QString &sequence) const;
-    // The label of an action ("" when unknown).
-    Q_INVOKABLE QString label(const QString &id) const;
-
-    // Normalized portable text of a sequence; empty when it does not parse
-    // to exactly one key combination.
-    static QString normalize(const QString &sequence);
+    // A key press as keys (portable text); empty while only modifiers are
+    // down. With a layout whose letters are not Latin the virtual key gives
+    // the key's place, and Shift+1 is recorded as that, not as "!".
+    static QString keysFromPress(int key, Qt::KeyboardModifiers modifiers, quint32 virtualKey);
 
 signals:
     void changed();
+    void liveChanged();
 
 private:
-    const Definition *find(const QString &id) const;
-    void apply(const QString &id, const QString &sequence);
+    void takeOldSettings(const QString &file);
 
-    QString m_filePath;
-    std::unique_ptr<QSettings> m_store;
-    QHash<QString, QString> m_current;
+    shortcuts::PresetStore m_store;
+    QString m_presetId;
+    shortcuts::ShortcutBindings m_bindings;
+    QList<shortcuts::Scope> m_activePanels;
+    int m_revision = 0;
+    int m_liveRevision = 0;
 };
 
 } // namespace raf3d::ui

@@ -91,10 +91,29 @@ target_compile_definitions(raf3d_bench PRIVATE
 raf3d_add_unit_test(tst_feedback unit/tst_feedback.cpp)
 target_link_libraries(tst_feedback PRIVATE raf3d_ui Qt6::Network)
 
-# Preferences: shortcut registry and application settings (temporary INI files).
+# Preferences: application settings (temporary INI files).
 raf3d_add_unit_test(tst_preferences unit/tst_preferences.cpp)
 target_link_libraries(tst_preferences PRIVATE raf3d_ui)
 target_include_directories(tst_preferences PRIVATE "${PROJECT_SOURCE_DIR}/ui/ViewModels")
+
+# Keyboard shortcuts: presets, files, conflicts; then real keys in a window.
+raf3d_add_unit_test(tst_shortcuts unit/tst_shortcuts.cpp)
+target_link_libraries(tst_shortcuts PRIVATE raf3d_ui)
+target_include_directories(tst_shortcuts PRIVATE "${PROJECT_SOURCE_DIR}/ui/ViewModels")
+raf3d_add_unit_test(tst_shortcutsui integration/tst_shortcutsui.cpp)
+target_link_libraries(tst_shortcutsui PRIVATE raf3d_ui raf3d_uiplugin)
+target_include_directories(tst_shortcutsui PRIVATE "${PROJECT_SOURCE_DIR}/ui/ViewModels")
+raf3d_add_unit_test(tst_shortcutsapp integration/tst_shortcutsapp.cpp)
+target_link_libraries(tst_shortcutsapp PRIVATE raf3d_ui raf3d_uiplugin raf3d::ae_link)
+target_include_directories(tst_shortcutsapp PRIVATE "${PROJECT_SOURCE_DIR}/ui/ViewModels")
+target_compile_definitions(tst_shortcutsapp PRIVATE
+    RAF3D_AE_COMPS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-comps")
+# These have windows: the offscreen platform comes from the Qt install, as
+# only the app's own plugins are deployed beside the tests.
+set_property(TEST tst_shortcuts tst_shortcutsui tst_shortcutsapp APPEND PROPERTY ENVIRONMENT
+    "QT_PLUGIN_PATH=${QT6_INSTALL_PREFIX}/plugins" "QML_IMPORT_PATH=${QT6_INSTALL_PREFIX}/qml" "QT_QUICK_BACKEND=software"
+    "QT_QUICK_CONTROLS_STYLE=Fusion")
+set_tests_properties(tst_shortcuts tst_shortcutsui tst_shortcutsapp PROPERTIES TIMEOUT 60)
 
 # Viewport logic (drawing data, picking, navigation camera) without a GPU.
 raf3d_add_unit_test(tst_camerarig unit/tst_camerarig.cpp)

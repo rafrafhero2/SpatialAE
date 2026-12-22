@@ -727,7 +727,7 @@ QVariantMap ViewportController::applyRigToAeCamera(const QString &rigId, qint64 
                                  "Pending: Commit writes it to After Effects.")
                                   .arg(camName, rigName)
                             : tr("\"%1\" now matches \"%2\". Pending: Commit writes it to After Effects, "
-                                 "Ctrl+Z undoes it.")
+                                 "Undo takes it back.")
                                   .arg(camName, rigName));
 }
 

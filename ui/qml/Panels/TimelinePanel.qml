@@ -17,8 +17,6 @@ PanelFrame {
     id: root
 
     required property SceneViewModel sceneModel
-    property ShortcutRegistry shortcuts
-    function shortcutText(id) { return shortcuts ? (shortcuts.keys[id] || "") : "" }
     readonly property var timeline: sceneModel.timeline
     readonly property real duration: Math.max(timeline.duration || 0, 1e-3)
     readonly property real frameRate: timeline.frameRate || 0
@@ -187,10 +185,11 @@ PanelFrame {
     readonly property real contentWidth: duration * pxPerSec + 2 * pad
     property real scrollX: 0
 
-    readonly property bool graphHandleDragging: graphEditor.handleDragging
+    readonly property GraphEditor graph: graphEditor
 
-    function clearSelection() {
-        root.sceneModel.clearSelection()
+    function fitTime() {
+        zoom = 0
+        scrollX = 0
     }
     function zoomAnchorX() {
         const ph = xOf(time)
@@ -339,7 +338,7 @@ PanelFrame {
             ToolbarButton {
                 implicitHeight: 24
                 iconName: "stepBack"
-                toolTipText: qsTr("Previous frame (%1)").arg(root.shortcutText("time.previousFrame"))
+                toolTipText: qsTr("Previous frame%1").arg(Keymap.hint("time.previousFrame"))
                 onClicked: root.sceneModel.stepFrames(-1)
             }
             ToolbarButton {
@@ -347,13 +346,13 @@ PanelFrame {
                 iconName: root.sceneModel.playing ? "pause" : "play"
                 checked: root.sceneModel.playing
                 toolTipText: (root.sceneModel.playing ? qsTr("Pause") : qsTr("Play the comp in RAF 3D, looping"))
-                             + " (" + root.shortcutText("time.play") + ")"
+                             + Keymap.hint("time.play")
                 onClicked: root.sceneModel.playing = !root.sceneModel.playing
             }
             ToolbarButton {
                 implicitHeight: 24
                 iconName: "stepForward"
-                toolTipText: qsTr("Next frame (%1)").arg(root.shortcutText("time.nextFrame"))
+                toolTipText: qsTr("Next frame%1").arg(Keymap.hint("time.nextFrame"))
                 onClicked: root.sceneModel.stepFrames(1)
             }
             Text {
@@ -418,7 +417,7 @@ PanelFrame {
                 text: qsTr("Graph Editor")
                 checked: root.graphOpen
                 toolTipText: qsTr("Graph Editor (%1): the value or speed graph of the selected keys' properties, with their ease handles")
-                             .arg(root.shortcutText("keys.graphEditor"))
+                             .arg(Keymap.text("keys.graphEditor"))
                 onClicked: root.graphOpen = !root.graphOpen
             }
             ToolbarButton {

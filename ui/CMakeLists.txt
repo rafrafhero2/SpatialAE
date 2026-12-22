@@ -19,6 +19,10 @@ set(RAF3D_QML_FILES
     qml/Components/StatusDot.qml
     qml/Components/Tag.qml
     qml/Components/ShortcutMenuItem.qml
+    qml/Components/CommandAction.qml
+    qml/Components/CommandKeys.qml
+    qml/Components/Keymap.qml
+    qml/Components/ShortcutKeyboard.qml
     qml/Panels/MainToolbar.qml
     qml/Panels/SceneHierarchyPanel.qml
     qml/Panels/RigInspector.qml
@@ -35,6 +39,7 @@ set(RAF3D_QML_FILES
     qml/Panels/ConnectionIndicator.qml
     qml/Panels/FeedbackDialog.qml
     qml/Panels/PreferencesDialog.qml
+    qml/Panels/ShortcutsDialog.qml
 )
 
 # Files live in sub-folders on disk for organization, but are flattened into
@@ -45,7 +50,7 @@ foreach(qml_file IN LISTS RAF3D_QML_FILES)
     set_source_files_properties("${qml_file}" PROPERTIES QT_RESOURCE_ALIAS "${qml_name}")
 endforeach()
 
-set_source_files_properties(qml/Theme/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/Theme/Theme.qml qml/Components/Keymap.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 set_source_files_properties(qml/Shaders/focusassist.frag PROPERTIES QT_RESOURCE_ALIAS "focusassist.frag")
 
@@ -64,6 +69,14 @@ qt_add_qml_module(raf3d_ui
         ViewModels/AppViewModel.h
         ViewModels/ShortcutRegistry.cpp
         ViewModels/ShortcutRegistry.h
+        ViewModels/ShortcutEditor.cpp
+        ViewModels/ShortcutEditor.h
+        Shortcuts/ShortcutCommands.cpp
+        Shortcuts/ShortcutCommands.h
+        Shortcuts/ShortcutBindings.cpp
+        Shortcuts/ShortcutBindings.h
+        Shortcuts/ShortcutPresets.cpp
+        Shortcuts/ShortcutPresets.h
         ViewModels/SceneTreeModel.cpp
         ViewModels/SceneTreeModel.h
         ViewModels/SceneViewModel.cpp

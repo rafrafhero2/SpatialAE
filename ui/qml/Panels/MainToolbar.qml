@@ -131,8 +131,8 @@ Rectangle {
             enabled: root.sceneModel.canRead
             toolTipText: root.sceneModel.canRead
                          ? (root.sceneModel.editCount > 0
-                            ? qsTr("Read this composition again (Ctrl+R); pending edits stay unless After Effects changed what they touch")
-                            : qsTr("Read the active composition from After Effects (Ctrl+R). Reading changes nothing in AE."))
+                            ? qsTr("Read this composition again%1; pending edits stay unless After Effects changed what they touch").arg(Keymap.hint("file.read"))
+                            : qsTr("Read the active composition from After Effects%1. Reading changes nothing in AE.").arg(Keymap.hint("file.read")))
                          : qsTr("Connect After Effects first")
             onClicked: root.sceneModel.refreshAll()
         }
@@ -143,14 +143,14 @@ Rectangle {
             visible: root.sceneModel.hasScene
             iconName: "undo"
             enabled: root.sceneModel.canUndoEdit
-            toolTipText: qsTr("Undo the last edit in RAF 3D (Ctrl+Z). After Effects is not affected.")
+            toolTipText: qsTr("Undo the last edit in RAF 3D%1. After Effects is not affected.").arg(Keymap.hint("edit.undo"))
             onClicked: root.sceneModel.undoEdit()
         }
         ToolbarButton {
             visible: root.sceneModel.hasScene
             iconName: "redo"
             enabled: root.sceneModel.canRedoEdit
-            toolTipText: qsTr("Redo the last undone edit in RAF 3D (Ctrl+Shift+Z). After Effects is not affected.")
+            toolTipText: qsTr("Redo the last undone edit in RAF 3D%1. After Effects is not affected.").arg(Keymap.hint("edit.redo"))
             onClicked: root.sceneModel.redoEdit()
         }
         ToolbarButton {
@@ -170,7 +170,7 @@ Rectangle {
                 : qsTr("Commit")
             enabled: root.sceneModel.canCommit
             toolTipText: root.sceneModel.commitCount > 0
-                         ? qsTr("Write these changes to After Effects as one undo step (Ctrl+Enter), then read the comp back to verify:\n")
+                         ? qsTr("Write these changes to After Effects as one undo step%1, then read the comp back to verify:\n").arg(Keymap.hint("edit.commit"))
                            + root.sceneModel.editSummary.join("\n")
                          : qsTr("No pending edits. Edit values in the Inspector: they are previewed here and written to After Effects only on Commit.")
             onClicked: root.sceneModel.commitEdits()

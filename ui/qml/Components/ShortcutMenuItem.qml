@@ -6,7 +6,7 @@ import QtQuick.Controls
 MenuItem {
     id: root
 
-    readonly property string shortcutText: root.action && root.action.shortcut ? String(root.action.shortcut) : ""
+    readonly property string shortcutText: root.action && root.action.shortcutText ? root.action.shortcutText : ""
 
     // Room for the check mark and the submenu arrow, as Fusion's own item.
     readonly property real leadSpace: root.checkable && root.indicator ? root.indicator.width + root.spacing : 0

@@ -200,10 +200,14 @@ the project.
 
 **Preferences** (*Edit → Preferences*, Ctrl+,). General: live sync at
 start, how parenting keeps layers. Viewport: grid, parent links, names,
-local axes, snapping steps. Shortcuts: every RAF 3D keyboard shortcut can be
-changed (click it, press the keys; a key already used is offered to be moved),
-cleared or reset; Escape stays fixed. Saved in
-`%LOCALAPPDATA%\RAF3D\settings.ini` as they change (test runs save nothing).
+local axes, snapping steps. Saved in `%LOCALAPPDATA%\RAF3D\settings.ini` as
+they change (test runs save nothing).
+
+**Keyboard shortcuts** ([docs/shortcuts.md](docs/shortcuts.md)). *Edit →
+Keyboard Shortcuts* (Ctrl+Alt+') shows a keyboard coloured by what each key
+does, every command with its keys, and presets: After Effects (the default,
+whose keys this README names), Blender, Autodesk Maya, 3ds Max, Houdini and
+your own.
 
 **Live sync** ([docs/sync.md](docs/sync.md)). While connected, RAF 3D polls
 After Effects for changes and re-reads only the layers that changed, so

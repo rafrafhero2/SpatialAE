@@ -109,7 +109,24 @@ PanelFrame {
         if (root.view.goToBookmarkNumber(number))
             root.presetName = ""
         else
-            hint.flash(qsTr("No bookmark %1: Ctrl+B saves the current view").arg(number))
+            hint.flash(qsTr("No bookmark %1 yet").arg(number))
+    }
+    // " \u00b7 F frame", or nothing when the command has no keys.
+    function keyHint(id, what) {
+        const keys = Keymap.text(id)
+        return keys.length > 0 ? " \u00b7 " + keys + " " + what : ""
+    }
+    function orbitBy(dx, dy) {
+        root.view.orbit(dx, dy)
+        root.presetName = ""
+    }
+    // Puts back what the gizmo or a path handle changed in this drag.
+    function cancelDrag() {
+        if (root.view.pathDragging)
+            root.view.cancelPathDrag()
+        if (root.view.gizmoDragging)
+            root.view.cancelGizmoDrag()
+        input.mode = 0
     }
     function toggleFocusPanel() {
         root.focusOpen = !root.focusOpen
@@ -390,7 +407,9 @@ PanelFrame {
             last = Qt.point(mouse.x, mouse.y)
             pressPos = last
             dragged = false
-            const alt = mouse.modifiers & Qt.AltModifier
+            // Alt, or the preset's own key held down (Houdini: Space).
+            const held = Keymap.registry && Keymap.registry.isHeld("viewport.navigate")
+            const alt = held || (mouse.modifiers & Qt.AltModifier)
             if (mouse.button === Qt.MiddleButton) {
                 mode = 2
             } else if (mouse.button === Qt.RightButton) {
@@ -483,44 +502,6 @@ PanelFrame {
                 root.view.frameSelection()
         }
         onWheel: wheel => root.view.dolly(wheel.angleDelta.y / 120)
-
-        // Escape is fixed: it cancels a gizmo drag, else clears the
-        // selection. Every other key is a window shortcut (Main.qml, from
-        // the ShortcutRegistry), so it can be changed in Preferences.
-        // On a camera rig the arrow keys and Page Up/Down fly it (Shift: 10x);
-        // there they win over the window's Page Up/Down frame steps.
-        Keys.onShortcutOverride: event => {
-            event.accepted = root.onRig && !(event.modifiers & ~Qt.ShiftModifier & ~Qt.KeypadModifier)
-                             && [Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right, Qt.Key_PageUp,
-                                 Qt.Key_PageDown].includes(event.key)
-        }
-        Keys.onPressed: event => {
-            if (!root.onRig)
-                return
-            const n = (event.modifiers & Qt.ShiftModifier) ? 10 : 1
-            const moves = {}
-            moves[Qt.Key_Up] = [n, 0, 0]
-            moves[Qt.Key_Down] = [-n, 0, 0]
-            moves[Qt.Key_Right] = [0, n, 0]
-            moves[Qt.Key_Left] = [0, -n, 0]
-            moves[Qt.Key_PageUp] = [0, 0, n]
-            moves[Qt.Key_PageDown] = [0, 0, -n]
-            const m = moves[event.key]
-            if (m) {
-                root.view.fly(m[0], m[1], m[2])
-                event.accepted = true
-            }
-        }
-        Keys.onEscapePressed: {
-            if (root.view.gizmoDragging) {
-                root.view.cancelGizmoDrag()
-                mode = 0
-            } else if (root.focusPicking) {
-                root.focusTools.pickMode = ""
-            } else {
-                root.sceneModel.select(0)
-            }
-        }
     }
 
     // --- Overlays ------------------------------------------------------------
@@ -658,19 +639,19 @@ PanelFrame {
             ToolbarButton {
                 iconName: "move"
                 checked: root.view.tool === "move"
-                toolTipText: qsTr("Move (V): drag an arrow, a square for a plane, or the centre in the view plane. Ctrl snaps to 10 px")
+                toolTipText: qsTr("Move%1: drag an arrow, a square for a plane, or the centre in the view plane. Ctrl snaps to 10 px").arg(Keymap.hint("transform.move"))
                 onClicked: root.view.tool = "move"
             }
             ToolbarButton {
                 iconName: "rotate"
                 checked: root.view.tool === "rotate"
-                toolTipText: qsTr("Rotate (W): drag a ring. Sets X, Y and Z Rotation; Orientation is kept. Ctrl snaps to 15\u00b0")
+                toolTipText: qsTr("Rotate%1: drag a ring. Sets X, Y and Z Rotation; Orientation is kept. Ctrl snaps to 15\u00b0").arg(Keymap.hint("transform.rotate"))
                 onClicked: root.view.tool = "rotate"
             }
             ToolbarButton {
                 iconName: "scale"
                 checked: root.view.tool === "scale"
-                toolTipText: qsTr("Scale (S): drag a handle for one axis or the centre for all. Always along the layer's own axes. Ctrl snaps to 10 %")
+                toolTipText: qsTr("Scale%1: drag a handle for one axis or the centre for all. Always along the layer's own axes. Ctrl snaps to 10 %").arg(Keymap.hint("transform.scale"))
                 onClicked: root.view.tool = "scale"
             }
             BarSeparator {}
@@ -711,18 +692,18 @@ PanelFrame {
             }
             ToolbarButton {
                 iconName: "frame"
-                toolTipText: qsTr("Frame the selection, or everything (F)")
+                toolTipText: qsTr("Frame the selection, or everything%1").arg(Keymap.hint("view.frameSelection"))
                 onClicked: root.view.frameSelection()
             }
             ToolbarButton {
                 iconName: "frameAll"
-                toolTipText: qsTr("Frame all objects (A)")
+                toolTipText: qsTr("Frame all objects%1").arg(Keymap.hint("view.frameAll"))
                 onClicked: root.view.frameAll()
             }
             ToolbarButton {
                 iconName: "camera"
                 checked: root.view.lookingThrough.length > 0
-                toolTipText: qsTr("Look through the selected camera, or the comp's active camera (C)")
+                toolTipText: qsTr("Look through the selected camera, or the comp's active camera%1").arg(Keymap.hint("view.lookThrough"))
                 onClicked: root.lookThrough()
             }
             ToolbarButton {
@@ -730,7 +711,7 @@ PanelFrame {
                 iconName: root.onRig ? "rig" : "chevronDown"
                 text: root.view.cameraName.length > 0 ? root.view.cameraName : qsTr("Free View")
                 checked: cameraMenu.visible
-                toolTipText: qsTr("Switch cameras: the free view, After Effects cameras (looked through, never moved) and RAF 3D camera rigs (N, Shift+N)")
+                toolTipText: qsTr("Switch cameras: the free view, After Effects cameras (looked through, never moved) and RAF 3D camera rigs%1").arg(Keymap.hint("camera.next"))
                 onClicked: cameraMenu.visible ? cameraMenu.close() : cameraMenu.popup(cameraButton, 0, cameraButton.height + 4)
 
                 Menu {
@@ -770,7 +751,7 @@ PanelFrame {
                 id: bookmarkButton
                 iconName: "bookmark"
                 checked: bookmarkPopup.visible
-                toolTipText: qsTr("View bookmarks: save views and go back to them (Ctrl+B saves, 1-9 go)")
+                toolTipText: qsTr("View bookmarks: save views and go back to them (saving: %1)").arg(Keymap.text("camera.addBookmark") || qsTr("Camera menu"))
                 onClicked: bookmarkPopup.visible ? bookmarkPopup.close() : bookmarkPopup.open()
 
                 Popup {
@@ -801,7 +782,7 @@ PanelFrame {
                                 id: addBookmarkButton
                                 iconName: "plus"
                                 text: qsTr("Add")
-                                toolTipText: qsTr("Save the current view (Ctrl+B)")
+                                toolTipText: qsTr("Save the current view%1").arg(Keymap.hint("camera.addBookmark"))
                                 onClicked: root.addBookmark()
                             }
                         }
@@ -809,7 +790,7 @@ PanelFrame {
                             visible: root.view.rigs.bookmarks.length === 0
                             width: parent.width
                             wrapMode: Text.Wrap
-                            text: qsTr("No bookmarks yet. Ctrl+B saves the current view; 1 to 9 go back to the first nine.")
+                            text: qsTr("No bookmarks yet. The + button saves the current view%1.").arg(Keymap.hint("camera.addBookmark"))
                             color: Theme.textSecondary
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontSizeSm
@@ -883,20 +864,20 @@ PanelFrame {
             ToolbarButton {
                 iconName: "focus"
                 checked: root.focusOpen
-                toolTipText: qsTr("Focus: focus plane, click to focus, rack focus and focus aids (Shift+F)")
+                toolTipText: qsTr("Focus: focus plane, click to focus, rack focus and focus aids%1").arg(Keymap.hint("camera.focusPanel"))
                 onClicked: root.toggleFocusPanel()
             }
             BarSeparator {}
             ToolbarButton {
                 iconName: "wireframe"
                 checked: !root.textured
-                toolTipText: qsTr("Cards: wireframes and flat cards, the fastest view (Shift+Z toggles)")
+                toolTipText: qsTr("Cards: wireframes and flat cards, the fastest view%1").arg(Keymap.hint("view.textured"))
                 onClicked: root.setTextured(false)
             }
             ToolbarButton {
                 iconName: "textured"
                 checked: root.textured
-                toolTipText: qsTr("Textured: layer snapshots from After Effects and 3D models with materials and studio light (Shift+Z toggles)")
+                toolTipText: qsTr("Textured: layer snapshots from After Effects and 3D models with materials and studio light%1").arg(Keymap.hint("view.textured"))
                 onClicked: root.setTextured(true)
             }
             ToolbarButton {
@@ -912,7 +893,7 @@ PanelFrame {
             ToolbarButton {
                 iconName: root.view.orthographic ? "orthographic" : "perspective"
                 text: root.view.orthographic ? qsTr("Ortho") : qsTr("Persp")
-                toolTipText: qsTr("Switch between perspective and orthographic projection (O)")
+                toolTipText: qsTr("Switch between perspective and orthographic projection%1").arg(Keymap.hint("view.orthographic"))
                 onClicked: root.toggleProjection()
             }
             ToolbarButton {
@@ -1235,8 +1216,9 @@ PanelFrame {
             : root.focusTools.pickMode === "focus" ? qsTr("Click to focus: click what should be sharp \u00b7 Esc stops")
             : root.focusPicking ? qsTr("Rack focus: click what it %1 on \u00b7 Esc cancels").arg(root.focusTools.pickMode === "from" ? qsTr("starts") : qsTr("ends"))
             : root.view.gizmoUnavailable.length > 0 ? qsTr("No gizmo: %1").arg(root.view.gizmoUnavailable)
-            : root.onRig ? qsTr("Steering the rig %1: Alt+drag \u00b7 Ctrl+Alt+drag look \u00b7 Middle-drag \u00b7 Wheel \u00b7 Arrows fly \u00b7 Shift+C free view \u00b7 N next camera").arg(root.view.cameraName)
-            : qsTr("Click select \u00b7 Drag box \u00b7 Alt+drag orbit \u00b7 Ctrl+Alt+drag look \u00b7 Middle-drag pan \u00b7 Wheel or right-drag zoom \u00b7 F frame \u00b7 A all \u00b7 N cameras \u00b7 Ctrl+B bookmark")
+            : root.onRig ? qsTr("Steering the rig %1: Alt+drag \u00b7 Ctrl+Alt+drag look \u00b7 Middle-drag \u00b7 Wheel%2").arg(root.view.cameraName).arg(root.keyHint("rig.flyForward", qsTr("fly")) + root.keyHint("camera.next", qsTr("next camera")))
+            : qsTr("Click select \u00b7 Drag box \u00b7 Alt+drag orbit \u00b7 Ctrl+Alt+drag look \u00b7 Middle-drag pan \u00b7 Wheel or right-drag zoom%1").arg(root.keyHint("view.frameSelection", qsTr("frame")) + root.keyHint("view.frameAll", qsTr("all"))
+                + root.keyHint("camera.next", qsTr("cameras")) + root.keyHint("camera.addBookmark", qsTr("bookmark")))
         property bool flashGood: false
         color: flashText.length > 0 ? (flashGood ? Theme.textPrimary : Theme.warning) : Theme.textSecondary
         font.family: Theme.fontFamily
@@ -1263,7 +1245,7 @@ PanelFrame {
              : root.sceneModel.readFailed ? qsTr("The composition could not be read") : qsTr("No composition")
         message: root.sceneModel.reading ? ""
                : root.sceneModel.readFailed ? root.sceneModel.readStatus
-               : root.sceneModel.canRead ? qsTr("Open a composition in After Effects, then click Read Comp (Ctrl+R).")
+               : root.sceneModel.canRead ? qsTr("Open a composition in After Effects, then click Read Comp%1.").arg(Keymap.hint("file.read"))
                : qsTr("Start After Effects with the RAF 3D plug-in installed. Its active composition appears here.")
     }
 }

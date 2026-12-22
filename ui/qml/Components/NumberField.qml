@@ -194,15 +194,13 @@ TextField {
     }
 
     // Escape while dragging puts the value back.
-    Shortcut {
-        sequence: "Esc"
-        enabled: root.scrubbing
-        onActivated: scrubArea.finish(true)
-    }
+    function cancelDrag() { scrubArea.finish(true) }
+    onScrubbingChanged: Keymap.setDragging(root, root.scrubbing)
 
     // If the field goes away mid-drag (the Inspector changed shape), keep
     // what was dragged so far rather than leaving the drag open.
     Component.onDestruction: {
+        Keymap.setDragging(root, false)
         if (scrubArea.dragging)
             root.scrubFinished(scrubArea.rounded(scrubArea.delta))
     }

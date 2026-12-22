@@ -137,6 +137,13 @@ QString dataRoot()
         .filePath(QStringLiteral("RAF3D"));
 }
 
+QString roamingRoot()
+{
+    // %APPDATA%\RAF3D: small choices that follow the user (shortcuts).
+    const QString appData = qEnvironmentVariable("APPDATA");
+    return appData.isEmpty() ? dataRoot() : QDir(QDir::fromNativeSeparators(appData)).filePath(QStringLiteral("RAF3D"));
+}
+
 } // namespace
 
 int Application::run(int argc, char *argv[])
@@ -313,7 +320,6 @@ int Application::exec(int &argc, char **argv)
     if (!settingsFile.isEmpty())
         QDir().mkpath(dataRoot());
     m_settings = std::make_unique<ui::AppSettings>(settingsFile);
-    m_shortcuts = std::make_unique<ui::ShortcutRegistry>(settingsFile);
     // Camera rigs and bookmarks are RAF 3D's own, kept per comp beside the
     // settings (never in the AE project). Test runs keep none.
     // RAF 3D's own layers (native camera rigs) are kept per comp in
@@ -321,6 +327,12 @@ int Application::exec(int &argc, char **argv)
     const QString keep = !m_commandLine.options.dataDirectory.isEmpty()
                              ? QDir(m_commandLine.options.dataDirectory).absolutePath()
                              : (testRun ? QString() : dataRoot());
+    // Shortcut presets: %APPDATA%\RAF3D\shortcuts, or in a test's own folder.
+    m_shortcuts = std::make_unique<ui::ShortcutRegistry>(
+        keep.isEmpty()                                      ? QString()
+        : m_commandLine.options.dataDirectory.isEmpty() ? roamingRoot() + QStringLiteral("/shortcuts")
+                                                        : QDir(keep).filePath(QStringLiteral("shortcuts")),
+        settingsFile);
     m_sceneViewModel->setNativeStore(keep.isEmpty() ? QString() : QDir(keep).filePath(QStringLiteral("native")));
     // Layer snapshots of the textured view (docs/textured-view.md).
     m_sceneViewModel->setTextureCache(keep.isEmpty() ? QString() : QDir(keep).filePath(QStringLiteral("textures")));
