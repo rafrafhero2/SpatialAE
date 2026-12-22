@@ -22,7 +22,7 @@ target_link_libraries(spatialae_setup_core
     PRIVATE spatialae::compile_options
     PUBLIC cabinet bcrypt winhttp ole32 shell32 advapi32 user32 uuid)
 
-add_executable(spatialae_setup WIN32 main.cpp Window.cpp Window.h "${CMAKE_CURRENT_BINARY_DIR}/setup.rc")
+add_executable(spatialae_setup WIN32 main.cpp Motion.h Window.cpp Window.h "${CMAKE_CURRENT_BINARY_DIR}/setup.rc")
 target_link_libraries(spatialae_setup PRIVATE spatialae::compile_options spatialae_setup_core
     d2d1 dwrite dxguid windowscodecs dwmapi gdi32)
 # DLLs only from Windows' own folder; the manifest is in setup.rc.

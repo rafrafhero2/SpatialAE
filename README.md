@@ -21,7 +21,7 @@ Tested with After Effects 2026 (26.3) only. SpatialAe finds new versions itself
 and installs them when you press *Update Now* ([docs/updates.md](docs/updates.md)).
 Uninstall it in Windows' *Settings → Apps*.
 
-> **Status:** version 1.0.0.
+> **Status:** version 1.0.1.
 >
 > - **Works, checked in After Effects 26.3 (2026):** the connection, reading the
 >   active comp (layers, cameras, lights), live sync, and committing

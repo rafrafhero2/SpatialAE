@@ -41,6 +41,9 @@ Nothing is signed: there is no certificate.
 
 - Windows only: Direct2D window, C++ runtime linked in, no Qt. DLLs are loaded
   from Windows' folder only.
+- Buttons, pages and the progress bar move on springs (`installer/Motion.h`),
+  one frame per screen refresh; nothing is drawn while nothing moves. With
+  Windows' *Animation effects* off, everything changes at once.
 - The window runs as the user. The part that writes to Program Files is the
   same program started again as administrator.
 - It does nothing while After Effects or SpatialAe runs, and says so.
@@ -66,7 +69,7 @@ does not describe itself to screen readers; `/quiet` works without it.
 ## Making a release
 
 1. Set the version in `CMakeLists.txt`, `integration/cep/CSXS/manifest.xml`
-   (twice) and `integration/cep/js/panel.js`.
+   (twice), `integration/cep/js/panel.js` and `installer/Resources/setup.manifest`.
 2. `scripts/build.ps1 -Config All -Test`, then `scripts/package.ps1`. The latter
    checks every DLL dependency, installs the finished setup into a test
    folder and starts the installed app without Qt on the `PATH`.
