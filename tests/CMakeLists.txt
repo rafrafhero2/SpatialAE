@@ -51,6 +51,24 @@ target_include_directories(tst_sceneviewmodel PRIVATE "${PROJECT_SOURCE_DIR}/ui/
 target_compile_definitions(tst_sceneviewmodel PRIVATE
     RAF3D_AE_COMPS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-comps")
 
+# Camera rig commits through the real pipe, against a stand-in Bridge.
+raf3d_add_unit_test(tst_rigcommit integration/tst_rigcommit.cpp)
+target_link_libraries(tst_rigcommit PRIVATE raf3d_ui raf3d::pipe raf3d::ae_link)
+target_include_directories(tst_rigcommit PRIVATE "${PROJECT_SOURCE_DIR}/ui/ViewModels")
+target_compile_definitions(tst_rigcommit PRIVATE
+    RAF3D_AE_COMPS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-comps")
+
+# Focus: blur estimate, focus plane, focus keys and the focus tools.
+raf3d_add_unit_test(tst_focus unit/tst_focus.cpp)
+target_link_libraries(tst_focus PRIVATE raf3d_ui raf3d::viewport)
+target_include_directories(tst_focus PRIVATE "${PROJECT_SOURCE_DIR}/ui/ViewModels")
+target_compile_definitions(tst_focus PRIVATE
+    RAF3D_AE_COMPS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-comps")
+
+# Feedback: sending to a local HTTP server, failures, diagnostics.
+raf3d_add_unit_test(tst_feedback unit/tst_feedback.cpp)
+target_link_libraries(tst_feedback PRIVATE raf3d_ui Qt6::Network)
+
 # Preferences: shortcut registry and application settings (temporary INI files).
 raf3d_add_unit_test(tst_preferences unit/tst_preferences.cpp)
 target_link_libraries(tst_preferences PRIVATE raf3d_ui)

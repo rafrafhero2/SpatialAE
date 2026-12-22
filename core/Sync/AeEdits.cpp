@@ -708,6 +708,24 @@ QString AeEditSession::createNativeLayer(AeNewLayerKind kind, const QString &nam
     return {};
 }
 
+QString AeEditSession::setNewLayerSpan(qint64 layerId, const AeTime &inPoint, const AeTime &duration)
+{
+    if (inPoint.scale <= 0 || duration.scale <= 0 || inPoint.value < 0 || duration.value <= 0 ||
+        inPoint.seconds() + duration.seconds() > m_base.comp.duration + 1e-6)
+        return QStringLiteral("the in and out points must be inside the composition");
+    State next = m_state;
+    for (AeLayer &l : next.created) {
+        if (l.id != layerId)
+            continue;
+        l.newSpan = {inPoint, duration};
+        l.inPoint = inPoint.seconds();
+        l.duration = duration.seconds();
+        commit(std::move(next));
+        return {};
+    }
+    return QStringLiteral("layer %1 is not a new layer").arg(layerId);
+}
+
 QString AeEditSession::setNativeTags(qint64 id, const QStringList &tags)
 {
     for (const QString &t : tags)
@@ -873,6 +891,9 @@ AeEditSession AeEditSession::withNativeAsNew() const
                 fresh.position.dimensions.append(d);
             }
         }
+        fresh.newSpan = n.newSpan;
+        fresh.inPoint = n.inPoint;
+        fresh.duration = n.duration;
         next.created.append(fresh);
         if (n.parentId != 0 && !models.contains(n.parentId)) {
             next.parents.insert(n.id, n.parentId);
@@ -1948,6 +1969,9 @@ AeCompSnapshot AeEditSession::preview() const
             p.keyframes = keys;
             p.keys = static_cast<int>(keys.size());
         }
+        // Keys are only edited when all of them are known: a property that
+        // had none may have come without a list.
+        p.keyframesListed = true;
         // The value at the current time is known exactly where a key sits
         // there, and when at most one key is left: one key holds its value
         // at every time, and deleting every key leaves the value of the last
@@ -2049,6 +2073,13 @@ AeCommitPlan AeEditSession::plan(const QString &label) const
             op.insert(QStringLiteral("twoNode"), false);
         if (l.position.separated)
             op.insert(QStringLiteral("separatePosition"), true);
+        if (l.newSpan) {
+            const auto time = [](const AeTime &t) {
+                return QJsonArray{static_cast<double>(t.value), static_cast<double>(t.scale)};
+            };
+            op.insert(QStringLiteral("inPoint"), time(l.newSpan->first));
+            op.insert(QStringLiteral("duration"), time(l.newSpan->second));
+        }
         ops.push_back(op);
     }
     // 0. Unlocks first: everything after may touch those layers. A layer
@@ -2157,8 +2188,22 @@ AeCommitPlan AeEditSession::plan(const QString &label) const
             }
         }
 
-    // 3b. Deleted layers (their children were unparented before).
-    for (const qint64 id : m_state.deleted) {
+    // 3b. Deleted layers. Children that stay were unparented before; of those
+    // deleted, children go before their parents (the Bridge refuses to delete
+    // a layer another one is still parented to).
+    QList<qint64> deletions(m_state.deleted.cbegin(), m_state.deleted.cend());
+    const auto depth = [this](qint64 id) {
+        int d = 0;
+        for (const AeLayer *l = layer(id); l && l->parentId != 0 && m_state.deleted.contains(l->parentId) && d < 10000;
+             l = layer(l->parentId))
+            ++d;
+        return d;
+    };
+    std::sort(deletions.begin(), deletions.end(), [&](qint64 a, qint64 b) {
+        const int da = depth(a), db = depth(b);
+        return da != db ? da > db : a < b;
+    });
+    for (const qint64 id : std::as_const(deletions)) {
         const AeLayer *l = layer(id);
         ops.push_back(QJsonObject{{QStringLiteral("op"), QStringLiteral("deleteLayer")},
                                   {QStringLiteral("layerId"), static_cast<double>(id)},
@@ -2280,6 +2325,9 @@ AeVerification AeEditSession::verify(const AeCompSnapshot &afterRead, const QHas
         const AeLayer *a = findLayer(after, l.id);
         if (!a)
             v.notApplied << QStringLiteral("new layer \"%1\"").arg(l.name);
+        else if (l.newSpan && (std::abs(a->inPoint - l.inPoint) > 1e-4 || std::abs(a->duration - l.duration) > 1e-4))
+            v.notApplied << QStringLiteral("new layer \"%1\" (in and out points; an older RAF 3D Bridge cannot trim)")
+                                .arg(l.name);
         else if ((l.isCamera() && a->lookAtPointOfInterest != l.lookAtPointOfInterest) ||
                  a->position.separated != l.position.separated)
             v.notApplied << QStringLiteral("new layer \"%1\" (%2)")

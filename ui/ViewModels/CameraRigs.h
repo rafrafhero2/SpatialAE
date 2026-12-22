@@ -54,6 +54,9 @@ class CameraRigs final : public QObject
     // The rig the Inspector shows ("" for none; UI state shared by the
     // panels). Selecting a Path rig also edits its path.
     Q_PROPERTY(QString selectedRig READ selectedRig WRITE setSelectedRig NOTIFY selectedRigChanged)
+    // Every selected rig, the one in the Inspector last. Selecting with
+    // Shift and Ctrl across layers and rigs is SceneViewModel::clickItem.
+    Q_PROPERTY(QStringList selectedRigs READ selectedRigs NOTIFY selectedRigChanged)
     // Why the saved rigs or bookmarks could not all be read, or empty.
     Q_PROPERTY(QString loadProblem READ loadProblem NOTIFY rigsChanged)
 
@@ -81,6 +84,36 @@ public:
     // zoom). Kept within range; a keyed value is keyed at the playhead.
     // Returns why not, or empty.
     Q_INVOKABLE QString setRigValue(const QString &id, const QString &field, const QVariant &value);
+    // Trims the unified rig layer bar's in/out points (comp seconds; outPoint
+    // < 0 resets to comp duration). One undo step per drag.
+    Q_INVOKABLE QString setRigSpan(const QString &id, double inPoint, double outPoint, const QString &mergeKey = {});
+    // Shifts a rig's bar span and keyframes (and path start for Path rigs) by
+    // `deltaSeconds` (clamped inside the comp). One undo step per drag.
+    Q_INVOKABLE QString shiftRig(const QString &id, double deltaSeconds, const QString &mergeKey = {});
+    // --- Commit state (kept outside undo: undoing a rig change after a
+    // commit makes the rig pending again, as After Effects still holds the
+    // committed state).
+    // The commit wrote these rigs, as they were when it was sent.
+    void markCommitted(const QList<camera::CameraRig> &rigs);
+    // After Effects no longer has their layers (deleted or undone there, or
+    // deleted by a commit).
+    void forgetCommitted(const QStringList &ids);
+    // Rigs After Effects does not hold as they are now: the next commit
+    // makes (or replaces) their layers.
+    [[nodiscard]] QList<camera::CameraRig> pendingCommitRigs() const;
+    // Committed rigs deleted here since: the next commit deletes their
+    // After Effects layers.
+    [[nodiscard]] QList<camera::CameraRig> pendingDeletedRigs() const;
+    [[nodiscard]] bool isCommitted(const QString &id) const { return m_committed.contains(id); }
+    [[nodiscard]] QStringList committedIds() const { return m_committed.keys(); }
+    // Rigs older versions kept as layers become single rigs (no undo step).
+    // Those that would not look the same stay layers. True when layers were
+    // taken over: the scene must be shown again.
+    bool adoptNativeRigs();
+    // Ids of all unified rigs currently defined for this comp.
+    [[nodiscard]] QSet<QString> rigIds() const;
+    // Start time (seconds) for preview playback of a rig.
+    Q_INVOKABLE double rigStartTime(const QString &id) const;
     // The stopwatch of a value (camera::rigParams id): on keys its value at
     // the playhead; off removes its keys, keeping the value it has at the
     // playhead.
@@ -100,6 +133,8 @@ public:
     Q_INVOKABLE QString renameRig(const QString &id, const QString &name);
     Q_INVOKABLE QString duplicateRig(const QString &id);
     Q_INVOKABLE bool deleteRig(const QString &id);
+    // Deletes several as one undo step; how many there were.
+    int deleteRigs(const QStringList &ids);
 
     // Applies an animation preset to a rig: it becomes a Path rig with the
     // preset's path from where it is at the playhead, starting there.
@@ -113,7 +148,11 @@ public:
     void setEditedPath(const QString &id);
     [[nodiscard]] int editedPoint() const { return m_editedPoint; }
     [[nodiscard]] QString selectedRig() const { return m_selectedRig; }
+    [[nodiscard]] QStringList selectedRigs() const { return m_selectedRigs; }
+    // Selects one rig (empty: none) and deselects the layers.
     void setSelectedRig(const QString &id);
+    // Selects rigs without touching the layer selection.
+    void setSelectedRigs(const QStringList &ids);
     void setEditedPoint(int index);
     // Everything about one path, for its panel: id, name, preset, start,
     // duration, end, timing ("constantSpeed"|"manual"), easeIn, easeOut,
@@ -130,8 +169,16 @@ public:
     // tangents, time, targetX/Y/Z, zoom, roll. Setting a handle makes the
     // point's tangents manual; setting a time makes the timing manual.
     Q_INVOKABLE QString setPointValue(const QString &id, int index, const QString &field, const QVariant &value);
+    // Moves a Path/preset rig's point `index` to `absoluteTime` (comp seconds),
+    // switching to manual timing so keyframes move freely without fixed duration.
+    Q_INVOKABLE QString movePathPoint(const QString &id, int index, double absoluteTime, const QString &mergeKey = {});
     // A new point before `index` (half way along the path there), or after
     // the last with index = the point count.
+    // The Timeline's view of a path's keys: `keys` (Position keys, in time
+    // order) with, for each, the point it was (`origin`). Points left out
+    // are deleted; new times and eases are written.
+    QString setPathKeys(const QString &id, const QList<anim::Keyframe> &before, const QList<anim::Keyframe> &keys,
+                        const QList<int> &origin, const QString &mergeKey);
     Q_INVOKABLE QString insertPoint(const QString &id, int index);
     Q_INVOKABLE QString deletePoint(const QString &id, int index);
     // Replaces the path's points with a preset's (camera::makePresetPath)
@@ -157,10 +204,9 @@ public:
     [[nodiscard]] quint64 lastRedoSerial() const { return m_redo.isEmpty() ? 0 : m_redo.last().serial; }
     bool redo();
 
-    // Rigs made of RAF 3D's own layers (docs/decisions/0002): every rig
-    // except Path rigs. Their values are read from the layers at the
-    // playhead; changes are written to the layers (one undo history with
-    // the pending After Effects edits).
+    // Rigs older versions made of RAF 3D's own layers and that could not
+    // become single rigs (docs/decisions/0002). Their values are read from
+    // the layers at the playhead; changes are written to the layers.
     [[nodiscard]] bool isNative(const QString &id) const { return m_native.contains(id); }
     [[nodiscard]] const sync::NativeRig *nativeRig(const QString &id) const;
     // The rig a layer belongs to (empty: none).
@@ -252,6 +298,12 @@ private:
     QString m_hiddenRig;
     QString m_editedPath;
     QString m_selectedRig;
+    QStringList m_selectedRigs;
+    void pruneSelectedRigs(); // drops rigs that are gone
+    // Rigs as the last commit wrote them, by id (fly step left out).
+    QMap<QString, camera::CameraRig> m_committed;
+    [[nodiscard]] bool isPending(const camera::CameraRig &rig) const;
+    void committedChanged();
     // The selected rig's path is the edited one (none for other modes).
     void followSelectedRig();
     int m_editedPoint = -1;
@@ -283,12 +335,10 @@ private:
     [[nodiscard]] math::Vec3 targetWorldOf(const camera::CameraRig &rig) const;
     void writeThrough();
     QString nativeKey(const QString &id, const QString &param, int how); // 0 toggle, 1 on, -1 off
-    void migrateLegacy();
-    // Rigs kept in cameras.json, not as layers: Path rigs, and older rigs
-    // that could not be made into layers (m_stuck).
+    // Rigs still made of layers that adoptNativeRigs() left alone.
     QSet<QString> m_stuck;
-    [[nodiscard]] bool isLegacy(const camera::CameraRig &rig) const;
-    [[nodiscard]] camera::CameraSetup legacyOf(const camera::CameraSetup &setup) const;
+    // The setup without the rigs that are still layers.
+    [[nodiscard]] camera::CameraSetup keptOf(const camera::CameraSetup &setup) const;
     QString m_lastMergeKey;
     QElapsedTimer m_sinceLastChange;
     bool m_dirty = false;

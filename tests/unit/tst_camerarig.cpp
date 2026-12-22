@@ -285,19 +285,51 @@ private slots:
         r.tilt = 200;
         r.pan = 540;
         r.roll = -190;
+        r.elevation = 765;
         r.distance = -5;
         r.zoom = qInf();
         r.flyStep = 0;
         r.target.layerId = -3;
+        r.inPoint = -2.0;
+        r.outPoint = 5.0;
         clampRig(r);
         QCOMPARE(r.position, CameraRig{}.position);
-        QCOMPARE(r.tilt, kRigMaxTiltDegrees);
-        QCOMPARE(r.pan, 180.0);
-        QCOMPARE(r.roll, 170.0);
+        QCOMPARE(r.tilt, 200.0);
+        QCOMPARE(r.pan, 540.0);
+        QCOMPARE(r.roll, -190.0);
+        QCOMPARE(r.elevation, 765.0);
         QCOMPARE(r.distance, kRigMinDistance);
         QCOMPARE(r.zoom, CameraRig{}.zoom);
         QVERIFY(r.flyStep > 0.0);
         QCOMPARE(r.target.layerId, qint64(0));
+        QCOMPARE(r.inPoint, 0.0);
+        QCOMPARE(r.outPoint, 5.0);
+    }
+
+    void multiRevolutionMathAndSpan()
+    {
+        QCOMPARE(splitRotation(0.0), (RotationParts{0, 0.0}));
+        QCOMPARE(splitRotation(45.5), (RotationParts{0, 45.5}));
+        QCOMPARE(splitRotation(360.0), (RotationParts{1, 0.0}));
+        QCOMPARE(splitRotation(765.0), (RotationParts{2, 45.0}));
+        QCOMPARE(splitRotation(-360.0), (RotationParts{-1, 0.0}));
+        QCOMPARE(splitRotation(-405.0), (RotationParts{-1, -45.0}));
+        QCOMPARE(combineRotation(2, 45.0), 765.0);
+        QCOMPARE(combineRotation(-1, -45.0), -405.0);
+        // Round-trip typing high degrees
+        const RotationParts rolled = splitRotation(combineRotation(1, 405.0));
+        QCOMPARE(rolled.revolutions, 2);
+        QCOMPARE(rolled.degrees, 45.0);
+        // Effective rig layer bar span (in/out points)
+        CameraRig r = rigOf(RigMode::Orbit);
+        QCOMPARE(rigSpan(r, 10.0), (std::pair<double, double>{0.0, 10.0}));
+        QVERIFY(rigActiveAt(r, 5.0, 10.0));
+        r.inPoint = 2.0;
+        r.outPoint = 6.0;
+        QCOMPARE(rigSpan(r, 10.0), (std::pair<double, double>{2.0, 6.0}));
+        QVERIFY(!rigActiveAt(r, 1.0, 10.0));
+        QVERIFY(rigActiveAt(r, 4.0, 10.0));
+        QVERIFY(!rigActiveAt(r, 7.0, 10.0));
     }
 
     void savingRoundTrip()
@@ -307,8 +339,11 @@ private slots:
         a.name = QStringLiteral("Crane");
         a.target = {42, {1, 2, 3}};
         a.truck = 12;
-        a.headTilt = -4;
+        a.headTilt = -405; // multi-revolution preserved through JSON
         a.zoom = 1500;
+        a.inPoint = 1.5;
+        a.outPoint = 8.25;
+        a.target.placed = true;
         CameraRig f = rigOf(RigMode::Free);
         f.id = QStringLiteral("r2");
         f.lookAt = true;
@@ -354,7 +389,7 @@ private slots:
         const CameraSetupParse p = cameraSetupFromJson(json);
         QCOMPARE(p.setup.rigs.size(), 1);
         QCOMPARE(p.setup.rigs[0].name, QStringLiteral("Ok"));
-        QCOMPARE(p.setup.rigs[0].elevation, kRigMaxTiltDegrees); // clamped
+        QCOMPARE(p.setup.rigs[0].elevation, 500.0); // multi-revolution preserved
         QCOMPARE(p.setup.bookmarks.size(), 0);
         QCOMPARE(p.problems.size(), 4);
         QVERIFY(p.problems.join(QLatin1Char(' ')).contains(QStringLiteral("dolly")));

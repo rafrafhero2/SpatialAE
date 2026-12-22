@@ -60,8 +60,13 @@ one file at a time, then creating the nodes on the UI thread. `RuntimeLoader`
 does both on the UI thread. Balsam is not used: it is a separate program that
 would have to be shipped and that writes QML to be executed.
 
-The model is scaled uniformly and centred into a 200 px cube at its layer's
-place, the same box Cards mode draws. A missing or unreadable file shows that
+**Size.** glTF files (`.glb`, `.gltf`) are drawn at After Effects' size: 512 px
+per glTF unit at 100 % Scale, the file's origin at the layer's Position
+([coordinate-systems.md](coordinate-systems.md#3d-model-files)). `.obj` and
+`.fbx` files are fitted into a 200 px cube: their size in After Effects has
+not been measured. Cards mode, picking and framing use the same box. The log
+(`raf3d.models`, `raf3d.assets`) gives the file's bounds, the multiplier, the
+size, and what After Effects reports for the layer. A missing or unreadable file shows that
 box instead, and the reason in the viewport and the Inspector; switching the
 view off and on tries it again.
 
@@ -77,8 +82,9 @@ view off and on tries it again.
   over a real pipe.
 - The image rectangle is taken to start at the layer's top left. Effects that
   grow a layer beyond its bounds (glows, shadows) may be cut or offset.
-- Models are fitted to a cube, not shown at the scale of an After Effects
-  model layer. An After Effects model layer shows its file only when AE
+- A model imported into After Effects with an Object Scale other than 1 (or
+  Make Comp Size) in its Model Settings has another size there: the SDK has no
+  call for that setting. RAF 3D assumes 1. An After Effects model layer shows its file only when AE
   reports the file's path and its type is supported.
 - A model under a non-uniformly scaled, rotated parent is shown without the
   shear (a Qt Quick 3D node has none). Snapshot planes are exact.

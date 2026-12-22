@@ -11,6 +11,7 @@
 #include "Diagnostics/Logging.h"
 #include "ViewModels/AppSettings.h"
 #include "ViewModels/AppViewModel.h"
+#include "ViewModels/Feedback.h"
 #include "ViewModels/ShortcutRegistry.h"
 #include "ViewModels/SceneViewModel.h"
 #include "ViewModels/ViewportAssets.h"
@@ -32,8 +33,10 @@
 #include <QtGui/QKeyEvent>
 #include <QtGui/QWindow>
 #include <QtGui/qpa/qwindowsysteminterface.h>
+#include <rhi/qrhi.h>
 #include <QtGui/QImage>
 #include <QtQml/QQmlApplicationEngine>
+#include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
 #include <QtQuickControls2/QQuickStyle>
 
@@ -170,6 +173,7 @@ Application::~Application()
     // Explicit teardown order (see header).
     m_engine.reset();
     m_sceneViewModel.reset();
+    m_feedback.reset();
     m_appViewModel.reset();
     // Says goodbye to After Effects and joins the links' I/O threads.
     m_aeRouter.reset();
@@ -279,6 +283,15 @@ int Application::exec(int &argc, char **argv)
     m_appViewModel = std::make_unique<ui::AppViewModel>(
         *m_errorReporter, m_aeLink.get(), m_cepLink.get(), Logging::currentLogFilePath(),
         /*diagnosticsEnabled=*/!isReleaseBuild || m_commandLine.options.verbose);
+    m_feedback = std::make_unique<ui::Feedback>(ui::Feedback::Environment{
+        QStringLiteral("%1 (%2)").arg(m_appViewModel->version(), m_appViewModel->buildConfiguration()),
+        Logging::currentLogFilePath(), [this] {
+            if (!m_appViewModel->hostConnected())
+                return QStringLiteral("Not connected");
+            return m_appViewModel->hostState() == QLatin1String("connected")
+                       ? m_appViewModel->hostName()
+                       : QStringLiteral("connected through the CEP panel (version not known)");
+        }});
     m_sceneViewModel = std::make_unique<ui::SceneViewModel>(
         m_aeRouter.get(), [this](const QString &status) { m_appViewModel->setStatusMessage(status); });
     // Preferences (Edit > Preferences). The smoke test and other test runs
@@ -397,13 +410,31 @@ bool Application::loadUserInterface()
     m_engine->setInitialProperties({{QStringLiteral("appModel"), QVariant::fromValue(m_appViewModel.get())},
                                     {QStringLiteral("sceneModel"), QVariant::fromValue(m_sceneViewModel.get())},
                                     {QStringLiteral("settings"), QVariant::fromValue(m_settings.get())},
-                                    {QStringLiteral("shortcuts"), QVariant::fromValue(m_shortcuts.get())}});
+                                    {QStringLiteral("shortcuts"), QVariant::fromValue(m_shortcuts.get())},
+                                    {QStringLiteral("feedback"), QVariant::fromValue(m_feedback.get())}});
     m_engine->loadFromModule("RAF3D.UI", "Main");
 
     if (creationFailed || m_engine->rootObjects().isEmpty()) {
         showFatalError(QStringLiteral("RAF 3D"),
                        QStringLiteral("The RAF 3D user interface could not be loaded."));
         return false;
+    }
+
+    // The graphics device's name, for the feedback dialog's diagnostic info.
+    if (auto *window = qobject_cast<QQuickWindow *>(m_engine->rootObjects().constFirst())) {
+        const auto read = [this, window] {
+            const QRhi *rhi = window->rhi();
+            if (!rhi)
+                return;
+            const QString name = QStringLiteral("%1 (%2)").arg(QString::fromUtf8(rhi->driverInfo().deviceName).trimmed(),
+                                                               QString::fromLatin1(rhi->backendName()));
+            QMetaObject::invokeMethod(m_feedback.get(), [this, name] { m_feedback->setGraphics(name); },
+                                      Qt::QueuedConnection);
+        };
+        // Emitted on the render thread, where the device may be asked.
+        QObject::connect(window, &QQuickWindow::sceneGraphInitialized, m_feedback.get(), read, Qt::DirectConnection);
+        if (window->isSceneGraphInitialized())
+            read();
     }
 
     qCInfo(lcUi) << "User interface loaded in" << timer.elapsed() << "ms";
@@ -433,6 +464,109 @@ bool Application::loadAeCompFile(const QString &path)
     }
     qCInfo(lcApp).noquote() << "Showing the composition saved in" << path;
     return true;
+}
+
+// How long common interactions block the UI thread: the change itself with
+// every binding it updates, then the events and layout it queued (not the
+// rendering, which runs on its own thread). Milliseconds, median and worst.
+void Application::profileInteractions(QQuickWindow *window)
+{
+    ui::SceneViewModel &scene = *m_sceneViewModel;
+    ui::CameraRigs &rigs = *scene.view()->rigs();
+    ui::KeyframeEditor &keys = *scene.keys();
+    const auto measure = [&](const char *what, int count, const std::function<void(int)> &action) {
+        QList<double> ms, direct;
+        for (int i = 0; i < count; ++i) {
+            QElapsedTimer clock;
+            clock.start();
+            action(i);
+            direct << double(clock.nsecsElapsed()) / 1e6;
+            QCoreApplication::sendPostedEvents();
+            QCoreApplication::processEvents(QEventLoop::AllEvents);
+            ms << double(clock.nsecsElapsed()) / 1e6;
+        }
+        std::sort(ms.begin(), ms.end());
+        std::sort(direct.begin(), direct.end());
+        qCInfo(lcApp).noquote() << QStringLiteral("profile: %1 median %2 ms, worst %3 ms (%4 ms before queued work)")
+                                       .arg(QLatin1String(what), -28)
+                                       .arg(ms[ms.size() / 2], 0, 'f', 2)
+                                       .arg(ms.back(), 0, 'f', 2)
+                                       .arg(direct[direct.size() / 2], 0, 'f', 2);
+    };
+
+    const QString rig = scene.view()->newRig(QStringLiteral("orbit"));
+    const QString other = scene.view()->newRig(QStringLiteral("free"));
+    const double duration = scene.scene().settings().duration;
+    for (const char *param : {"azimuth", "elevation", "roll"}) {
+        scene.setTime(0.0);
+        rigs.setRigAnimated(rig, QLatin1String(param), true);
+        for (int i = 1; i <= 8; ++i) {
+            scene.setTime(duration * i / 10.0);
+            rigs.setRigValue(rig, QLatin1String(param), i * 45.0);
+        }
+    }
+    QStringList items;
+    QStringList tracks;
+    for (const QVariant &t : scene.timeline().value(QStringLiteral("tracks")).toList()) {
+        items << QStringLiteral("obj:") + t.toMap().value(QStringLiteral("objectId")).toString();
+        tracks << QStringLiteral("L|") + t.toMap().value(QStringLiteral("layerId")).toString();
+    }
+    items << QStringLiteral("rig:") + rig << QStringLiteral("rig:") + other;
+    tracks << QStringLiteral("R|") + rig;
+    const qsizetype n = items.size();
+
+    measure("select a layer", 40, [&](int i) { scene.clickItem(items[(i * 7) % n], QStringLiteral("replace"), {}); });
+    measure("Ctrl+click", 20, [&](int i) { scene.clickItem(items[(i * 3) % n], QStringLiteral("toggle"), {}); });
+    measure("Shift+click, half the comp", 10, [&](int i) {
+        scene.clickItem(items[0], QStringLiteral("replace"), {});
+        scene.clickItem(items[n / 2 + i % 5], QStringLiteral("range"), items);
+    });
+    measure("pick in the viewport", 20, [&](int i) {
+        scene.view()->pickAt(300 + i * 20, 200 + i * 5, ui::SceneViewModel::Replace);
+    });
+    measure("switch between rigs", 10, [&](int i) { rigs.setSelectedRig(i % 2 ? rig : other); });
+    scene.clearSelection();
+    measure("scrub, one frame", 60, [&](int i) { scene.setTime(duration * i / 60.0); });
+    for (QQuickItem *item : window->findChildren<QQuickItem *>())
+        if (item->metaObject()->indexOfMethod("revealAnimated()") >= 0) {
+            QElapsedTimer clock;
+            clock.start();
+            QMetaObject::invokeMethod(item, "revealAnimated");
+            QCoreApplication::processEvents();
+            qCInfo(lcApp) << "profile: U, twirl everything open:" << double(clock.nsecsElapsed()) / 1e6 << "ms";
+        }
+    measure("scrub, twirled open", 60, [&](int i) { scene.setTime(duration * i / 60.0); });
+    measure("select a layer, twirled open", 20, [&](int i) { scene.clickItem(items[(i * 7) % n], QStringLiteral("replace"), {}); });
+    measure("marquee over every key", 20, [&](int i) {
+        keys.selectBetween(tracks, 0.0, duration * (i + 1) / 20.0, QStringLiteral("replace"));
+    });
+    rigs.setSelectedRig(rig);
+    QStringList rigKeys;
+    for (const char *param : {"azimuth", "elevation", "roll"})
+        keys.selectBetween({QStringLiteral("R|%1|%2").arg(rig, QLatin1String(param))}, 0.0, duration,
+                           rigKeys.isEmpty() && qstrcmp(param, "azimuth") == 0 ? QStringLiteral("replace") : QStringLiteral("add"));
+    keys.applyEase(QStringLiteral("easyEase"));
+    QVariantList handles;
+    for (const QString &id : keys.selection())
+        handles << QVariantMap{{QStringLiteral("keyId"), id}, {QStringLiteral("side"), QStringLiteral("out")},
+                               {QStringLiteral("dimension"), 0}};
+    const QString anchor = keys.selection().isEmpty() ? QString() : keys.selection().first();
+    if (keys.beginMultiHandleDrag(handles, anchor, QStringLiteral("out"), 0, QStringLiteral("value"))) {
+        measure("drag 27 ease handles", 40, [&](int i) {
+            keys.dragHandles(anchor, QStringLiteral("out"), 0, QStringLiteral("value"), 0.2 + i * 0.01, 5.0 + i,
+                             QStringLiteral("none"), false, 0.0);
+        });
+        keys.endHandleDrag();
+    }
+    measure("move the selected keys", 20, [&](int i) { keys.moveSelected(i % 2 ? 0.04 : -0.04); });
+    measure("rig value drag", 40, [&](int i) {
+        rigs.setRigValue(rig, QStringLiteral("distance"), 1500.0 + i * 5);
+    });
+    measure("delete a rig and undo", 5, [&](int) {
+        rigs.setSelectedRig(other);
+        scene.deleteSelected();
+        scene.undoEdit();
+    });
 }
 
 // The textured view in the real renderer: nothing in Cards mode, then each
@@ -629,6 +763,8 @@ int Application::runSmokeTest()
         scene.select(keep != 0 ? keep : (order.isEmpty() ? 0 : static_cast<qint64>(order.first().value)));
         if (!m_commandLine.options.smokeModels.isEmpty())
             smokeTestTexturedView(window);
+        if (m_commandLine.options.smokeProfile)
+            profileInteractions(window);
         frameRendered = false;
         QObject::connect(window, &QQuickWindow::frameSwapped, &loop, [&] {
             frameRendered = true;

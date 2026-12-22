@@ -60,7 +60,7 @@ function(raf3d_deploy_qt_runtime target)
             --no-system-dxc-compiler
             --no-compiler-runtime
             --no-opengl-sw
-            --skip-plugin-types qmltooling,generic,tls,networkinformation
+            --skip-plugin-types qmltooling,generic,networkinformation
             --verbose 0
             "$<TARGET_FILE:${target}>"
         ${post_cmds}

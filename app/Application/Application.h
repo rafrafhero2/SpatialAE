@@ -14,6 +14,7 @@ class ErrorReporter;
 namespace raf3d::ui {
 class AppSettings;
 class AppViewModel;
+class Feedback;
 class ShortcutRegistry;
 class SceneViewModel;
 }
@@ -49,6 +50,7 @@ private:
     bool loadAeCompFile(const QString &path);
     int runSmokeTest();
     void smokeTestTexturedView(QQuickWindow *window);
+    void profileInteractions(QQuickWindow *window);
 
     CommandLineResult m_commandLine;
     std::unique_ptr<QGuiApplication> m_qtApp;
@@ -57,6 +59,7 @@ private:
     std::unique_ptr<ae::AeLink> m_cepLink; // the CEP panel (fallback)
     std::unique_ptr<ae::AeRouter> m_aeRouter;
     std::unique_ptr<ui::AppViewModel> m_appViewModel;
+    std::unique_ptr<ui::Feedback> m_feedback;
     std::unique_ptr<ui::SceneViewModel> m_sceneViewModel;
     std::unique_ptr<ui::AppSettings> m_settings;
     std::unique_ptr<ui::ShortcutRegistry> m_shortcuts;

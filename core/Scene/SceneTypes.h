@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Assets/ModelScale.h"
 #include "Math/AeCoordinates.h"
 #include "Math/Vec3.h"
 
@@ -84,6 +85,9 @@ struct ModelData
     // A local model file the textured viewport loads (.glb, .gltf, .obj,
     // .fbx); empty when there is none (drawn as a box).
     QString assetPath;
+    // The space it takes in the object's local space (RAF axes, pixels at
+    // 100 % scale); assets::modelLocalBox for a file.
+    assets::ModelBox box;
     bool operator==(const ModelData &) const = default;
 };
 

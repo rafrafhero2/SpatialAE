@@ -61,15 +61,6 @@ ModelNode::ModelNode(QQuick3DNode *parent) : QQuick3DNode(parent)
 
 ModelNode::~ModelNode() = default;
 
-void ModelNode::setFitSize(double size)
-{
-    if (!(size > 0) || size == m_fitSize)
-        return;
-    m_fitSize = size;
-    m_refitTimer.start();
-    emit fitSizeChanged();
-}
-
 void ModelNode::setStatus(Status status, const QString &error)
 {
     if (status == m_status && error == m_error)
@@ -150,12 +141,35 @@ void ModelNode::setFile(const QString &file)
                        qUtf8Printable(file), static_cast<long long>(result->ms),
                        static_cast<long long>(build.elapsed()));
                 self->watchBounds(self->m_content);
+                self->applyPicking();
                 self->m_refitTimer.start();
                 self->setStatus(Status::Ready);
                 emit self->finished(file, true, {});
             },
             Qt::QueuedConnection);
     });
+}
+
+void ModelNode::setSurfacePicking(bool on)
+{
+    if (on == m_surfacePicking)
+        return;
+    m_surfacePicking = on;
+    applyPicking();
+    emit surfacePickingChanged();
+}
+
+void ModelNode::applyPicking()
+{
+    const std::function<void(QQuick3DNode *)> visit = [&](QQuick3DNode *node) {
+        if (auto *model = qobject_cast<QQuick3DModel *>(node))
+            model->setPickable(m_surfacePicking);
+        for (QQuick3DObject *child : node->childItems())
+            if (auto *n = qobject_cast<QQuick3DNode *>(child))
+                visit(n);
+    };
+    if (m_content)
+        visit(m_content);
 }
 
 void ModelNode::watchBounds(QQuick3DNode *node)
@@ -168,7 +182,7 @@ void ModelNode::watchBounds(QQuick3DNode *node)
     }
 }
 
-// Scales and centres the content into the fit cube. Mesh bounds arrive
+// Places the content by assets::modelFit. Mesh bounds arrive
 // once Qt Quick 3D has loaded the meshes, so this runs again on each
 // boundsChanged.
 void ModelNode::refit()
@@ -204,15 +218,34 @@ void ModelNode::refit()
     visit(m_content);
     if (!any)
         return;
-    const QVector3D size = hi - lo;
-    const float extent = std::max({size.x(), size.y(), size.z()});
-    if (!(extent > 0) || !std::isfinite(extent))
+    const assets::ModelBox loaded{{lo.x(), lo.y(), lo.z()}, {hi.x(), hi.y(), hi.z()}};
+    if (!loaded.isValid())
         return;
-    const float s = static_cast<float>(m_fitSize) / extent;
-    const QVector3D centre = (lo + hi) * 0.5f;
-    // fit space -> this node: scale, then move the centre to the origin.
+    const assets::ModelFit fit = assets::modelFit(m_file, loaded);
+    const float s = static_cast<float>(fit.scale);
     m_fit->setScale(QVector3D(s, s, s));
-    m_fit->setPosition(-centre * s);
+    m_fit->setPosition(QVector3D(static_cast<float>(fit.offset.x), static_cast<float>(fit.offset.y),
+                                 static_cast<float>(fit.offset.z)));
+    logSize(loaded, fit);
+}
+
+// The file's own bounds, what the importer made of them, and the multiplier:
+// the numbers to compare with After Effects (docs/coordinate-systems.md).
+void ModelNode::logSize(const assets::ModelBox &loaded, const assets::ModelFit &fit)
+{
+    if (loaded == m_loggedBounds)
+        return;
+    m_loggedBounds = loaded;
+    const auto text = [](const math::Vec3 &v) {
+        return QStringLiteral("%1 x %2 x %3").arg(v.x, 0, 'f', 4).arg(v.y, 0, 'f', 4).arg(v.z, 0, 'f', 4);
+    };
+    const std::optional<assets::ModelBox> raw = assets::readGltfBounds(m_file);
+    qCInfo(lcModels).noquote() << QStringLiteral("size of %1: glTF bounds %2, loaded bounds %3 units, multiplier %4, "
+                                                 "%5 px at 100 % scale")
+                                      .arg(QFileInfo(m_file).fileName(), raw ? text(raw->size()) : QStringLiteral("-"),
+                                           text(loaded.size()))
+                                      .arg(fit.scale, 0, 'f', 4)
+                                      .arg(text(fit.apply(loaded).size()));
 }
 
 } // namespace raf3d::ui

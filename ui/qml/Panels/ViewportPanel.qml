@@ -29,6 +29,11 @@ PanelFrame {
     // Cards mode none of it exists in the scene.
     readonly property ViewportAssets assets: sceneModel.assets
     readonly property bool textured: assets.textured
+    // Focus tools and the viewport's focus aids (never AE's rendered blur).
+    readonly property FocusTools focusTools: sceneModel.focus
+    readonly property bool focusAids: root.settings.focusPeaking || root.settings.blurMap
+    property bool focusOpen: false
+    readonly property bool focusPicking: root.focusTools.pickMode.length > 0
 
     title: qsTr("Viewport")
     iconName: "views"
@@ -106,6 +111,34 @@ PanelFrame {
         else
             hint.flash(qsTr("No bookmark %1: Ctrl+B saves the current view").arg(number))
     }
+    function toggleFocusPanel() {
+        root.focusOpen = !root.focusOpen
+        if (root.focusOpen)
+            root.settings.focusPlane = true
+        else
+            root.focusTools.pickMode = ""
+    }
+    function toggleClickToFocus() {
+        root.focusTools.pickMode = root.focusTools.pickMode === "focus" ? "" : "focus"
+        if (root.focusTools.pickMode === "focus")
+            root.settings.focusPlane = true
+        else if (root.focusTools.problem)
+            hint.flash(root.focusTools.message)
+    }
+    function focusOnSelection() {
+        root.focusTools.focusOnSelection()
+        hint.flash(root.focusTools.message, !root.focusTools.problem)
+    }
+    // A click while picking: models are hit on their surface.
+    function focusClick(x, y) {
+        const hit = root.textured ? view3d.pick(x, y) : null
+        let owner = hit ? hit.objectHit : null
+        while (owner && owner.modelObjectId === undefined)
+            owner = owner.parent
+        root.focusTools.pickAt(x, y, !!owner, owner ? hit.scenePosition : Qt.vector3d(0, 0, 0),
+                               owner ? owner.modelObjectId : 0)
+        hint.flash(root.focusTools.message, !root.focusTools.problem)
+    }
     function compView() {
         root.view.resetToComp()
         root.presetName = ""
@@ -136,6 +169,15 @@ PanelFrame {
             // (not drawn; snapshots and overlays are unlit).
             lightProbe: root.textured ? studioProbe : null
             probeExposure: 0.7
+            effects: root.focusAids && focusAssist.ready ? [focusAssist] : []
+        }
+
+        FocusAssist {
+            id: focusAssist
+            values: root.focusTools.effect
+            upSign: root.GraphicsInfo.api === GraphicsInfo.OpenGL ? 1 : -1
+            peaking: root.settings.focusPeaking ? 1 : 0
+            blurMap: root.settings.blurMap ? 1 : 0
         }
 
         // Both cameras take the ViewportController's values, which also
@@ -253,12 +295,13 @@ PanelFrame {
             }
         }
 
-        // Model files at their objects' places, fitted into the object's box.
+        // Model files at their objects' places, sized by assets::modelFit.
         Repeater3D {
             model: root.assets.modelItems
             delegate: Node {
                 id: placed
                 required property double objectId
+                readonly property double modelObjectId: objectId
                 required property string file
                 ObjectPlacement {
                     id: placement
@@ -271,7 +314,7 @@ PanelFrame {
                 scale: placement.scale
                 ModelNode {
                     file: placed.file
-                    fitSize: 200
+                    surfacePicking: root.focusPicking
                     onFinished: (file, ok, error) => root.assets.modelFinished(file, ok, error)
                 }
             }
@@ -279,6 +322,25 @@ PanelFrame {
 
         LineModel { part: DrawingGeometry.Links; opacityValue: 0.85 }
         LineModel { part: DrawingGeometry.CameraRigs }
+        // The focus plane. Its area is left out while peaking or the blur map
+        // is on (they colour the picture themselves).
+        LineModel { part: DrawingGeometry.FocusLines }
+        Model {
+            pickable: false
+            visible: !root.focusAids
+            geometry: DrawingGeometry {
+                sceneModel: root.sceneModel
+                part: DrawingGeometry.FocusFill
+            }
+            materials: DefaultMaterial {
+                lighting: DefaultMaterial.NoLighting
+                vertexColorsEnabled: true
+                diffuseColor: "white"
+                opacity: 0.12
+                cullMode: Material.NoCulling
+                depthDrawMode: Material.NeverDepthDraw
+            }
+        }
         LineModel { part: DrawingGeometry.ObjectLines }
     }
 
@@ -287,6 +349,11 @@ PanelFrame {
         target: root.assets
         property: "textured"
         value: root.settings.texturedView
+    }
+    Binding {
+        target: root.focusTools
+        property: "planeShown"
+        value: root.settings.focusPlane
     }
     function setTextured(on) {
         root.settings.texturedView = on
@@ -318,14 +385,14 @@ PanelFrame {
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
         hoverEnabled: true
         focus: true
-        cursorShape: mode === 1 || mode === 6 || mode === 7 ? Qt.ClosedHandCursor : mode === 2 ? Qt.SizeAllCursor
+        cursorShape: root.focusPicking && mode === 0 ? Qt.CrossCursor : mode === 1 || mode === 6 || mode === 7 ? Qt.ClosedHandCursor : mode === 2 ? Qt.SizeAllCursor
                    : mode === 3 ? Qt.SizeVerCursor : mode === 4 ? Qt.ClosedHandCursor
                    : root.hoverPart.length > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
 
         property point last
         property point pressPos
         property bool dragged: false
-        property int mode: 0 // 1 orbit, 2 pan, 3 zoom, 4 gizmo, 5 click or box, 6 look, 7 path handle
+        property int mode: 0 // 1 orbit, 2 pan, 3 zoom, 4 gizmo, 5 click or box, 6 look, 7 path handle, 8 focus click
 
         onPressed: mouse => {
             forceActiveFocus()
@@ -347,6 +414,8 @@ PanelFrame {
                 }
             } else if (alt) {
                 mode = (mouse.modifiers & Qt.ControlModifier) ? 6 : 1
+            } else if (root.focusPicking) {
+                mode = 8
             } else if (root.view.beginPathDrag(mouse.x, mouse.y)) {
                 mode = 7
             } else if (root.view.beginGizmoDrag(mouse.x, mouse.y)) {
@@ -358,6 +427,10 @@ PanelFrame {
             }
         }
         onPositionChanged: mouse => {
+            if (mode === 0 && root.focusPicking) {
+                root.hoverPart = ""
+                return
+            }
             if (mode === 0) {
                 const handle = root.onPath ? root.view.pathHandleAt(mouse.x, mouse.y) : ({})
                 root.hoverPart = handle.part ? "path" : root.view.gizmoPartAt(mouse.x, mouse.y)
@@ -393,6 +466,9 @@ PanelFrame {
                 root.view.endGizmoDrag()
                 if (problem.length > 0)
                     hint.flash(problem)
+            } else if (mode === 8) {
+                if (!dragged)
+                    root.focusClick(mouse.x, mouse.y)
             } else if (mode === 5) {
                 if (dragged)
                     root.view.selectInRect(pressPos.x, pressPos.y, mouse.x, mouse.y, root.boxMode(mouse.modifiers))
@@ -412,7 +488,7 @@ PanelFrame {
         }
         onExited: if (mode === 0) root.hoverPart = ""
         onDoubleClicked: mouse => {
-            if (mouse.button === Qt.LeftButton && root.sceneModel.selectedId !== 0)
+            if (mouse.button === Qt.LeftButton && !root.focusPicking && root.sceneModel.selectedId !== 0)
                 root.view.frameSelection()
         }
         onWheel: wheel => root.view.dolly(wheel.angleDelta.y / 120)
@@ -448,6 +524,8 @@ PanelFrame {
             if (root.view.gizmoDragging) {
                 root.view.cancelGizmoDrag()
                 mode = 0
+            } else if (root.focusPicking) {
+                root.focusTools.pickMode = ""
             } else {
                 root.sceneModel.select(0)
             }
@@ -811,6 +889,12 @@ PanelFrame {
                     }
                 }
             }
+            ToolbarButton {
+                iconName: "focus"
+                checked: root.focusOpen
+                toolTipText: qsTr("Focus: focus plane, click to focus, rack focus and focus aids (Shift+F)")
+                onClicked: root.toggleFocusPanel()
+            }
             BarSeparator {}
             ToolbarButton {
                 iconName: "wireframe"
@@ -898,8 +982,94 @@ PanelFrame {
         }
     }
 
+    // The focus plane's distance, at the plane.
+    Rectangle {
+        readonly property var info: root.focusTools.label
+        visible: root.sceneModel.hasScene && info.visible
+        x: Math.max(Theme.spacingSm, Math.min((info.x || 0) - width / 2, root.width - width - Theme.spacingSm))
+        y: Math.max(48, Math.min((info.y || 0) + 6, view3d.y + view3d.height - 64))
+        width: focusText.implicitWidth + 12
+        height: focusText.implicitHeight + 6
+        radius: 3
+        color: Theme.overlay
+        Text {
+            id: focusText
+            anchors.centerIn: parent
+            text: parent.info.text || ""
+            color: root.focusTools.state.depthOfField ? Theme.focusPlane : Theme.textSecondary
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fontSizeXs
+        }
+    }
+
+    // What the aids are, for as long as they colour the picture.
+    Rectangle {
+        id: aidChip
+        visible: root.sceneModel.hasScene && root.focusAids && root.focusTools.effect.valid === true
+        anchors.top: previewChip.visible && x < previewChip.x + previewChip.width + Theme.spacingSm
+                     ? previewChip.bottom : viewBar.bottom
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.margins: Theme.spacingSm
+        width: aidRow.implicitWidth + Theme.spacingMd * 2
+        height: 26
+        radius: 13
+        color: Theme.overlay
+        border.width: 1
+        border.color: Theme.focusPlane
+        Row {
+            id: aidRow
+            anchors.centerIn: parent
+            spacing: Theme.spacingSm
+            component Key: Row {
+                property color tint
+                property string name
+                spacing: Theme.spacingXs
+                anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 8
+                    height: 8
+                    radius: 2
+                    color: parent.tint
+                }
+                Text {
+                    text: parent.name
+                    color: Theme.textPrimary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeSm
+                }
+            }
+            Key { visible: root.settings.focusPeaking; tint: Theme.focusPeaking; name: qsTr("in focus") }
+            Key { visible: root.settings.blurMap; tint: Theme.blurInFront; name: qsTr("blurred, in front") }
+            Key { visible: root.settings.blurMap; tint: Theme.blurBehind; name: qsTr("blurred, behind") }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.focusTools.state.depthOfField
+                      ? qsTr("Viewport estimate, not After Effects' render")
+                      : qsTr("Estimate. Depth of Field is off: After Effects renders everything sharp")
+                color: root.focusTools.state.depthOfField ? Theme.textSecondary : Theme.warning
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSizeSm
+            }
+        }
+    }
+
+    FocusPanel {
+        z: 5 // above the axis widget
+        visible: root.focusOpen && root.sceneModel.hasScene
+        anchors.top: aidChip.visible ? aidChip.bottom : viewBar.bottom
+        anchors.right: parent.right
+        anchors.margins: Theme.spacingSm
+        maximumHeight: root.height - y - Theme.spacingMd
+        focusTools: root.focusTools
+        settings: root.settings
+        hasSelection: root.sceneModel.selectionCount > 0
+        onClosed: root.toggleFocusPanel()
+    }
+
     // Pending edits: the viewport is a preview, not After Effects.
     Rectangle {
+        id: previewChip
         visible: root.sceneModel.hasScene && root.sceneModel.editCount > 0
         anchors.top: toolBar.bottom
         anchors.left: parent.left
@@ -1072,14 +1242,18 @@ PanelFrame {
         elide: Text.ElideRight
         property string flashText
         text: flashText.length > 0 ? flashText
+            : root.focusTools.pickMode === "focus" ? qsTr("Click to focus: click what should be sharp \u00b7 Esc stops")
+            : root.focusPicking ? qsTr("Rack focus: click what it %1 on \u00b7 Esc cancels").arg(root.focusTools.pickMode === "from" ? qsTr("starts") : qsTr("ends"))
             : root.view.gizmoUnavailable.length > 0 ? qsTr("No gizmo: %1").arg(root.view.gizmoUnavailable)
             : root.onRig ? qsTr("Steering the rig %1: Alt+drag \u00b7 Ctrl+Alt+drag look \u00b7 Middle-drag \u00b7 Wheel \u00b7 Arrows fly \u00b7 Shift+C free view \u00b7 N next camera").arg(root.view.cameraName)
             : qsTr("Click select \u00b7 Drag box \u00b7 Alt+drag orbit \u00b7 Ctrl+Alt+drag look \u00b7 Middle-drag pan \u00b7 Wheel or right-drag zoom \u00b7 F frame \u00b7 A all \u00b7 N cameras \u00b7 Ctrl+B bookmark")
-        color: flashText.length > 0 ? Theme.warning : Theme.textSecondary
+        property bool flashGood: false
+        color: flashText.length > 0 ? (flashGood ? Theme.textPrimary : Theme.warning) : Theme.textSecondary
         font.family: Theme.fontFamily
         font.pixelSize: Theme.fontSizeSm
 
-        function flash(message) {
+        function flash(message, good) {
+            flashGood = good === true
             flashText = message
             flashTimer.restart()
         }

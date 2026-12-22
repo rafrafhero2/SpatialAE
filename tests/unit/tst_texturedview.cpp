@@ -4,6 +4,7 @@
 #include "AeLink.h"
 #include "AeRouter.h"
 #include "Assets/ModelAssets.h"
+#include "Assets/ModelScale.h"
 #include "Assets/TextureCache.h"
 #include "Math/AeCoordinates.h"
 #include "PipeServer.h"
@@ -319,6 +320,82 @@ private slots:
         QVERIFY(assets::modelPathFromTags({QStringLiteral("null")}).isEmpty());
     }
 
+    void gltfSizeMatchesAfterEffects_data()
+    {
+        // Bounds of real glTF files, and the bounds After Effects saved for
+        // the same files (Object Scale 1), as x, -y, -z: its axes.
+        QTest::addColumn<QList<double>>("file");
+        QTest::addColumn<QList<double>>("ae");
+        QTest::newRow("tv") << QList<double>{-0.8611, -0.9494, -0.5461, 0.8683, 0.9504, 0.5356}
+                            << QList<double>{-440.878, -486.596, -274.226, 444.571, 486.112, 279.596};
+        // After Effects saved this one before its root node's turn (x, z, y).
+        QTest::newRow("room") << QList<double>{-4.9340, 0.0, -5.4086, 5.0244, 3.8539, 4.5498}
+                              << QList<double>{-2526.183, -1973.203, -2329.485, 2572.512, 0.0, 2769.211};
+    }
+    void gltfSizeMatchesAfterEffects()
+    {
+        QFETCH(QList<double>, file);
+        QFETCH(QList<double>, ae);
+        const assets::ModelBox box{{file[0], file[1], file[2]}, {file[3], file[4], file[5]}};
+        const assets::ModelBox px = assets::modelFit(QStringLiteral("m.glb"), box).apply(box);
+        // The file bounds are rounded to 1e-4 units: 0.05 px.
+        const auto same = [](double a, double b) { return std::abs(a - b) < 0.06; };
+        QVERIFY(same(px.min.x, ae[0]) && same(px.max.x, ae[3]));
+        QVERIFY(same(-px.max.y, ae[1]) && same(-px.min.y, ae[4]));
+        QVERIFY(same(-px.max.z, ae[2]) && same(-px.min.z, ae[5]));
+    }
+
+    void gltfBoundsAreReadFromTheFile()
+    {
+        for (const char *name : {"textured.glb", "metal.gltf"}) {
+            QString error;
+            const auto box = assets::readGltfBounds(modelFile(name), &error);
+            QVERIFY2(box, qPrintable(error));
+            QVERIFY(box->isValid() && box->size().x > 0.0);
+            const assets::ModelBox local = assets::modelLocalBox(modelFile(name));
+            QVERIFY(math::fuzzyEqual(local.size(), box->size() * 512.0, 1e-9));
+        }
+        QString error;
+        QVERIFY(!assets::readGltfBounds(modelFile("broken.glb"), &error));
+        QVERIFY(!error.isEmpty());
+        QVERIFY(!assets::readGltfBounds(modelFile("missing.glb")));
+        // Not known: the default box. Not measured (OBJ): fitted into it.
+        QCOMPARE(assets::modelLocalBox(modelFile("broken.glb")), assets::ModelBox{});
+        QCOMPARE(assets::modelLocalBox(modelFile("box.obj")), assets::ModelBox{});
+        const assets::ModelBox obj{{1, 0, 0}, {3, 1, 1}};
+        const assets::ModelBox fitted = assets::modelFit(QStringLiteral("a.obj"), obj).apply(obj);
+        QVERIFY(math::fuzzyEqual(fitted.min, math::Vec3{-100, -50, -50}, 1e-9));
+        QVERIFY(math::fuzzyEqual(fitted.max, math::Vec3{100, 50, 50}, 1e-9));
+
+        // Node transforms count (scale under a quarter turn and an offset),
+        // normalized integers are unpacked, and a loop of nodes ends.
+        QTemporaryDir dir;
+        QFile f(dir.filePath(QStringLiteral("nodes.gltf")));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+            "nodes":[{"translation":[10,0,0],"rotation":[0,0,0.70710678118654757,0.70710678118654757],"children":[1]},
+                     {"scale":[2,2,2],"mesh":0,"children":[0]}],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
+            "accessors":[{"componentType":5122,"normalized":true,"count":8,"type":"VEC3",
+                          "min":[0,0,0],"max":[32767,0,0]}]})");
+        f.close();
+        // Without the loop's further turns the first pass gives x 10, y 0..2.
+        const auto nodes = assets::readGltfBounds(f.fileName(), &error);
+        QVERIFY2(nodes, qPrintable(error));
+        QVERIFY(nodes->max.y >= 2.0 - 1e-9 && nodes->min.x <= 10.0 + 1e-9);
+    }
+
+    // The reported case: a jacket 1.9021 units tall, 742.2 px from a camera
+    // with Zoom 2666.7 in a 1920 x 1080 comp.
+    void modelFillsTheFrameAsInAfterEffects()
+    {
+        const assets::ModelBox file{{-0.76532, -0.95127, -0.21207}, {0.76334, 0.95086, 0.22019}};
+        const math::Vec3 size = assets::modelFit(QStringLiteral("jacket.glb"), file).apply(file).size();
+        QVERIFY(std::abs(size.y - 973.89) < 0.01);
+        const double onScreen = size.y * 2666.7 / 742.2;
+        QVERIFY(std::abs(onScreen - 3499.2) < 0.5); // 3.2 comp heights; a 200 px cube gave 719 px
+    }
+
     void importedModelStaysOutOfTheCommit()
     {
         SceneViewModel m(nullptr);
@@ -337,6 +414,7 @@ private slots:
         QCOMPARE(QDir::fromNativeSeparators(std::get<scene::ModelData>(o->data).assetPath).toLower(),
                  QDir::cleanPath(modelFile("textured.glb")).toLower());
         QCOMPARE(m.commitCount(), commits); // nothing for After Effects
+        QCOMPARE(std::get<scene::ModelData>(o->data).box, assets::modelLocalBox(modelFile("textured.glb")));
 
         // It moves, and undo removes the move, then the model.
         QCOMPARE(m.setComponent(m.selectedId(), QStringLiteral("position"), -1, 0, 100.0), QString());
@@ -537,6 +615,7 @@ private slots:
         const scene::ObjectId model = s.createObject(scene::ObjectType::Model, QStringLiteral("M")).id;
         scene::ModelData md = std::get<scene::ModelData>(s.object(model)->data);
         md.assetPath = QStringLiteral("C:/m/a.glb");
+        md.box = {{-1, -2, -3}, {4, 5, 6}};
         s.setData(model, md);
 
         scene::SceneData loaded;
@@ -546,6 +625,7 @@ private slots:
         QCOMPARE(l.extrusionDepth, 12.5);
         QVERIFY(l.texture == d.texture);
         QCOMPARE(std::get<scene::ModelData>(loaded.object(model)->data).assetPath, QStringLiteral("C:/m/a.glb"));
+        QCOMPARE(std::get<scene::ModelData>(loaded.object(model)->data).box, md.box);
     }
 };
 

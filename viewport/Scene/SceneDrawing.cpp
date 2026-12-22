@@ -76,7 +76,6 @@ const Rgba kGridAxisZ = srgb(0.20f, 0.36f, 0.58f);
 constexpr double kNullAxis = 50.0;
 constexpr double kLightMarker = 30.0;
 constexpr double kLightReach = 200.0;
-constexpr double kModelBox = kModelHalfSize;
 
 void addSegment(std::vector<Vec3> &s, const Vec3 &a, const Vec3 &b)
 {
@@ -84,15 +83,20 @@ void addSegment(std::vector<Vec3> &s, const Vec3 &a, const Vec3 &b)
     s.push_back(b);
 }
 
-void addBox(std::vector<Vec3> &s, double h)
+void addBox(std::vector<Vec3> &s, const Vec3 &a, const Vec3 &b)
 {
-    const Vec3 c[8] = {{-h, -h, -h}, {h, -h, -h}, {h, h, -h}, {-h, h, -h},
-                       {-h, -h, h},  {h, -h, h},  {h, h, h},  {-h, h, h}};
+    const Vec3 c[8] = {{a.x, a.y, a.z}, {b.x, a.y, a.z}, {b.x, b.y, a.z}, {a.x, b.y, a.z},
+                       {a.x, a.y, b.z}, {b.x, a.y, b.z}, {b.x, b.y, b.z}, {a.x, b.y, b.z}};
     for (int i = 0; i < 4; ++i) {
         addSegment(s, c[i], c[(i + 1) % 4]);
         addSegment(s, c[i + 4], c[(i + 1) % 4 + 4]);
         addSegment(s, c[i], c[i + 4]);
     }
+}
+
+void addBox(std::vector<Vec3> &s, double h)
+{
+    addBox(s, {-h, -h, -h}, {h, h, h});
 }
 
 // Point of interest of a camera or light, in world space.
@@ -125,7 +129,7 @@ bool isDrawn(const SceneData &, const SceneObject &object)
 ObjectShape objectShape(const SceneData &scene, const SceneObject &o, const DrawOptions &options)
 {
     ObjectShape shape;
-    if (!isDrawn(scene, o))
+    if (!isDrawn(scene, o) || options.hidden.contains(o.id))
         return shape;
     const math::CompFrame frame = scene.settings().compFrame();
 
@@ -227,7 +231,8 @@ ObjectShape objectShape(const SceneData &scene, const SceneObject &o, const Draw
         break;
     }
     case ObjectType::Model:
-        addBox(shape.segments, kModelBox);
+        if (const auto *d = std::get_if<scene::ModelData>(&o.data))
+            addBox(shape.segments, d->box.min, d->box.max);
         break;
     }
     return shape;

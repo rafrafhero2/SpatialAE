@@ -233,7 +233,7 @@ matrix:
 | Auto-orient along path, auto-orient towards camera | Not tested, not implemented |
 | 2D layers, collapsed transformations, expressions | Not tested, not implemented |
 | Default zoom for other comp sizes | Not tested |
-| Depth of field, focus distance | Not implemented |
+| Focus distance as depth along the view axis; depth-of-field blur size | Implemented as an estimate (docs/focus.md), not measured in AE |
 
 ## Not done yet
 
@@ -241,3 +241,37 @@ matrix:
   functions are the conversion layer that the sync code will call.
 - AE camera-matching checks against reference projects in the real UI
   (CLAUDE.md §11), beyond the scripted measurements.
+
+## 3D model files
+
+`core/Assets/ModelScale` is the only place that turns model file units into
+pixels. For glTF:
+
+    p_layer (AE)  = 512 · objectScale · diag(1, -1, -1) · p_file
+    p_object (RAF) = 512 · p_file          (objectScale taken as 1)
+    p_world       = layer matrix · p_object
+
+`p_file` includes the file's node transforms. The file's origin, not the
+centre of its box, is at the layer's Position. The layer's Scale property
+multiplies this and does not show it: a model at 100 % is 512 px per unit.
+
+**Evidence.** After Effects saves a model's bounds and Model Settings with the
+project (not a documented format: used here to measure, never read by RAF 3D).
+In two saved projects, against bounds computed from the glTF files:
+
+| Model | glTF size (units) | After Effects' bounds (px) | Object Scale | px per unit |
+| --- | --- | --- | --- | --- |
+| TV | 1.7294 x 1.8998 x 1.0817 | 885.449 x 972.708 x 553.822 | 1 | 512.0, all axes |
+| Room | 9.9584 x 3.8539 x 9.9584 | 5098.7 x 1973.2 x 5098.7 | 1 | 512.0, all axes |
+| Table | 1.9456 x 0.8057 x 0.7883 | 1024 x 424.0 x 414.9, before its root node's 0.97281 | 1 | 512.0, all axes |
+| Laptop | rotated parts: boxes not comparable exactly | about 503 to 507 per unit | 1/32 | consistent |
+
+The laptop also shows where the origin goes and that Object Scale multiplies:
+standing on the table in that project, its base is 7 px from the table top
+with the file origin at Position, 512 px per unit and 1/32; centred on its
+box it would be about 150 px inside the table.
+
+**Not known:** reading Object Scale through the SDK (no call in the headers;
+whether `AEGP_GetLayerMaskedBounds` reflects it is not tested: RAF 3D logs the
+ratio), the meaning of Model Units, OBJ and FBX, and comps with non-square
+pixels.

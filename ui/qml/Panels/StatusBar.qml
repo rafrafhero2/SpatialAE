@@ -8,6 +8,7 @@ Rectangle {
 
     required property AppViewModel appModel
     property SceneViewModel sceneModel
+    signal feedbackRequested()
 
     implicitHeight: Theme.statusBarHeight
     color: Theme.toolbarBackground
@@ -107,6 +108,14 @@ Rectangle {
             color: Theme.textDisabled
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSizeSm
+        }
+
+        ToolbarButton {
+            Layout.preferredWidth: 22
+            Layout.preferredHeight: 20
+            iconName: "feedback"
+            toolTipText: qsTr("Send Feedback")
+            onClicked: root.feedbackRequested()
         }
     }
 }

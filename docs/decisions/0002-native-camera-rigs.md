@@ -4,6 +4,26 @@
 - Date: 2026-12-21, revised the same day after review (control-null proof,
   parent scaling, persistence, commit validation)
 
+## Revision (2026-12-22): one layer per rig, expanded on Commit
+
+Requested by the user after using Phase B. It replaces D1, D2, D3 and D8 for
+camera rigs; the proofs (D4 to D6) and the store (D7) stay in use.
+
+- A rig is one object (`camera::CameraRig`), shown as one layer in the Scene
+  panel and the Timeline, with every control on it, keyed there, and trimmed
+  by its in and out points. It is not a chain of RAF 3D layers any more.
+- Commit expands it into the null hierarchy and camera of D2
+  (`sync::expandRigForCommit`) and the rig itself stays as it was. A later
+  commit replaces those layers.
+- Only layers RAF 3D created and tagged (`raf:bakedOutput`, by layer id, in
+  RAF 3D's own store) are hidden. The tag is not in the AE project: a comp
+  opened on another computer shows them as ordinary layers.
+- Cost: a rig cannot be parented, picked in the viewport or moved with the
+  gizmo; navigating while looking through it, and its Inspector, move it.
+  Changes made in After Effects to the created layers are lost on the next
+  commit of that rig.
+- "Write Keys" is gone.
+
 ## Context
 
 User testing of the rig / motion path / keyframe work showed that camera rigs

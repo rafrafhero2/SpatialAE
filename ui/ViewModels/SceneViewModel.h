@@ -4,6 +4,7 @@
 #include "KeyframeEditor.h"
 #include "ViewportController.h"
 #include "ViewportAssets.h"
+#include "FocusTools.h"
 #include "Scene/SceneData.h"
 #include "Gizmos/TransformGizmo.h"
 #include "Scene/SceneDrawing.h"
@@ -112,10 +113,16 @@ class SceneViewModel final : public QObject
     Q_PROPERTY(KeyframeEditor *keys READ keys CONSTANT)
     // Textured view: shading mode, layer snapshots, model files.
     Q_PROPERTY(ViewportAssets *assets READ assets CONSTANT)
+    // Focus plane, click-to-focus, rack focus, viewport focus aids.
+    Q_PROPERTY(FocusTools *focus READ focus CONSTANT)
     Q_PROPERTY(qint64 selectedId READ selectedId NOTIFY selectionChanged)
     Q_PROPERTY(int selectionCount READ selectionCount NOTIFY selectionChanged)
     // Scene object ids of the selection, the active one last.
     Q_PROPERTY(QVariantList selectedIds READ selectedObjectIds NOTIFY selectionChanged)
+    // Selected layers and rigs ("obj:<id>", "rig:<id>"), the active one last.
+    Q_PROPERTY(QStringList selectedItems READ selectedItems NOTIFY selectedItemsChanged)
+    // The Inspector shows the selected rig rather than the layers.
+    Q_PROPERTY(bool showsRig READ showsRig NOTIFY selectedItemsChanged)
     // The selection's layer switches after pending edits: true when every
     // selected layer has the switch on (menus show them checked).
     Q_PROPERTY(bool selectionVisible READ selectionVisible NOTIFY inspectorChanged)
@@ -168,7 +175,11 @@ public:
     [[nodiscard]] bool hasScene() const { return m_hasScene; }
     [[nodiscard]] QString compName() const;
     [[nodiscard]] QString compSummary() const;
-    [[nodiscard]] int objectCount() const { return m_scene.objectCount(); }
+    [[nodiscard]] int objectCount() const
+    {
+        return static_cast<int>(std::max<qsizetype>(0, m_scene.objectCount() - m_hiddenObjects.size()));
+    }
+    [[nodiscard]] const QSet<scene::ObjectId> &hiddenObjects() const { return m_hiddenObjects; }
     [[nodiscard]] int warningCount() const;
     [[nodiscard]] bool reading() const;
     [[nodiscard]] bool canRead() const;
@@ -178,6 +189,7 @@ public:
     [[nodiscard]] ViewportController *view() const { return m_view.get(); }
     [[nodiscard]] KeyframeEditor *keys() const { return m_keys.get(); }
     [[nodiscard]] ViewportAssets *assets() const { return m_assets.get(); }
+    [[nodiscard]] FocusTools *focus() const { return m_focus.get(); }
     // A layer's Opacity at the playhead, 0-1 (1 for objects without one).
     [[nodiscard]] double layerOpacity(qint64 objectId) const;
     // Adds a RAF 3D layer that shows a local model file (.glb, .gltf, .obj,
@@ -239,7 +251,7 @@ public:
     [[nodiscard]] bool canCommit() const;
     [[nodiscard]] bool committing() const { return m_commitPhase != CommitPhase::None; }
     [[nodiscard]] QStringList editSummary() const;
-    [[nodiscard]] int commitCount() const { return m_edits.editCount() + m_edits.committableNativeCount(); }
+    [[nodiscard]] int commitCount() const;
     [[nodiscard]] QStringList commitReport() const { return m_commitReport; }
     [[nodiscard]] bool commitReportOk() const { return m_commitReportOk; }
     [[nodiscard]] QVariantList conflicts() const;
@@ -267,6 +279,20 @@ public:
     // object; the anchor stays. Without an anchor in `order`: `id` alone.
     Q_INVOKABLE void selectRange(qint64 id, const QVariantList &order, bool add);
     Q_INVOKABLE void selectAll();
+    // One selection of layers and camera rigs, shared by the Scene panel and
+    // the Timeline. Items are named "obj:<object id>" and "rig:<rig id>".
+    // A click on `item`: "replace", "toggle" (Ctrl), "range" (Shift: every
+    // item from the anchor, the last one clicked without Shift, to `item` in
+    // `order`, the items as the list shows them) or "rangeAdd" (Ctrl+Shift).
+    // The clicked item becomes the active one; keyframes are deselected.
+    Q_INVOKABLE void clickItem(const QString &item, const QString &mode, const QStringList &order);
+    [[nodiscard]] QStringList selectedItems() const;
+    // Layers, rigs and keyframes.
+    Q_INVOKABLE void clearSelection();
+    [[nodiscard]] bool showsRig() const;
+    [[nodiscard]] bool anySelection() const;
+    // For CameraRigs: a rig was selected on its own.
+    void rigSelected();
     // Selects what the view ray hits (origin and a second point on the ray,
     // world space); clears the selection when nothing is hit.
     Q_INVOKABLE void pick(const QVector3D &rayOrigin, const QVector3D &rayPoint);
@@ -382,6 +408,12 @@ public:
     // Makes the native layers as they are now the start of their history
     // (a one-time move of older rigs is not an undo step).
     void settleNative();
+    // Takes RAF 3D layers out (they became single rigs) and sets the tags of
+    // After Effects layers; not an undo step.
+    void replaceNativeLayers(const QSet<qint64> &removed, const QMap<qint64, QStringList> &aeTags);
+    // One user action that changed a rig and After Effects edits: Undo takes
+    // both back together (the steps' serials).
+    void linkUndoSteps(quint64 rigSerial, quint64 editSerial);
     // A line in the status bar.
     void showStatus(const QString &text) const
     {
@@ -436,6 +468,7 @@ signals:
     void canReadChanged();
     void readStatusChanged();
     void selectionChanged();
+    void selectedItemsChanged();
     void parentLinksChanged();
     void inspectorChanged();
     void drawingChanged();
@@ -495,6 +528,9 @@ private:
     void setReadStatus(const QString &text, bool failed);
     void rebuildDrawing();
     void rebuildInspector();
+    void recomputeHiddenObjects();
+    void reconcileCommittedRigs();
+    [[nodiscard]] QList<qint64> aeLayersForRig(const QString &rigId) const;
     [[nodiscard]] const sync::AeLayer *layerFor(scene::ObjectId id) const;
 
     QPointer<ae::AeRouter> m_router;
@@ -515,6 +551,11 @@ private:
     // The session as committed (rig layers as new layers): verify() checks
     // against it, and its new ids map the rig layers to AE's.
     std::optional<sync::AeEditSession> m_commitView;
+    QList<camera::CameraRig> m_commitRigs; // the rigs expanded in this commit, as they were sent
+    QStringList m_commitDeletedRigs; // deleted rigs whose After Effects layers this commit deletes
+    int m_commitChanges = 0; // what it was announced as
+    QList<sync::AeLayer> m_commitExpandedNative; // native layers created when expanding rigs in this commit
+    QMap<qint64, QStringList> m_commitExtraTags; // temp cam id -> raf:rig tags for expanded Path rigs
     QJsonObject m_commitResult; // the Bridge's answer
     QStringList m_commitReport;
     bool m_commitReportOk = true;
@@ -552,6 +593,10 @@ private:
     QList<sync::AeImportIssue> m_issues;
     scene::ObjectId m_activeCamera;
     scene::ObjectId m_selectAnchor; // where a Shift+click range starts
+    QString m_itemAnchor; // the same for clickItem()
+    bool m_rigActive = false; // the active item is a rig
+    void applyItems(const QStringList &items);
+    QList<QPair<quint64, quint64>> m_undoLinks; // rig step, edit step
     double m_sampleTime = 0.0;
     // Playhead.
     sync::AeCompSnapshot m_unsampled;  // m_edits.preview() before sampling at the playhead
@@ -559,7 +604,8 @@ private:
     QString m_timeNote;
     bool m_timeOnly = false;           // showPreview() for a new playhead time
     QHash<qint64, scene::ObjectId> m_objectForLayer; // of the last import
-    QSet<scene::ObjectId> m_treeWarned, m_treeEdited;
+    QSet<scene::ObjectId> m_hiddenObjects; // generated AE camera/null layers hidden behind unified rigs
+    QSet<scene::ObjectId> m_treeWarned, m_treeEdited, m_treeHidden;
     bool m_playing = false;
     bool m_offsetNulls = true;
     // Applies a viewport edit of `layer` (as shown at the playhead). With
@@ -598,6 +644,7 @@ private:
     std::unique_ptr<ViewportController> m_view;
     std::unique_ptr<KeyframeEditor> m_keys;
     std::unique_ptr<ViewportAssets> m_assets;
+    std::unique_ptr<FocusTools> m_focus;
     bool m_refreshTexturesAfterRead = false;
     // Puts the cached snapshots on the scene's layers (LayerData::texture).
     void stampTextures();

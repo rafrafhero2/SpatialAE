@@ -139,6 +139,9 @@ struct AeLayer
 
     double inPoint = 0.0;  // comp seconds
     double duration = 0.0; // comp seconds (negative when time-reversed)
+    // A layer to create: its in point and duration when it does not span the
+    // whole comp (exact, on frames). Not set on layers read from AE.
+    std::optional<std::pair<AeTime, AeTime>> newSpan;
     double startTime = 0.0;
     double stretch = 1.0;
 

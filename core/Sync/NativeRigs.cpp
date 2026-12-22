@@ -2,6 +2,7 @@
 
 #include "Animation/KeyEditing.h"
 #include "Camera/RigAnimation.h"
+#include "Sync/AePathCommit.h"
 #include "Sync/AeTimeSampling.h"
 
 #include <QtCore/QHash>
@@ -351,6 +352,11 @@ QString nativeRigOf(const AeLayer &layer)
     return tagValue(layer, kRig);
 }
 
+bool isBakedOutputLayer(const AeLayer &layer)
+{
+    return layer.flags.contains(QLatin1String(kBakedOutputTag));
+}
+
 QList<NativeRig> nativeRigs(const AeCompSnapshot &snapshot)
 {
     QList<NativeRig> out;
@@ -589,6 +595,98 @@ QString createNativeRig(AeEditSession &session, const CameraRig &rig, const Vec3
             session.undo();
     }
     return why;
+}
+
+namespace {
+
+// A trimmed rig: the layers made for it start and end where its bar does.
+QString trimNewLayers(AeEditSession &s, const CameraRig &rig, const QList<qint64> &ids, const NativeRigWrite &w)
+{
+    const double compDuration = s.base().comp.duration;
+    const auto [in, out] = camera::rigSpan(rig, compDuration);
+    const double frame = w.frameDuration ? w.frameDuration->seconds() : 0.0;
+    const double near = frame > 0.0 ? frame * 0.5 : 1e-3;
+    if (in < near && out > compDuration - near)
+        return {}; // the whole comp, as After Effects makes a new layer
+    if (!w.frameDuration || !(frame > 0.0))
+        return QStringLiteral("a trimmed rig needs the comp's exact frame rate: read it with the current Bridge");
+    const qint64 last = std::max<qint64>(1, std::llround(std::floor(compDuration / frame + 1e-6)));
+    const qint64 first = std::clamp<qint64>(std::llround(in / frame), 0, last - 1);
+    const qint64 end = std::clamp<qint64>(std::llround(out / frame), first + 1, last);
+    const AeTime fd = *w.frameDuration;
+    for (const qint64 id : ids)
+        if (const QString why = s.setNewLayerSpan(id, {first * fd.value, fd.scale}, {(end - first) * fd.value, fd.scale});
+            !why.isEmpty())
+            return why;
+    return {};
+}
+
+} // namespace
+
+QString expandRigForCommit(AeEditSession &session, const CameraRig &rig, const Vec3 &targetWorld,
+                           const math::CompFrame &comp, const NativeRigWrite &write,
+                           const camera::PathContext &pathContext, QString *outSummary, qint64 *outPathCameraId)
+{
+    if (outPathCameraId)
+        *outPathCameraId = 0;
+    if (rig.mode != RigMode::Path) {
+        const qint64 firstId = write.nextId ? *write.nextId : 0;
+        QString why = createNativeRig(session, rig, targetWorld, comp, write);
+        if (why.isEmpty()) {
+            QList<qint64> ids;
+            for (qint64 id = firstId; id > *write.nextId; --id)
+                ids << id;
+            why = trimNewLayers(session, rig, ids, write);
+        }
+        if (why.isEmpty() && outSummary)
+            *outSummary = QStringLiteral("expanded rig \"%1\" (%2) to AE null hierarchy + camera")
+                              .arg(rig.name, camera::rigModeName(rig.mode));
+        return why;
+    }
+    camera::PathKeys keys;
+    const bool progressAnimated = camera::isRigParamAnimated(rig, u"progress");
+    if (progressAnimated) {
+        double first = 0.0, last = 0.0;
+        const camera::PathKeys baseKeys = camera::rigPathKeys(rig, pathContext);
+        camera::rigKeyRange(rig, &first, &last);
+        if (baseKeys.position.size() >= 2) {
+            first = std::min(first, baseKeys.start());
+            last = std::max(last, baseKeys.end());
+        }
+        keys = camera::bakeRigKeys(rig, targetWorld, pathContext, first, last);
+    } else {
+        keys = camera::rigPathKeys(rig, pathContext);
+    }
+    if (keys.position.size() < 2)
+        return QStringLiteral("rig \"%1\" has fewer than two motion path keys to commit").arg(rig.name);
+    QString why;
+    const qint64 camId = session.createLayer(AeNewLayerKind::Camera,
+                                             rig.name.trimmed().isEmpty() ? QStringLiteral("Camera Rig") : rig.name,
+                                             &why);
+    if (camId == 0)
+        return why;
+    const AePathCommitPlan plan = planPathOnCamera(session, camId, keys, true);
+    if (!plan.ok())
+        return plan.error;
+    for (const auto &[target, time] : plan.deletions) {
+        if (const QString e = session.deleteKey(target, time); !e.isEmpty())
+            return e;
+    }
+    for (const AePathKeyEdit &k : plan.keys) {
+        if (const QString e = session.setKey(k.target, k.time, k.value); !e.isEmpty())
+            return e;
+        if (const QString e = session.setInterpolation(k.target, k.time, k.interpolation); !e.isEmpty())
+            return e;
+    }
+    if (const QString e = trimNewLayers(session, rig, {camId}, write); !e.isEmpty())
+        return e;
+    if (outPathCameraId)
+        *outPathCameraId = camId;
+    if (outSummary)
+        *outSummary = QStringLiteral("expanded rig \"%1\" (path) to two-node AE camera (%2 keys)")
+                          .arg(rig.name)
+                          .arg(keys.position.size());
+    return {};
 }
 
 QString removeNativeRig(AeEditSession &session, const NativeRig &info)

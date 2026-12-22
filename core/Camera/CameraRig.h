@@ -6,9 +6,10 @@
 //   - the viewport's navigation camera (viewport::OrbitView): where the
 //     editor looks from; moving it changes nothing;
 //   - a RAF 3D camera rig (this file): a saved, adjustable camera with a
-//     mode, a target and lens settings. It lives in RAF 3D only: it is not
-//     part of SceneData (the mirror of the AE comp) and is never written to
-//     After Effects;
+//     mode, a target and lens settings. It lives in RAF 3D only, as one
+//     layer: it is not part of SceneData (the mirror of the AE comp). A
+//     commit makes After Effects layers from it (sync::expandRigForCommit)
+//     and the rig itself stays as it is;
 //   - an After Effects camera: a layer of the comp, changed only through
 //     pending AE edits (Inspector, gizmo) and Commit.
 //
@@ -66,9 +67,13 @@ bool rigModeFromName(QStringView name, RigMode *out);
 struct RigTarget
 {
     qint64 layerId = 0; // 0: a fixed point
-    // World point when layerId is 0; otherwise an offset from the layer's
-    // world position.
+    // World point when layerId is 0, or when `placed`; otherwise an offset
+    // from the layer's world position (rigs saved by older versions).
     math::Vec3 point;
+    // The rig was aimed at where the layer was and does not follow it: the
+    // After Effects layers a commit makes cannot follow it either, so the
+    // preview shows what After Effects will. Aiming again moves the point.
+    bool placed = false;
 
     bool operator==(const RigTarget &) const = default;
 };
@@ -116,18 +121,48 @@ struct CameraRig
     CameraPath path; // Path mode (id and name follow the rig's)
     anim::AnimationContainer animation; // keyed values, by RigAnimation id
 
+    // Unified rig layer bar span in comp seconds (outPoint < 0 means comp duration).
+    double inPoint = 0.0;
+    double outPoint = -1.0;
+
     bool operator==(const CameraRig &) const = default;
 };
 
 // Ranges every rig is kept within (clampRig).
-inline constexpr double kRigMaxTiltDegrees = 89.9;  // tilt, elevation, head tilt
+inline constexpr double kRigMaxTiltDegrees = 89.9;  // interactive viewport drag limit
+inline constexpr double kRigMaxAngleDegrees = 1e6;  // multi-revolution angles (matches AeEditSession::kMaxAngle)
 inline constexpr double kRigMinDistance = 1.0;
 inline constexpr double kRigMaxDistance = 1e6;
 inline constexpr double kRigMaxCoordinate = 1e7;
 inline constexpr double kRigMinZoom = 1.0;
 inline constexpr double kRigMaxZoom = 1e6;
 
-// Keeps every value finite and in range (angles wrapped to (-180, 180]).
+// After Effects-style multi-revolution angle representation (e.g. 2x 45.0°).
+struct RotationParts
+{
+    int revolutions = 0;
+    double degrees = 0.0;
+
+    bool operator==(const RotationParts &) const = default;
+};
+
+// Splits total degrees into whole revolutions and remaining degrees, rolling
+// over cleanly for both positive and negative values (e.g. 765 -> {2, 45.0},
+// -405 -> {-1, -45.0}, 360 -> {1, 0.0}).
+RotationParts splitRotation(double totalDegrees);
+
+// Combines whole revolutions and extra degrees into total degrees.
+double combineRotation(int revolutions, double degrees);
+
+// Effective [inPoint, outPoint] span of a rig clamped to [0, compDuration].
+// When outPoint < 0, compDuration is used.
+std::pair<double, double> rigSpan(const CameraRig &rig, double compDuration);
+
+// Whether comp time `seconds` falls within the rig's effective [inPoint, outPoint].
+bool rigActiveAt(const CameraRig &rig, double seconds, double compDuration);
+
+// Keeps every value finite and in range. Angles stay unwrapped within
+// [-kRigMaxAngleDegrees, kRigMaxAngleDegrees] so multi-revolution spins are kept.
 void clampRig(CameraRig &rig);
 
 struct RigPose

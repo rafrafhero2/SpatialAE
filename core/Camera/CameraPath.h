@@ -16,6 +16,7 @@
 // (CameraSetup) and change nothing in After Effects until committed.
 
 #include "Animation/Animation.h"
+#include "Animation/KeyEditing.h"
 #include "Math/Vec3.h"
 
 #include <QtCore/QJsonObject>
@@ -57,6 +58,9 @@ struct PathPoint
     math::Vec3 target;     // point of interest here (PerPoint aim)
     double zoom = 0.0;     // AE zoom here, pixels (animateZoom); 0: the path's zoom
     double roll = 0.0;     // Z Rotation here, degrees (animateRoll)
+    // The ease of this point's keys, set in the Timeline or Graph Editor;
+    // empty: from the path's own eases and timing.
+    std::optional<anim::EaseShape> ease;
 
     bool operator==(const PathPoint &) const = default;
 };

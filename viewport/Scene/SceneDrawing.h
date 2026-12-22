@@ -66,6 +66,7 @@ struct SceneDrawing
 struct DrawOptions
 {
     QSet<scene::ObjectId> selected;
+    QSet<scene::ObjectId> hidden; // generated AE rig layers hidden inside RAF 3D
     scene::ObjectId active;       // the selection's primary object, drawn brightest
     bool parentLinks = true;      // a line from each child's anchor to its parent's
     scene::ObjectId activeCamera; // drawn in its own color
@@ -95,10 +96,6 @@ ObjectShape objectShape(const scene::SceneData &scene, const scene::SceneObject 
                         const DrawOptions &options = {});
 
 SceneDrawing drawScene(const scene::SceneData &scene, const DrawOptions &options);
-
-// Half the size of a model's box (and of the cube a model file is fitted
-// into), in pixels.
-inline constexpr double kModelHalfSize = 100.0;
 
 // A layer's snapshot (LayerData::texture) in world space: the corners of its
 // rect at the layer's left-top, right-top, right-bottom and left-bottom (AE

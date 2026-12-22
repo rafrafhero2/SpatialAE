@@ -19,10 +19,9 @@ set(_prune_paths
     # not shipped until decision D4 (also excluded via --no-system-dxc-compiler).
     dxcompiler.dll
     dxil.dll
-    # QML debugging/profiling plugins and touch/TLS/network-information plugins.
+    # QML debugging/profiling plugins and touch/network-information plugins.
     qmltooling
     generic
-    tls
     networkinformation
     # Unused Qt Quick Controls styles (RAF 3D uses Fusion, falling back to Basic).
     qml/QtQuick/Controls/FluentWinUI3
@@ -53,6 +52,9 @@ set(_prune_paths
 
 # Libraries that only back the imports removed above.
 set(_prune_library_globs
+    # HTTPS (Help > Send Feedback) uses Windows' own TLS: qschannelbackend.
+    tls/qopensslbackend*.dll
+    tls/qcertonlybackend*.dll
     Qt6QuickControls2FluentWinUI3StyleImpl*.dll
     Qt6QuickControls2Imagine*.dll
     Qt6QuickControls2Material*.dll

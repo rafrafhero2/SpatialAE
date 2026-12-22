@@ -14,6 +14,7 @@
 #include <QtCore/QLoggingCategory>
 #include <QtCore/QSaveFile>
 
+#include <algorithm>
 #include <cmath>
 #include <optional>
 
@@ -74,13 +75,18 @@ QStringList CameraRigs::rigNames() const
 
 QVariantList CameraRigs::rigs() const
 {
+    const double compDuration = m_scene.hasScene() ? m_scene.scene().settings().duration : 0.0;
     QVariantList out;
     for (const CameraRig &r : m_setup.rigs) {
+        const auto [inP, outP] = camera::rigSpan(r, compDuration);
         QVariantMap m{{QStringLiteral("id"), r.id},
                       {QStringLiteral("name"), r.name},
                       {QStringLiteral("mode"), camera::rigModeName(r.mode)},
-                      {QStringLiteral("animated"), !r.animation.isEmpty()},
-                      {QStringLiteral("path"), r.mode == RigMode::Path}};
+                      {QStringLiteral("animated"), !r.animation.isEmpty() || (r.mode == RigMode::Path && r.path.points.size() >= 2)},
+                      {QStringLiteral("path"), r.mode == RigMode::Path},
+                      {QStringLiteral("inPoint"), inP},
+                      {QStringLiteral("outPoint"), outP},
+                      {QStringLiteral("committedToAe"), !isNative(r.id) && !isPending(r)}};
         if (r.mode == RigMode::Path) {
             const camera::PathKeys keys = keysOf(r.path);
             m.insert(QStringLiteral("start"), keys.start());
@@ -106,6 +112,8 @@ QVariantList CameraRigs::targetChoices() const
     QVariantList out{QVariantMap{{QStringLiteral("layerId"), qint64(0)}, {QStringLiteral("name"), tr("Fixed point")}}};
     const scene::SceneData &s = m_scene.scene();
     for (const scene::ObjectId id : s.depthFirstOrder()) {
+        if (m_scene.hiddenObjects().contains(id))
+            continue;
         const scene::SceneObject *o = s.object(id);
         if (o && o->sync.hostLayerId != 0)
             out << QVariantMap{{QStringLiteral("layerId"), o->sync.hostLayerId}, {QStringLiteral("name"), o->name}};
@@ -168,15 +176,10 @@ QString CameraRigs::rigOfLayer(qint64 layerId) const
     return {};
 }
 
-bool CameraRigs::isLegacy(const CameraRig &rig) const
-{
-    return rig.mode == RigMode::Path || m_stuck.contains(rig.id);
-}
-
-camera::CameraSetup CameraRigs::legacyOf(const camera::CameraSetup &setup) const
+camera::CameraSetup CameraRigs::keptOf(const camera::CameraSetup &setup) const
 {
     camera::CameraSetup out = setup;
-    out.rigs.removeIf([this](const CameraRig &r) { return !isLegacy(r); });
+    out.rigs.removeIf([this](const CameraRig &r) { return isNative(r.id); });
     return out;
 }
 
@@ -229,6 +232,8 @@ QVariantMap CameraRigs::rig(const QString &id) const
                 targetName = c.toMap().value(QStringLiteral("name")).toString();
     }
     const math::CompFrame frame = m_scene.scene().settings().compFrame();
+    const double compDuration = m_scene.hasScene() ? m_scene.scene().settings().duration : 0.0;
+    const auto [inP, outP] = camera::rigSpan(*stored, compDuration);
     const double aov = frame.isValid() ? camera::zoomToHorizontalFovDegrees(r->zoom, frame) : qQNaN();
     const double focal = frame.isValid() ? r->zoom * kFilmMm / frame.squareWidth() : qQNaN();
     return {
@@ -260,11 +265,14 @@ QVariantMap CameraRigs::rig(const QString &id) const
         {QStringLiteral("focusDistance"), r->focusDistance},
         {QStringLiteral("aperture"), r->aperture},
         {QStringLiteral("progress"), r->progress},
+        {QStringLiteral("inPoint"), inP},
+        {QStringLiteral("outPoint"), outP},
+        {QStringLiteral("committedToAe"), !isNative(id) && !isPending(*stored)},
         {QStringLiteral("params"), params},
         {QStringLiteral("hasPath"), r->mode == RigMode::Path},
-        {QStringLiteral("animated"), !stored->animation.isEmpty()},
-        {QStringLiteral("native"), isNative(r->id)},
-        {QStringLiteral("parented"), isNative(r->id) && nativeRig(r->id)->parentLayer != 0},
+        {QStringLiteral("animated"), !stored->animation.isEmpty() || (r->mode == RigMode::Path && stored->path.points.size() >= 2)},
+        {QStringLiteral("native"), false},
+        {QStringLiteral("parented"), false},
     };
 }
 
@@ -317,7 +325,14 @@ QString CameraRigs::setRigValue(const QString &id, const QString &field, const Q
         else if (field == QLatin1String("focusDistance")) next.focusDistance = v;
         else if (field == QLatin1String("aperture")) next.aperture = v;
         else if (field == QLatin1String("progress")) next.progress = v;
-        else if (field == QLatin1String("angleOfView")) {
+        else if (field == QLatin1String("inPoint")) {
+            const double compDur = m_scene.hasScene() ? m_scene.scene().settings().duration : 0.0;
+            const auto [curIn, curOut] = camera::rigSpan(*stored, compDur);
+            Q_UNUSED(curIn);
+            return setRigSpan(id, v, stored->outPoint < 0.0 ? curOut : stored->outPoint, id + QStringLiteral(":inPoint"));
+        } else if (field == QLatin1String("outPoint")) {
+            return setRigSpan(id, stored->inPoint, v, id + QStringLiteral(":outPoint"));
+        } else if (field == QLatin1String("angleOfView")) {
             if (!frame.isValid() || !(v > 0.0) || !(v < 180.0))
                 return tr("an angle between 0 and 180 degrees");
             next.zoom = camera::horizontalFovDegreesToZoom(v, frame);
@@ -333,6 +348,161 @@ QString CameraRigs::setRigValue(const QString &id, const QString &field, const Q
     if (next != *r)
         updateRig(next, id + QLatin1Char(':') + field);
     return {};
+}
+
+QString CameraRigs::setRigSpan(const QString &id, double inPoint, double outPoint, const QString &mergeKey)
+{
+    CameraRig *stored = m_setup.rig(id);
+    if (!stored)
+        return tr("no such rig");
+    if (!std::isfinite(inPoint) || !std::isfinite(outPoint))
+        return tr("invalid trim time");
+    const double compDur = m_scene.hasScene() ? m_scene.scene().settings().duration : 0.0;
+    const double minDur = std::max(0.01, m_scene.frameDuration() > 0.0 ? m_scene.frameDuration() : 1.0 / 30.0);
+    double nextIn = std::max(0.0, inPoint);
+    double nextOut = outPoint;
+    if (nextOut >= 0.0) {
+        if (compDur > 0.0) {
+            nextIn = std::min(nextIn, std::max(0.0, compDur - minDur));
+            nextOut = std::min(nextOut, compDur);
+        }
+        if (nextOut < nextIn + minDur)
+            nextOut = compDur > 0.0 ? std::min(compDur, nextIn + minDur) : nextIn + minDur;
+    } else if (compDur > 0.0) {
+        nextIn = std::min(nextIn, std::max(0.0, compDur - minDur));
+    }
+    if (std::abs(stored->inPoint - nextIn) < 1e-6 && std::abs(stored->outPoint - nextOut) < 1e-6)
+        return {};
+    remember(mergeKey.isEmpty() ? QStringLiteral("span:") + id : mergeKey);
+    stored->inPoint = nextIn;
+    stored->outPoint = nextOut;
+    emit rigChanged(id);
+    changed(true, false);
+    return {};
+}
+
+QString CameraRigs::shiftRig(const QString &id, double deltaSeconds, const QString &mergeKey)
+{
+    CameraRig *stored = m_setup.rig(id);
+    if (!stored)
+        return tr("no such rig");
+    if (!std::isfinite(deltaSeconds) || std::abs(deltaSeconds) < 1e-9)
+        return {};
+    const double compDur = m_scene.hasScene() ? m_scene.scene().settings().duration : 0.0;
+    const auto [curIn, curOut] = camera::rigSpan(*stored, compDur);
+    double d = deltaSeconds;
+    if (curIn + d < 0.0)
+        d = -curIn;
+    if (compDur > 0.0 && curOut + d > compDur)
+        d = compDur - curOut;
+    if (std::abs(d) < 1e-9)
+        return {};
+    remember(mergeKey.isEmpty() ? QStringLiteral("shift:") + id : mergeKey);
+    stored->inPoint = std::max(0.0, curIn + d);
+    stored->outPoint = compDur > 0.0 ? std::min(compDur, curOut + d) : (curOut + d);
+    if (stored->mode == RigMode::Path)
+        stored->path.start = std::max(0.0, stored->path.start + d);
+    anim::AnimationContainer nextAnim;
+    for (anim::Channel c : stored->animation.channels()) {
+        for (anim::Keyframe &k : c.keyframes)
+            k.time += d;
+        nextAnim.setChannel(c);
+    }
+    stored->animation = std::move(nextAnim);
+    emit rigChanged(id);
+    if (stored->mode == RigMode::Path)
+        emit pathChanged(id);
+    changed(true, false);
+    return {};
+}
+
+namespace {
+
+// What a commit writes of a rig: the fly step is how the viewport moves it.
+CameraRig committedForm(CameraRig rig)
+{
+    rig.flyStep = CameraRig{}.flyStep;
+    return rig;
+}
+
+} // namespace
+
+bool CameraRigs::isPending(const CameraRig &rig) const
+{
+    const auto it = m_committed.constFind(rig.id);
+    return it == m_committed.constEnd() || !(*it == committedForm(rig));
+}
+
+void CameraRigs::committedChanged()
+{
+    emit rigsChanged();
+    m_dirty = true;
+    if (!m_storagePath.isEmpty())
+        m_saveTimer.start();
+}
+
+void CameraRigs::markCommitted(const QList<CameraRig> &rigs)
+{
+    if (rigs.isEmpty())
+        return;
+    for (const CameraRig &r : rigs)
+        m_committed.insert(r.id, committedForm(r));
+    for (const CameraRig &r : rigs)
+        emit rigChanged(r.id);
+    committedChanged();
+}
+
+void CameraRigs::forgetCommitted(const QStringList &ids)
+{
+    bool any = false;
+    for (const QString &id : ids) {
+        if (m_committed.remove(id) == 0)
+            continue;
+        any = true;
+        emit rigChanged(id);
+    }
+    if (any)
+        committedChanged();
+}
+
+QSet<QString> CameraRigs::rigIds() const
+{
+    QSet<QString> ids;
+    for (const CameraRig &r : m_setup.rigs)
+        ids.insert(r.id);
+    return ids;
+}
+
+QList<camera::CameraRig> CameraRigs::pendingCommitRigs() const
+{
+    QList<camera::CameraRig> out;
+    for (const CameraRig &r : m_setup.rigs)
+        if (!isNative(r.id) && isPending(r))
+            out << r;
+    return out;
+}
+
+QList<camera::CameraRig> CameraRigs::pendingDeletedRigs() const
+{
+    QList<camera::CameraRig> out;
+    for (const CameraRig &r : m_committed)
+        if (!m_setup.rig(r.id))
+            out << r;
+    return out;
+}
+
+double CameraRigs::rigStartTime(const QString &id) const
+{
+    const CameraRig *r = m_setup.rig(id);
+    if (!r)
+        return 0.0;
+    if (r->mode == RigMode::Path && r->path.points.size() >= 2)
+        return keysOf(r->path).start();
+    double first = 0.0, last = 0.0;
+    if (camera::rigKeyRange(*r, &first, &last))
+        return first;
+    const double compDur = m_scene.hasScene() ? m_scene.scene().settings().duration : 0.0;
+    return camera::rigSpan(*r, compDur).first;
 }
 
 QString CameraRigs::setRigAnimated(const QString &id, const QString &param, bool on)
@@ -493,9 +663,10 @@ QString CameraRigs::setRigTarget(const QString &id, qint64 layerId)
         return tr("no such rig");
     if (layerId < 0)
         return tr("no such layer");
-    // A rig made of layers is placed where the layer is, not kept on it:
-    // aiming at the same layer again places it again.
-    if (layerId == r->target.layerId && !isNative(id))
+    // A rig is aimed at where the layer is, not kept on it (RigTarget):
+    // aiming at the same layer again aims at where it is now.
+    // The layer it is aimed at: placed there again.
+    if (layerId == 0 && r->target.layerId == 0)
         return {};
     const camera::RigPose before = pose(*r);
     CameraRig next = *r;
@@ -507,9 +678,7 @@ QString CameraRigs::setRigTarget(const QString &id, qint64 layerId)
         const camera::ResolvedTarget layer = camera::resolveTarget(t, &m_scene.scene());
         if (!layer.found)
             return tr("that layer is not in this comp");
-        next.target = t;
-        if (isNative(id))
-            next.target.point = layer.point;
+        next.target = {layerId, layer.point, true};
         if (next.mode == RigMode::Free) {
             next.lookAt = true; // choosing a layer to aim at means aiming at it
         } else {
@@ -519,10 +688,11 @@ QString CameraRigs::setRigTarget(const QString &id, qint64 layerId)
         }
     }
     camera::clampRig(next);
+    const bool wasPending = isPending(*r);
     remember();
     *r = next;
     emit rigChanged(id);
-    changed(false, false);
+    changed(!wasPending, false);
     return {};
 }
 
@@ -562,21 +732,25 @@ QString CameraRigs::duplicateRig(const QString &id)
 
 bool CameraRigs::deleteRig(const QString &id)
 {
-    for (int i = 0; i < m_setup.rigs.size(); ++i) {
-        if (m_setup.rigs[i].id == id) {
-            remember();
-            m_setup.rigs.removeAt(i);
-            if (m_editedPath == id) {
-                m_editedPath.clear();
-                m_editedPoint = -1;
-                emit editedPathChanged();
-            }
-            changed(true, false);
-            followSelectedRig();
-            return true;
-        }
+    return deleteRigs({id}) == 1;
+}
+
+int CameraRigs::deleteRigs(const QStringList &ids)
+{
+    const auto listed = [&](const CameraRig &r) { return ids.contains(r.id); };
+    const auto count = std::count_if(m_setup.rigs.cbegin(), m_setup.rigs.cend(), listed);
+    if (count == 0)
+        return 0;
+    remember();
+    m_setup.rigs.removeIf(listed);
+    if (ids.contains(m_editedPath)) {
+        m_editedPath.clear();
+        m_editedPoint = -1;
+        emit editedPathChanged();
     }
-    return false;
+    changed(true, false);
+    followSelectedRig();
+    return static_cast<int>(count);
 }
 
 QString CameraRigs::renameBookmark(const QString &id, const QString &name)
@@ -620,10 +794,11 @@ void CameraRigs::updateRig(const CameraRig &rig, const QString &mergeKey)
     if (next == *r)
         return;
     const bool keysChanged = next.animation != r->animation;
+    const bool wasPending = isPending(*r);
     remember(mergeKey.isEmpty() ? QStringLiteral("steer:") + rig.id : mergeKey);
     *r = next;
     emit rigChanged(rig.id);
-    changed(keysChanged, false);
+    changed(keysChanged || wasPending != isPending(*r), false);
 }
 
 QString CameraRigs::addRig(RigMode mode, const Vec3 &position, const math::Quat &rotation, double pivotDistance,
@@ -704,11 +879,10 @@ bool CameraRigs::undo()
         return false;
     UndoStep step = m_undo.takeLast();
     m_redo.append({m_setup, step.serial});
-    // Only what this list keeps (Path rigs, bookmarks) comes back from it:
-    // native rigs are their layers, with their own undo history.
-    camera::CameraSetup restored = legacyOf(step.setup);
+    // Rigs that are still layers have their own undo history.
+    camera::CameraSetup restored = keptOf(step.setup);
     for (const CameraRig &r : std::as_const(m_setup.rigs))
-        if (!isLegacy(r))
+        if (isNative(r.id))
             restored.rigs.append(r);
     m_setup = restored;
     m_lastMergeKey.clear();
@@ -732,9 +906,9 @@ bool CameraRigs::redo()
         return false;
     UndoStep step = m_redo.takeLast();
     m_undo.append({m_setup, step.serial});
-    camera::CameraSetup restored = legacyOf(step.setup);
+    camera::CameraSetup restored = keptOf(step.setup);
     for (const CameraRig &r : std::as_const(m_setup.rigs))
-        if (!isLegacy(r))
+        if (isNative(r.id))
             restored.rigs.append(r);
     m_setup = restored;
     m_lastMergeKey.clear();
@@ -762,7 +936,7 @@ void CameraRigs::changed(bool rigList, bool bookmarkList)
     // A step that ends where it started (a drag back to its start, a
     // cancelled drag) is no step.
     if (!m_restoring && !m_undo.isEmpty() &&
-        (m_undo.last().setup == m_setup || legacyOf(m_undo.last().setup) == legacyOf(m_setup))) {
+        (m_undo.last().setup == m_setup || keptOf(m_undo.last().setup) == keptOf(m_setup))) {
         // Nothing this list keeps changed: native rigs' changes are undone
         // with the layers.
         m_undo.removeLast();
@@ -832,10 +1006,7 @@ void CameraRigs::setComp(const QString &key)
     m_editedPath.clear();
     m_editedPoint = -1;
     emit editedPathChanged();
-    if (!m_selectedRig.isEmpty()) {
-        m_selectedRig.clear();
-        emit selectedRigChanged();
-    }
+    setSelectedRigs({});
     m_undo.clear();
     m_lastMergeKey.clear();
     load();
@@ -845,6 +1016,7 @@ void CameraRigs::setComp(const QString &key)
 void CameraRigs::load()
 {
     m_setup = {};
+    m_committed.clear();
     m_loadProblem.clear();
     m_dirty = false;
     if (!m_storagePath.isEmpty() && !m_comp.isEmpty()) {
@@ -861,6 +1033,10 @@ void CameraRigs::load()
                     doc.object().value(QStringLiteral("comps")).toObject().value(m_comp).toObject();
                 camera::CameraSetupParse parsed = camera::cameraSetupFromJson(comp);
                 m_setup = std::move(parsed.setup);
+                camera::CameraSetupParse committed =
+                    camera::cameraSetupFromJson(comp.value(QStringLiteral("committed")).toObject());
+                for (const CameraRig &r : std::as_const(committed.setup.rigs))
+                    m_committed.insert(r.id, r);
                 if (!parsed.problems.isEmpty()) {
                     m_loadProblem = tr("Some saved camera rigs or bookmarks could not be used: %1")
                                         .arg(parsed.problems.join(QStringLiteral("; ")));
@@ -871,19 +1047,7 @@ void CameraRigs::load()
     }
     m_stuck.clear();
     m_redo.clear();
-    // Rigs of an older RAF 3D become layers (docs/decisions/0002): after
-    // this read is shown, not inside it.
     refreshNative();
-    bool older = false;
-    for (const CameraRig &r : std::as_const(m_setup.rigs))
-        older = older || (r.mode != RigMode::Path && !isNative(r.id));
-    if (older)
-        QMetaObject::invokeMethod(
-            this, [this, comp = m_comp] {
-                if (comp == m_comp)
-                    migrateLegacy();
-            },
-            Qt::QueuedConnection);
     emit rigsChanged();
     emit bookmarksChanged();
     emit targetChoicesChanged();
@@ -903,12 +1067,19 @@ void CameraRigs::flush()
             root = QJsonDocument::fromJson(f.readAll()).object();
     }
     QJsonObject comps = root.value(QStringLiteral("comps")).toObject();
-    // Native rigs are kept as layers with their comp, not here.
-    const camera::CameraSetup kept = legacyOf(m_setup);
-    if (kept.rigs.isEmpty() && kept.bookmarks.isEmpty())
+    // Rigs that are still layers are kept with their comp, not here.
+    const camera::CameraSetup kept = keptOf(m_setup);
+    if (kept.rigs.isEmpty() && kept.bookmarks.isEmpty() && m_committed.isEmpty()) {
         comps.remove(m_comp);
-    else
-        comps.insert(m_comp, camera::cameraSetupToJson(kept));
+    } else {
+        QJsonObject comp = camera::cameraSetupToJson(kept);
+        if (!m_committed.isEmpty()) {
+            camera::CameraSetup committed;
+            committed.rigs = m_committed.values();
+            comp.insert(QStringLiteral("committed"), camera::cameraSetupToJson(committed));
+        }
+        comps.insert(m_comp, comp);
+    }
     root.insert(QStringLiteral("version"), 1);
     root.insert(QStringLiteral("comps"), comps);
     QSaveFile out(m_storagePath);
@@ -929,6 +1100,11 @@ void CameraRigs::refreshNative()
     QStringList order;
     if (m_scene.hasScene() && comp.isValid()) {
         for (const sync::NativeRig &info : sync::nativeRigs(keyed)) {
+            // The layers a commit made of a single rig are its output, not a
+            // rig of their own (also while the rig waits to be deleted).
+            if (info.cameraLayer() > 0 && ((m_setup.rig(info.id) && !m_native.contains(info.id))
+                                           || m_committed.contains(info.id)))
+                continue;
             const std::optional<CameraRig> r = sync::readNativeRig(sampled, keyed, info, comp);
             if (!r)
                 continue;
@@ -946,8 +1122,8 @@ void CameraRigs::refreshNative()
                 changedIds << r.id;
             rigs << n;
             order.removeAll(r.id);
-        } else if (!m_native.contains(r.id) || isLegacy(r)) {
-            rigs << r; // kept in cameras.json (a Path rig, or not made into layers yet)
+        } else if (!m_native.contains(r.id)) {
+            rigs << r; // a single rig
         }
     }
     for (const QString &id : std::as_const(order)) {
@@ -967,10 +1143,7 @@ void CameraRigs::refreshNative()
         emit rigChanged(id);
     if (listChanged)
         emit rigsChanged();
-    if (!m_selectedRig.isEmpty() && !m_setup.rig(m_selectedRig)) {
-        m_selectedRig.clear();
-        emit selectedRigChanged();
-    }
+    pruneSelectedRigs();
     rebuildDrawing();
 }
 
@@ -984,7 +1157,6 @@ void CameraRigs::writeThrough()
         sync::NativeRig info;
         CameraRig before, after;
     };
-    QList<CameraRig> creates;
     QList<sync::NativeRig> removes;
     QList<Write> writes;
     QSet<QString> present;
@@ -1019,21 +1191,18 @@ void CameraRigs::writeThrough()
                 continue;
             }
             writes << Write{*n, before, r};
-        } else if (!isLegacy(r)) {
-            creates << r;
         }
     }
     for (auto it = m_native.cbegin(); it != m_native.cend(); ++it)
         if (!present.contains(it.key()))
             removes << *it;
-    if (creates.isEmpty() && removes.isEmpty() && writes.isEmpty()) {
+    if (removes.isEmpty() && writes.isEmpty()) {
         if (!refused.isEmpty()) {
             m_scene.showStatus(refused.join(QLatin1Char(' ')));
             refreshNative();
         }
         return;
     }
-    QStringList failed;
     const QString why = m_scene.editNative(
         [&](sync::AeEditSession &s, sync::NativeRigWrite &w) -> QString {
             // A deleted rig: its children keep their place, unparented;
@@ -1045,22 +1214,105 @@ void CameraRigs::writeThrough()
                 if (const QString e = sync::writeNativeRig(s, x.info, x.before, x.after, targetWorldOf(x.after), comp, w);
                     !e.isEmpty())
                     return e;
-            for (const CameraRig &r : std::as_const(creates)) {
-                if (const QString e = sync::createNativeRig(s, r, targetWorldOf(r), comp, w); !e.isEmpty()) {
-                    failed << QStringLiteral("\"%1\": %2").arg(r.name, e);
-                    m_stuck.insert(r.id); // it stays as it was, in cameras.json
-                }
-            }
             return {};
         },
         m_changeKey);
     if (!why.isEmpty())
         refused << tr("The rig was not changed: %1").arg(why);
-    if (!failed.isEmpty())
-        refused << tr("Kept as before (not made into layers): %1").arg(failed.join(QStringLiteral("; ")));
     if (!refused.isEmpty())
         m_scene.showStatus(refused.join(QLatin1Char(' ')));
     refreshNative(); // what the layers hold now (also after a refusal)
+}
+
+bool CameraRigs::adoptNativeRigs()
+{
+    // Rigs of older versions that followed a layer: aimed at where it is.
+    if (m_scene.hasScene()) {
+        for (CameraRig &r : m_setup.rigs) {
+            if (r.target.layerId == 0 || r.target.placed || isNative(r.id))
+                continue;
+            const camera::ResolvedTarget t = camera::resolveTarget(r.target, &m_scene.scene());
+            if (!t.found)
+                continue;
+            r.target.point = t.point;
+            r.target.placed = true;
+            m_dirty = true;
+        }
+    }
+    if (m_native.isEmpty() || !m_scene.hasScene() || m_scene.editSession().hasEdits())
+        return false; // pending After Effects edits keep their undo steps: another time
+    const sync::AeCompSnapshot &keyed = m_scene.unsampledSnapshot();
+    const double compDuration = m_scene.scene().settings().duration;
+    QList<CameraRig> adopted;
+    QList<CameraRig> committed;
+    QSet<qint64> removed;
+    QMap<qint64, QStringList> tags = m_scene.editSession().aeLayerTags();
+    for (auto it = m_native.cbegin(); it != m_native.cend(); ++it) {
+        const sync::NativeRig &info = *it;
+        const CameraRig *stored = m_setup.rig(it.key());
+        if (!stored || m_stuck.contains(it.key()))
+            continue;
+        const QList<qint64> ids = info.layerIds();
+        const bool inAe = info.cameraLayer() > 0;
+        CameraRig rig = *stored;
+        if (rig.target.layerId != 0)
+            rig.target.placed = true; // read from the layers: where it was aimed
+        QString why;
+        if (info.parentLayer != 0)
+            why = QStringLiteral("it is parented to another layer");
+        for (const sync::AeLayer &l : keyed.layers) {
+            if (!ids.contains(l.parentId) || ids.contains(l.id))
+                continue;
+            why = QStringLiteral("\"%1\" is parented to it").arg(l.displayName());
+        }
+        // The same view, or it stays as it is (a turned or scaled Root, ...).
+        const camera::RigPose was = pose(*stored);
+        const camera::RigPose is = camera::rigPoseAt(rig, rig.target.point, m_scene.time(), pathContext());
+        const double turn = std::abs(was.rotation.w * is.rotation.w + was.rotation.x * is.rotation.x
+                                     + was.rotation.y * is.rotation.y + was.rotation.z * is.rotation.z);
+        if (why.isEmpty() && ((was.position - is.position).length() > 0.5 || turn < 1.0 - 1e-6))
+            why = QStringLiteral("its layers were changed in a way a rig cannot show");
+        if (!why.isEmpty()) {
+            m_stuck.insert(it.key());
+            qCInfo(lcRigs, "rig \"%s\" stays a set of layers: %s", qUtf8Printable(rig.name), qUtf8Printable(why));
+            continue;
+        }
+        for (const sync::AeLayer &l : keyed.layers) {
+            if (l.id != info.cameraLayer())
+                continue;
+            if (l.inPoint > 1e-3 || l.inPoint + l.duration < compDuration - 1e-3) {
+                rig.inPoint = std::max(0.0, l.inPoint);
+                rig.outPoint = std::min(compDuration, l.inPoint + l.duration);
+            }
+        }
+        adopted << rig;
+        if (inAe) {
+            committed << rig; // its After Effects layers are what the next commit replaces
+            for (const qint64 id : ids)
+                if (!tags.value(id).contains(QLatin1String(sync::kBakedOutputTag)))
+                    tags[id] << QLatin1String(sync::kBakedOutputTag);
+        } else {
+            removed.unite(QSet<qint64>(ids.cbegin(), ids.cend()));
+        }
+    }
+    if (adopted.isEmpty())
+        return false;
+    if (!m_storagePath.isEmpty()) {
+        const QString backup = QFileInfo(m_storagePath).dir().filePath(QStringLiteral("cameras.v2-backup.json"));
+        if (QFile::exists(m_storagePath) && !QFile::exists(backup) && !QFile::copy(m_storagePath, backup))
+            qCWarning(lcRigs, "could not keep a copy of %s", qUtf8Printable(m_storagePath));
+    }
+    for (const CameraRig &r : std::as_const(adopted)) {
+        *m_setup.rig(r.id) = r;
+        m_native.remove(r.id);
+    }
+    for (const CameraRig &r : std::as_const(committed))
+        m_committed.insert(r.id, committedForm(r));
+    m_dirty = true;
+    flush(); // saved as rigs before their layers go
+    m_scene.replaceNativeLayers(removed, tags);
+    qCInfo(lcRigs, "%d rig(s) made of layers are single rigs now", static_cast<int>(adopted.size()));
+    return true;
 }
 
 QString CameraRigs::nativeKey(const QString &id, const QString &param, int how)
@@ -1091,38 +1343,6 @@ QString CameraRigs::nativeKey(const QString &id, const QString &param, int how)
     });
     refreshNative();
     return why;
-}
-
-void CameraRigs::migrateLegacy()
-{
-    if (m_scene.editSession().hasEdits()) {
-        // Pending After Effects edits keep their undo steps, so the move
-        // would be one of them, and undoing it would lose the rigs: wait
-        // for a comp without pending edits.
-        for (const CameraRig &r : std::as_const(m_setup.rigs))
-            if (!isNative(r.id))
-                m_stuck.insert(r.id);
-        qCInfo(lcRigs, "older rigs stay in cameras.json until no After Effects edits are pending");
-        return;
-    }
-    // Older rigs (cameras.json) become layers once; cameras.json is copied
-    // first, so nothing of them is lost if anything goes wrong.
-    if (!m_storagePath.isEmpty()) {
-        const QString backup = QFileInfo(m_storagePath).dir().filePath(QStringLiteral("cameras.v2-backup.json"));
-        if (QFile::exists(m_storagePath) && !QFile::exists(backup) && !QFile::copy(m_storagePath, backup))
-            qCWarning(lcRigs, "could not keep a copy of %s before moving its rigs", qUtf8Printable(m_storagePath));
-    }
-    m_changeKey.clear();
-    const int before = static_cast<int>(m_native.size());
-    writeThrough(); // makes every rig that is not native and not a Path rig
-    const int made = static_cast<int>(m_native.size()) - before;
-    if (made > 0) {
-        m_scene.settleNative(); // a one-time move, not an undo step
-        qCInfo(lcRigs, "%d rig(s) moved to RAF 3D layers", made);
-        m_scene.showStatus(tr("%n camera rig(s) of this comp are now RAF 3D layers (Scene panel).", "", made));
-        m_dirty = true;
-        flush();
-    }
 }
 
 camera::PathKeys CameraRigs::bakeKeys(const CameraRig &rig, double first, double last) const

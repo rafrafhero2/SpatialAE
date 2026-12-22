@@ -109,7 +109,7 @@ public:
     [[nodiscard]] QString camera() const;
     [[nodiscard]] QString activeRig() const { return m_activeRig; }
     [[nodiscard]] QString cameraName() const;
-    [[nodiscard]] QVariantList cameraChoices() const;
+    [[nodiscard]] QVariantList cameraChoices() const { return m_cameraChoices; }
     [[nodiscard]] CameraRigs *rigs() const { return m_rigs; }
     [[nodiscard]] QVariantList axes() const;
     [[nodiscard]] QVariantList labels() const;
@@ -185,22 +185,6 @@ public:
     // Rotation and Zoom, as pending edits (one undo step). Nothing reaches
     // After Effects before Commit. Returns {ok, message}.
     Q_INVOKABLE QVariantMap applyRigToAeCamera(const QString &rigId, qint64 layerId);
-    // Writes camera path `pathId` to AE camera `layerId` (0: a new two-node
-    // camera named `newCameraName`) as pending keyframe edits. Returns
-    // {ok, message, cameraId}.
-    Q_INVOKABLE QVariantMap applyPathToAeCamera(const QString &pathId, qint64 layerId, const QString &newCameraName,
-                                                bool replaceInRange);
-    // Writes rig `rigId`'s animation to AE camera `layerId` (0: a new
-    // two-node camera) as pending keyframe edits: a Path rig's path as one
-    // key per point; any other keyed rig (or a path with keyed progress)
-    // only with `bake`, as one linear key per frame over its keys' range
-    // (CameraRigs::bakeInfo says what that writes). Returns {ok, message,
-    // cameraId, needsBake}.
-    Q_INVOKABLE QVariantMap writeRigToAeCamera(const QString &rigId, qint64 layerId, const QString &newCameraName,
-                                               bool replaceInRange, bool bake);
-    // What writeRigToAeCamera() would do for a rig: {kind: "path"|"bake"|
-    // "static", first, last, frames}.
-    Q_INVOKABLE QVariantMap rigWriteInfo(const QString &rigId) const;
     // Saves the current view as a bookmark; returns its id.
     Q_INVOKABLE QString addBookmark();
     // Shows a bookmark (by id), as a free view. False when there is none.
@@ -243,6 +227,8 @@ public:
     void setCameraStorage(const QString &path);
     // Called by SceneViewModel after a new scene arrived.
     void sceneReplaced(bool keepView);
+    // Called by SceneViewModel when only the playhead time changed (avoids full sceneChanged churn).
+    void refreshForTime();
     [[nodiscard]] viewport::ViewProjection projection() const;
 
 signals:
@@ -256,6 +242,9 @@ signals:
     void pathDraggingChanged();
 
 private:
+    [[nodiscard]] QVariantList listCameraChoices() const;
+    void updateCameraChoices();
+    QVariantList m_cameraChoices;
     void leaveLookThrough();
     // Shows the active rig's pose (after it changed, or the scene did).
     void applyRig();

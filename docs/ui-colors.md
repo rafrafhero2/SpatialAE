@@ -40,7 +40,9 @@ the panel gray), `textDisabled` `#6B6B6B`.
 
 Not from After Effects: status colors (success, warning, error), the colors
 of layer kinds, and the axis colors, which follow AE's convention (X red,
-Y green, Z blue) without having been measured.
+Y green, Z blue) without having been measured. The focus aids' pink, blue and
+orange (`focusPlane`, `focusPeaking`, `blurInFront`, `blurBehind`) are RAF 3D's
+own too: After Effects shows no such aids, and they should not look like its.
 
 ## As in After Effects
 

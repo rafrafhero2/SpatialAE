@@ -85,11 +85,11 @@ private slots:
         setRigKey(r, u"position", 2.0, Value::vec3({400, 0, 1000}));
         QCOMPARE(rigKeys(r, u"position").size(), 2);
         QVERIFY(near(rigAtTime(r, 1.0).position, {200, 0, 1000}, 1e-9));
-        // Angles may be keyed past 360; the sampled rig is within range.
+        // Angles may be keyed past 360 and stay unwrapped for multi-revolution spins.
         setRigKey(r, u"azimuth", 0.0, Value::scalar(0));
         setRigKey(r, u"azimuth", 2.0, Value::scalar(720));
         QCOMPARE(rigAtTime(r, 0.5).azimuth, 180.0);
-        QCOMPARE(rigAtTime(r, 0.75).azimuth, -90.0); // 270, wrapped
+        QCOMPARE(rigAtTime(r, 0.75).azimuth, 270.0);
         double first = 0, last = 0;
         QVERIFY(rigKeyRange(r, &first, &last));
         QCOMPARE(first, 0.0);
@@ -114,16 +114,16 @@ private slots:
         stored.distance = 1000;
         setRigKey(stored, u"azimuth", 0.0, Value::scalar(0));
         setRigKey(stored, u"azimuth", 2.0, Value::scalar(720));
-        // At 1 s the rig is at 360 (shown as 0); steering adds 10 degrees.
+        // At 1 s the rig is at 360 (unwrapped); steering adds 10 degrees.
         CameraRig edited = rigAtTime(stored, 1.0);
-        QCOMPARE(edited.azimuth, 0.0);
+        QCOMPARE(edited.azimuth, 360.0);
         edited.azimuth += 10;
         edited.distance = 1500; // not keyed: changes the value itself
         const CameraRig out = rigWithEdit(stored, edited, 1.0);
         const QList<Keyframe> keys = rigKeys(out, u"azimuth");
         QCOMPARE(keys.size(), 3);
         QCOMPARE(keys[1].time, 1.0);
-        QCOMPARE(keys[1].value.v[0], 370.0); // the shortest turn from the keyed 360
+        QCOMPARE(keys[1].value.v[0], 370.0); // unwrapped multi-revolution preserved
         QCOMPARE(out.distance, 1500.0);
         QCOMPARE(out.azimuth, stored.azimuth); // the static value of a keyed value is kept
         // An edit that changes nothing adds no key.

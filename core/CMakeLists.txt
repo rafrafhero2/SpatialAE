@@ -26,6 +26,8 @@ qt_add_library(raf3d_core STATIC
     Camera/CameraRig.cpp
     Camera/CameraRig.h
     Camera/CameraSetup.cpp
+    Camera/Focus.cpp
+    Camera/Focus.h
     Camera/RigAnimation.cpp
     Camera/RigAnimation.h
     Camera/CameraSetup.h
@@ -70,6 +72,8 @@ qt_add_library(raf3d_core STATIC
     Sync/NativeStore.h
     Assets/ModelAssets.cpp
     Assets/ModelAssets.h
+    Assets/ModelScale.cpp
+    Assets/ModelScale.h
     Assets/TextureCache.cpp
     Assets/TextureCache.h
 )

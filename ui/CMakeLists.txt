@@ -13,6 +13,7 @@ set(RAF3D_QML_FILES
     qml/Components/EmptyState.qml
     qml/Components/ErrorToast.qml
     qml/Components/NumberField.qml
+    qml/Components/RotationField.qml
     qml/Components/Icon.qml
     qml/Components/StatusDot.qml
     qml/Components/Tag.qml
@@ -22,6 +23,8 @@ set(RAF3D_QML_FILES
     qml/Panels/RigInspector.qml
     qml/Panels/GraphEditor.qml
     qml/Panels/ViewportPanel.qml
+    qml/Panels/FocusPanel.qml
+    qml/Components/FocusAssist.qml
     qml/Panels/InspectorPanel.qml
     qml/Panels/TimelinePanel.qml
     qml/Panels/StatusBar.qml
@@ -29,6 +32,7 @@ set(RAF3D_QML_FILES
     qml/Panels/SyncNotices.qml
     qml/Panels/CloseDialog.qml
     qml/Panels/ConnectionIndicator.qml
+    qml/Panels/FeedbackDialog.qml
     qml/Panels/PreferencesDialog.qml
 )
 
@@ -42,6 +46,8 @@ endforeach()
 
 set_source_files_properties(qml/Theme/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
+set_source_files_properties(qml/Shaders/focusassist.frag PROPERTIES QT_RESOURCE_ALIAS "focusassist.frag")
+
 qt_add_qml_module(raf3d_ui
     URI RAF3D.UI
     VERSION 1.0
@@ -49,6 +55,7 @@ qt_add_qml_module(raf3d_ui
     # Must end in the URI path (RAF3D/UI) so qmllint/qmlls can resolve it.
     OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/qml/RAF3D/UI"
     QML_FILES ${RAF3D_QML_FILES}
+    RESOURCES qml/Shaders/focusassist.frag
     SOURCES
         ViewModels/AppSettings.cpp
         ViewModels/AppSettings.h
@@ -62,6 +69,10 @@ qt_add_qml_module(raf3d_ui
         ViewModels/SceneViewModel.h
         ViewModels/CameraRigs.cpp
         ViewModels/CameraRigsPaths.cpp
+        ViewModels/Feedback.cpp
+        ViewModels/Feedback.h
+        ViewModels/FocusTools.cpp
+        ViewModels/FocusTools.h
         ViewModels/KeyframeEditor.cpp
         ViewModels/KeyframeEditor.h
         ViewModels/CameraRigs.h
@@ -102,6 +113,7 @@ target_link_libraries(raf3d_ui
         Qt6::Quick3D
     PRIVATE
         raf3d::compile_options
+        Qt6::Network
         Qt6::Quick3DPrivate
         Qt6::Quick3DAssetImportPrivate
         Qt6::Quick3DAssetUtilsPrivate

@@ -25,6 +25,7 @@
 //     Position keys).
 
 #include "Camera/CameraRig.h"
+#include "Camera/RigAnimation.h"
 #include "Math/AeCoordinates.h"
 #include "Sync/AeEdits.h"
 #include "Sync/AeRigLayers.h"
@@ -59,11 +60,18 @@ struct NativeRig
     [[nodiscard]] QList<qint64> layerIds() const;
 };
 
+// Tag placed strictly on AE camera/null layers created when committing a
+// unified RAF 3D camera rig (used to hide only generated baked outputs inside
+// RAF 3D without touching ordinary AE cameras/nulls or the editable rig).
+inline constexpr auto kBakedOutputTag = "raf:bakedOutput";
+
 // The rigs among `snapshot`'s native layers whose chain is complete, in the
 // order their camera layers were created.
 QList<NativeRig> nativeRigs(const AeCompSnapshot &snapshot);
 // The rig `layerId` belongs to, if any.
 QString nativeRigOf(const AeLayer &layer);
+// True only for AE layers explicitly tagged with kBakedOutputTag during commit.
+bool isBakedOutputLayer(const AeLayer &layer);
 
 // The rig's controls at `sampled`'s time, with the keys of `keyed` (the
 // unsampled preview) as rig keys. Values outside the rig's own (layer
@@ -84,6 +92,17 @@ struct NativeRigWrite
 // animation), as one undo step. `targetWorld`: the rig's target now.
 QString createNativeRig(AeEditSession &session, const camera::CameraRig &rig, const math::Vec3 &targetWorld,
                         const math::CompFrame &comp, const NativeRigWrite &write);
+
+// Compiles/expands a unified camera::CameraRig into After Effects layers inside
+// `session` at commit time (Free/Orbit/Advanced -> AE null hierarchy + camera;
+// Path/preset -> two-node AE camera with path keys, or baked when progress is
+// animated). Returns why it failed, or an empty string.
+// When `outPathCameraId` is non-null, a Path rig writes its created temp camera
+// layer id there so the caller can track its `raf:rig=<id>` tag after commit.
+QString expandRigForCommit(AeEditSession &session, const camera::CameraRig &rig, const math::Vec3 &targetWorld,
+                           const math::CompFrame &comp, const NativeRigWrite &write,
+                           const camera::PathContext &pathContext, QString *outSummary = nullptr,
+                           qint64 *outPathCameraId = nullptr);
 
 // Writes what changed from `before` (as readNativeRig gave it) to `after`:
 // values, keys, name, target, fly step. A mode or look-at change remakes the

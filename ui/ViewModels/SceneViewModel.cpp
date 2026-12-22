@@ -152,6 +152,10 @@ QString onOff(bool v)
 
 } // namespace
 
+// On After Effects layers of a rig that a later commit replaced: only After
+// Effects' Undo shows them again.
+static constexpr char kReplacedTag[] = "raf:replaced";
+
 // --- SceneViewModel --------------------------------------------------------------
 
 SceneViewModel::SceneViewModel(ae::AeRouter *router, StatusSink status, QObject *parent)
@@ -163,6 +167,7 @@ SceneViewModel::SceneViewModel(ae::AeRouter *router, StatusSink status, QObject 
     m_view = std::make_unique<ViewportController>(*this);
     m_keys = std::make_unique<KeyframeEditor>(*this, *m_view->rigs());
     m_assets = std::make_unique<ViewportAssets>(*this, router);
+    m_focus = std::make_unique<FocusTools>(*this);
     connect(m_assets.get(), &ViewportAssets::texturesChanged, this, [this] {
         if (!m_hasScene)
             return;
@@ -187,6 +192,20 @@ SceneViewModel::SceneViewModel(ae::AeRouter *router, StatusSink status, QObject 
         showFrame((m_playStartFrame + elapsed) % count); // loops
     });
     connect(m_view->rigs(), &CameraRigs::undoChanged, this, &SceneViewModel::undoChanged);
+    connect(m_view->rigs(), &CameraRigs::selectedRigChanged, this, &SceneViewModel::selectedItemsChanged);
+    connect(this, &SceneViewModel::selectionChanged, this, &SceneViewModel::selectedItemsChanged);
+    connect(m_view->rigs(), &CameraRigs::rigsChanged, this, [this] {
+        const QSet<ObjectId> before = m_hiddenObjects;
+        recomputeHiddenObjects();
+        if (m_hasScene && before != m_hiddenObjects) {
+            m_tree->reset(&m_scene, m_treeWarned, m_treeEdited, m_hiddenObjects);
+            m_treeHidden = m_hiddenObjects;
+            rebuildDrawing();
+            rebuildTimeline();
+            emit sceneChanged();
+        }
+        emit editsChanged();
+    });
     m_nativeSaveTimer.setSingleShot(true);
     m_nativeSaveTimer.setInterval(400);
     connect(&m_nativeSaveTimer, &QTimer::timeout, this, &SceneViewModel::flushNative);
@@ -268,9 +287,17 @@ bool SceneViewModel::canRead() const
            !committing();
 }
 
+int SceneViewModel::commitCount() const
+{
+    const CameraRigs *rigs = m_view ? m_view->rigs() : nullptr;
+    const int rigCount =
+        rigs ? static_cast<int>(rigs->pendingCommitRigs().size() + rigs->pendingDeletedRigs().size()) : 0;
+    return m_edits.editCount() + m_edits.committableNativeCount() + rigCount;
+}
+
 bool SceneViewModel::canCommit() const
 {
-    return (m_edits.hasEdits() || m_edits.committableNativeCount() > 0) && m_writer && m_router &&
+    return commitCount() > 0 && m_writer && m_router &&
            m_router->canRequest(QString::fromLatin1(ipc::method::kApplyEdits)) && !reading() && !committing() &&
            !m_edits.hasConflicts() && m_stale.isEmpty();
 }
@@ -488,6 +515,7 @@ bool SceneViewModel::loadAeComp(const QJsonObject &data)
         m_watcher->knownChanged();
     if (!showPreview(sameComp, reselectLayers))
         return false;
+    reconcileCommittedRigs();
     emit editsChanged();
     emit syncChanged();
     requestActiveCamera();
@@ -614,7 +642,7 @@ void SceneViewModel::setPlaying(bool on)
         if (m_playStartFrame >= frameCount() - 1)
             m_playStartFrame = 0; // at the end: play from the start
         m_playClock.start();
-        m_playTimer.start(std::max(1, static_cast<int>(fd * 1000.0 / 2.0)));
+        m_playTimer.start(std::max(16, static_cast<int>(fd * 1000.0 * 0.8)));
     } else {
         m_playTimer.stop();
     }
@@ -658,6 +686,12 @@ bool SceneViewModel::showPreview(bool keepView, const QList<qint64> &reselectLay
     // Snapshots go on the layers before the scene is shown (the tree reset
     // below compares against the previous import's map).
     const QHash<qint64, ObjectId> previousObjects = std::exchange(m_objectForLayer, imported.objectForLayer);
+    if (previousObjects != m_objectForLayer && m_itemAnchor.startsWith(QLatin1String("obj:"))) {
+        // Object ids belong to one import: the anchor follows its layer.
+        const qint64 layer = previousObjects.key(ObjectId(m_itemAnchor.mid(4).toULongLong()), 0);
+        const ObjectId now = m_objectForLayer.value(layer);
+        m_itemAnchor = now.isValid() ? QStringLiteral("obj:%1").arg(now.value) : QString();
+    }
     stampTextures();
     m_scene.takeChanges();
 
@@ -670,27 +704,37 @@ bool SceneViewModel::showPreview(bool keepView, const QList<qint64> &reselectLay
         if (m_edits.hasEdits(l.id))
             edited.insert(imported.objectForLayer.value(l.id));
     }
+    if (!m_timeOnly) {
+        // Ensure CameraRigs has loaded this comp before computing which generated AE layers to hide.
+        m_view->sceneReplaced(keepView);
+        recomputeHiddenObjects();
+    }
     // A new playhead time over the same layers keeps the tree's rows.
     if (!m_timeOnly || imported.objectForLayer != previousObjects || warned != m_treeWarned
-        || edited != m_treeEdited)
-        m_tree->reset(&m_scene, warned, edited);
-    m_objectForLayer = imported.objectForLayer;
+        || edited != m_treeEdited || m_hiddenObjects != m_treeHidden)
+        m_tree->reset(&m_scene, warned, edited, m_hiddenObjects);
     m_treeWarned = warned;
     m_treeEdited = edited;
+    m_treeHidden = m_hiddenObjects;
+    if (m_timeOnly) {
+        // Playhead-only update: avoid rebuilding static buffers, the full timeline model,
+        // or emitting sceneChanged (which forces heavy QML/Canvas churn on every scrub frame).
+        rebuildDrawing();
+        m_view->refreshForTime();
+        rebuildInspector();
+        emit timeChanged();
+        return true;
+    }
     m_compFrame = viewport::drawCompFrame(m_scene.settings());
     m_grid = viewport::drawGrid(m_scene.settings());
     m_assets->sceneShown();
     rebuildDrawing();
-    m_view->sceneReplaced(keepView);
-    if (!m_timeOnly)
-        qCInfo(lcScene, "showing comp \"%s\" (%lld): %d layers, %d edits pending, %d matrices checked, %d differ",
+    qCInfo(lcScene, "showing comp \"%s\" (%lld): %d layers, %d edits pending, %d matrices checked, %d differ",
            qUtf8Printable(m_scene.settings().name), static_cast<long long>(m_scene.settings().hostCompId),
            static_cast<int>(m_snapshot.layers.size()), m_edits.editCount(), imported.matricesChecked,
            imported.matricesMismatched);
-    if (!m_timeOnly) {
-        for (const sync::AeImportIssue &i : m_issues)
-            qCInfo(lcScene, "import note: %s", qUtf8Printable(i.message));
-    }
+    for (const sync::AeImportIssue &i : m_issues)
+        qCInfo(lcScene, "import note: %s", qUtf8Printable(i.message));
     rebuildTimeline();
     emit sceneChanged();
     emit selectionChanged();
@@ -757,6 +801,8 @@ void SceneViewModel::rebuildTimeline()
     QVariantList tracks;
     for (const AeLayer &l : m_snapshot.layers) {
         const ObjectId object = objectOf.value(l.id);
+        if (m_hiddenObjects.contains(object))
+            continue;
         const SceneObject *o = m_scene.object(object);
         const AeLayer *base = baseOf.value(l.id);
         struct Key {
@@ -1592,13 +1638,22 @@ void SceneViewModel::redoEdit()
         return;
     // The step undone first of the two is redone first: the older one.
     CameraRigs *rigs = m_view->rigs();
+    const auto linked = [this](quint64 serial, bool rig, quint64 other) {
+        return other != 0 && m_undoLinks.contains(rig ? qMakePair(serial, other) : qMakePair(other, serial));
+    };
     const bool rigFirst = rigs->canRedo() && (!m_edits.canRedo() || rigs->lastRedoSerial() < m_edits.lastRedoSerial());
     if (rigFirst) {
+        const quint64 serial = rigs->lastRedoSerial();
         rigs->redo();
-        return;
+        if (!linked(serial, true, m_edits.canRedo() ? m_edits.lastRedoSerial() : 0) || !m_edits.redo())
+            return;
+    } else {
+        const quint64 serial = m_edits.lastRedoSerial();
+        if (!m_edits.redo())
+            return;
+        if (linked(serial, false, rigs->canRedo() ? rigs->lastRedoSerial() : 0))
+            rigs->redo();
     }
-    if (!m_edits.redo())
-        return;
     m_nativeMergeKey.clear();
     showPreview(true, selectedLayerIds());
     emit editsChanged();
@@ -1617,14 +1672,26 @@ void SceneViewModel::undoEdit()
     if (m_transforming || m_scrub.active)
         return;
     // Whichever was changed last: a camera rig (RAF 3D's own) or a pending
-    // After Effects edit.
+    // After Effects edit; both when one action changed both.
     CameraRigs *rigs = m_view->rigs();
+    const auto linked = [this](quint64 serial, bool rig, quint64 other) {
+        return other != 0 && m_undoLinks.contains(rig ? qMakePair(serial, other) : qMakePair(other, serial));
+    };
     if (rigs->canUndo() && rigs->lastUndoSerial() > m_edits.lastUndoSerial()) {
+        const quint64 serial = rigs->lastUndoSerial();
+        const bool both = linked(serial, true, m_edits.canUndo() ? m_edits.lastUndoSerial() : 0);
+        if (both && committing())
+            return;
         rigs->undo();
-        return;
+        if (!both || !m_edits.undo())
+            return;
+    } else {
+        const quint64 serial = m_edits.lastUndoSerial();
+        if (committing() || !m_edits.undo())
+            return;
+        if (linked(serial, false, rigs->canUndo() ? rigs->lastUndoSerial() : 0))
+            rigs->undo();
     }
-    if (committing() || !m_edits.undo())
-        return;
     m_nativeMergeKey.clear();
     showPreview(true, selectedLayerIds());
     emit editsChanged();
@@ -1659,9 +1726,73 @@ void SceneViewModel::commitEdits()
     const int count = commitCount();
     // Printable ASCII, at most 63 characters: AE's Edit menu shows it.
     m_commitLabel = QStringLiteral("RAF 3D Edit (%1 change%2)").arg(count).arg(count == 1 ? QString() : QStringLiteral("s"));
-    // Camera rig layers go as new AE layers with every value and key they
-    // have, in the same undo step as the other edits.
-    m_commitView = m_edits.withNativeAsNew();
+    // Unified camera rigs compile/expand into AE null hierarchies + cameras
+    // ONLY at commit time. Inside RAF 3D they always stay single layers.
+    sync::AeEditSession expanded = m_edits;
+    m_commitRigs.clear();
+    m_commitDeletedRigs.clear();
+    m_commitChanges = count;
+    m_commitExpandedNative.clear();
+    m_commitExtraTags.clear();
+    if (m_view && m_view->rigs()) {
+        const math::CompFrame comp = m_view->rigs()->compFrame();
+        const camera::PathContext pathCtx = m_view->rigs()->pathContext();
+        qint64 tempNativeId = m_nativeNextId - 10000;
+        sync::NativeRigWrite write;
+        write.frameDuration = m_edits.base().comp.frameDurationExact;
+        write.now = m_edits.editTime() ? m_edits.editTime() : m_edits.base().comp.currentTimeExact;
+        write.nextId = &tempNativeId;
+        QStringList expandNotes;
+        write.notes = &expandNotes;
+        const auto deleteOutput = [&](const camera::CameraRig &rig) -> bool {
+            const QList<qint64> old = aeLayersForRig(rig.id);
+            if (old.isEmpty())
+                return true;
+            for (const AeLayer &l : expanded.preview().layers)
+                if (old.contains(l.parentId) && !old.contains(l.id))
+                    expandNotes << QStringLiteral("\"%1\" was parented to the layers of rig \"%2\", which are replaced: "
+                                                  "it keeps its place, unparented")
+                                       .arg(l.displayName(), rig.name);
+            const QString why = sync::deleteLayersWithRigs(expanded, old);
+            if (!why.isEmpty())
+                setCommitReport({QStringLiteral("Not committed: the After Effects layers of rig \"%1\" could not be "
+                                                "deleted: %2")
+                                     .arg(rig.name, why)},
+                                false);
+            return why.isEmpty();
+        };
+        for (const camera::CameraRig &rig : m_view->rigs()->pendingDeletedRigs()) {
+            if (!deleteOutput(rig))
+                return;
+            m_commitDeletedRigs << rig.id;
+        }
+        for (const camera::CameraRig &rig : m_view->rigs()->pendingCommitRigs()) {
+            // The layers of an earlier commit are deleted in the same
+            // transaction and new ones made.
+            if (!deleteOutput(rig))
+                return;
+            QString summary;
+            qint64 pathCamId = 0;
+            const QString why = sync::expandRigForCommit(
+                expanded, rig, m_view->rigs()->targetPoint(rig), comp, write, pathCtx, &summary, &pathCamId);
+            if (!why.isEmpty()) {
+                setCommitReport({QStringLiteral("Not committed: %1").arg(why)}, false);
+                return;
+            }
+            if (pathCamId != 0) {
+                m_commitExtraTags.insert(pathCamId,
+                                         {QStringLiteral("raf:rig=") + rig.id,
+                                          QStringLiteral("raf:part=camera")});
+            }
+            m_commitRigs << rig;
+            if (!summary.isEmpty())
+                qCInfo(lcScene, "commit: %s", qUtf8Printable(summary));
+        }
+        if (!expandNotes.isEmpty() && m_status)
+            m_status(expandNotes.join(QStringLiteral("; ")));
+    }
+    m_commitExpandedNative = expanded.nativeLayers();
+    m_commitView = expanded.withNativeAsNew();
     const sync::AeCommitPlan plan = m_commitView->plan(m_commitLabel);
     m_commitResult = {};
     m_commitUncertain = false;
@@ -1698,6 +1829,10 @@ void SceneViewModel::onWriteFailed(const QString &code, const QString &message)
     const bool nothingWritten = code == QLatin1String("conflict") || code == QLatin1String("rejected") ||
                                 code == QLatin1String("host_busy") || code == QLatin1String("invalid_params");
     if (nothingWritten) {
+        m_commitRigs.clear();
+        m_commitDeletedRigs.clear();
+        m_commitExpandedNative.clear();
+        m_commitExtraTags.clear();
         setCommitPhase(CommitPhase::None);
         QStringList lines;
         if (code == QLatin1String("conflict"))
@@ -1740,10 +1875,26 @@ QStringList SceneViewModel::editSummary() const
     QStringList out = m_edits.describe();
     QStringList rigs;
     for (const sync::AeLayer &l : m_edits.nativeLayers())
-        rigs << QStringLiteral("new %1 \"%2\"").arg(l.isCamera() ? QStringLiteral("camera") : QStringLiteral("3D null"),
+        if (assets::modelPathFromTags(l.flags).isEmpty()) // model layers are never sent
+            rigs << QStringLiteral("new %1 \"%2\"").arg(l.isCamera() ? QStringLiteral("camera") : QStringLiteral("3D null"),
                                                      l.name);
     if (!rigs.isEmpty())
         out << QStringLiteral("camera rig layers to create (with their values and keys):") << rigs;
+    if (m_view && m_view->rigs()) {
+        QStringList unified;
+        for (const camera::CameraRig &rig : m_view->rigs()->pendingCommitRigs()) {
+            const bool replaces = !aeLayersForRig(rig.id).isEmpty();
+            unified << QStringLiteral("rig \"%1\" (%2 \u2192 %3 AE %4 on commit)")
+                           .arg(rig.name, camera::rigModeName(rig.mode),
+                                replaces ? QStringLiteral("replaces previous") : QStringLiteral("expands to"),
+                                rig.mode == camera::RigMode::Path ? QStringLiteral("camera")
+                                                                  : QStringLiteral("null hierarchy + camera"));
+        }
+        for (const camera::CameraRig &rig : m_view->rigs()->pendingDeletedRigs())
+            unified << QStringLiteral("rig \"%1\" (deleted: its After Effects layers are deleted)").arg(rig.name);
+        if (!unified.isEmpty())
+            out << QStringLiteral("camera rigs:") << unified;
+    }
     return out;
 }
 
@@ -1760,13 +1911,17 @@ void SceneViewModel::finishVerification(const sync::AeCompSnapshot &after)
     const sync::AeEditSession view = m_commitView ? *m_commitView : m_edits.withNativeAsNew();
     m_commitView.reset();
     const sync::AeVerification v = view.verify(after, created);
-    const int count = commitCount();
+    const int count = m_commitChanges;
     QStringList lines;
     bool ok = v.ok;
     if (m_commitUncertain) {
         const QString error = m_commitResult.value(QStringLiteral("error")).toString();
         if (v.unexpected.isEmpty() && v.notApplied.size() == v.checked) {
             // Nothing reached AE: keep the edits pending.
+            m_commitRigs.clear();
+            m_commitDeletedRigs.clear();
+            m_commitExpandedNative.clear();
+            m_commitExtraTags.clear();
             m_edits.rebase(after);
             setCommitReport({QStringLiteral("The commit failed (%1) and a new read shows nothing was changed; the "
                                             "edits are still pending.")
@@ -1801,16 +1956,75 @@ void SceneViewModel::finishVerification(const sync::AeCompSnapshot &after)
     // native copies go. Those AE did not create stay native.
     QList<sync::AeLayer> stillNative;
     const QList<sync::AeLayer> native = m_edits.nativeLayers();
-    const QMap<qint64, QStringList> tags =
-        sync::committedLayerTags(native, created, after, m_edits.aeLayerTags(), &stillNative);
+    const QMap<qint64, QStringList> prevTags = m_edits.aeLayerTags();
+    const QList<sync::AeLayer> expandedNative = m_commitExpandedNative;
+    const QMap<qint64, QStringList> extraTags = m_commitExtraTags;
+    m_commitExpandedNative.clear();
+    m_commitExtraTags.clear();
+
+    const QList<camera::CameraRig> committedRigs = std::exchange(m_commitRigs, {});
+    const QStringList deletedRigs = std::exchange(m_commitDeletedRigs, {});
+    const QString bakedTag = QString::fromLatin1(sync::kBakedOutputTag);
+    const auto isCommittedRigTag = [&committedRigs](const QStringList &layerTags) {
+        for (const camera::CameraRig &r : committedRigs) {
+            if (layerTags.contains(QStringLiteral("raf:rig=") + r.id))
+                return true;
+        }
+        return false;
+    };
+
+    // Collect tags from both pre-existing native layers and expanded unified rigs.
+    QMap<qint64, QStringList> tags =
+        sync::committedLayerTags(expandedNative, created, after, prevTags, nullptr);
+    if (!native.isEmpty())
+        sync::committedLayerTags(native, created, after, {}, &stillNative);
+    // Attach tags for Path rig cameras (which use createLayer rather than native layers).
+    const auto layerExistsInAfter = [&after](qint64 id) {
+        return std::any_of(after.layers.cbegin(), after.layers.cend(),
+                           [id](const AeLayer &l) { return l.id == id; });
+    };
+    for (auto it = extraTags.cbegin(); it != extraTags.cend(); ++it) {
+        const qint64 aeId = created.value(it.key(), 0);
+        if (aeId > 0 && layerExistsInAfter(aeId)) {
+            QStringList t = it.value();
+            if (!t.contains(bakedTag))
+                t << bakedTag;
+            tags.insert(aeId, t);
+        }
+    }
+    // Tag all newly created AE camera/null layers expanded from unified rigs as baked output.
+    for (const qint64 aeId : created) {
+        if (aeId <= 0 || !layerExistsInAfter(aeId))
+            continue;
+        auto it = tags.find(aeId);
+        if (it != tags.end() && isCommittedRigTag(it.value()) && !it.value().contains(bakedTag))
+            it.value() << bakedTag;
+    }
+    // Tags of layers a commit replaced stay: After Effects' Undo brings those
+    // layers back, and they are still the rig's output.
+    // Marked as an older version, so the rig is not taken for committed then.
+    for (auto it = prevTags.cbegin(); it != prevTags.cend(); ++it) {
+        if (!it.value().contains(bakedTag) || (tags.contains(it.key()) && layerExistsInAfter(it.key())))
+            continue;
+        QStringList old = it.value();
+        if (!old.contains(QLatin1String(kReplacedTag)))
+            old << QLatin1String(kReplacedTag);
+        tags.insert(it.key(), old);
+    }
+
     const int moved = static_cast<int>(native.size() - stillNative.size());
     m_edits.setBase(after);
     m_edits.setNativeLayers(stillNative);
     m_edits.setAeLayerTags(tags);
-    if (moved > 0) {
-        qCInfo(lcScene, "commit: %d camera rig layer%s are After Effects layers now", moved, moved == 1 ? "" : "s");
+    if (moved > 0 || tags != prevTags) {
+        if (moved > 0)
+            qCInfo(lcScene, "commit: %d camera rig layer%s are After Effects layers now", moved, moved == 1 ? "" : "s");
         flushNative();
         emit nativeChanged();
+    }
+    if (ok && m_view && m_view->rigs()) {
+        m_view->rigs()->markCommitted(committedRigs);
+        m_view->rigs()->forgetCommitted(deletedRigs);
     }
     // Model layers are never sent; only rig layers AE did not create count.
     const auto notCreated = std::count_if(stillNative.cbegin(), stillNative.cend(), [](const sync::AeLayer &l) {
@@ -1941,13 +2155,133 @@ void SceneViewModel::selectRange(qint64 id, const QVariantList &order, bool add)
     selectionUpdated(before);
 }
 
+namespace {
+
+QString objectItem(ObjectId id)
+{
+    return QStringLiteral("obj:%1").arg(id.value);
+}
+
+} // namespace
+
+QStringList SceneViewModel::selectedItems() const
+{
+    QStringList objects;
+    for (const ObjectId id : m_scene.selection())
+        objects << objectItem(id);
+    QStringList rigs;
+    for (const QString &id : m_view->rigs()->selectedRigs())
+        rigs << QStringLiteral("rig:") + id;
+    return m_rigActive ? objects + rigs : rigs + objects;
+}
+
+bool SceneViewModel::showsRig() const
+{
+    return !m_view->rigs()->selectedRig().isEmpty() && (m_rigActive || m_scene.selection().isEmpty());
+}
+
+void SceneViewModel::applyItems(const QStringList &items)
+{
+    QList<ObjectId> objects;
+    QStringList rigs;
+    for (const QString &item : items) {
+        if (item.startsWith(QLatin1String("rig:"))) {
+            rigs << item.mid(4);
+        } else if (item.startsWith(QLatin1String("obj:"))) {
+            const ObjectId id(item.mid(4).toULongLong());
+            if (m_scene.contains(id) && !m_hiddenObjects.contains(id))
+                objects << id;
+        }
+    }
+    m_rigActive = !items.isEmpty() && items.last().startsWith(QLatin1String("rig:"));
+    const QList<ObjectId> before = m_scene.selection();
+    if (m_scene.select(objects) == SceneError::None)
+        m_scene.takeChanges();
+    m_view->rigs()->setSelectedRigs(rigs);
+    selectionUpdated(before);
+    emit selectedItemsChanged();
+}
+
+void SceneViewModel::clickItem(const QString &item, const QString &mode, const QStringList &order)
+{
+    const bool known = item.startsWith(QLatin1String("rig:"))
+                           ? m_view->rigs()->find(item.mid(4)) != nullptr
+                           : item.startsWith(QLatin1String("obj:")) && m_scene.contains(ObjectId(item.mid(4).toULongLong()));
+    if (!known)
+        return;
+    m_keys->clearSelection(); // as After Effects does: Delete then deletes the layers
+    QStringList items = selectedItems();
+    const bool range = mode == QLatin1String("range") || mode == QLatin1String("rangeAdd");
+    const QString anchor = order.contains(m_itemAnchor) ? m_itemAnchor
+                           : !items.isEmpty() && order.contains(items.last()) ? items.last() : QString();
+    const qsizetype a = order.indexOf(anchor), b = order.indexOf(item);
+    if (range && !anchor.isEmpty() && b >= 0) {
+        if (mode == QLatin1String("range"))
+            items.clear();
+        for (qsizetype i = std::min(a, b); i <= std::max(a, b); ++i)
+            if (!items.contains(order[i]))
+                items << order[i];
+        items.removeAll(item);
+        items << item;
+        m_itemAnchor = anchor;
+    } else {
+        if (mode == QLatin1String("toggle") && items.contains(item)) {
+            items.removeAll(item);
+        } else {
+            if (mode != QLatin1String("toggle") && mode != QLatin1String("rangeAdd"))
+                items.clear();
+            items << item;
+        }
+        m_itemAnchor = item;
+    }
+    if (item.startsWith(QLatin1String("obj:")))
+        m_selectAnchor = ObjectId(item.mid(4).toULongLong());
+    applyItems(items);
+}
+
+void SceneViewModel::clearSelection()
+{
+    m_keys->clearSelection();
+    m_itemAnchor.clear();
+    applyItems({});
+}
+
+bool SceneViewModel::anySelection() const
+{
+    return !m_scene.selection().isEmpty() || !m_view->rigs()->selectedRigs().isEmpty();
+}
+
+void SceneViewModel::rigSelected()
+{
+    m_itemAnchor = QStringLiteral("rig:") + m_view->rigs()->selectedRig();
+    m_rigActive = true;
+    const QList<ObjectId> before = m_scene.selection();
+    if (!before.isEmpty() && m_scene.select(QList<ObjectId>{}) == SceneError::None) {
+        m_scene.takeChanges();
+        selectionUpdated(before);
+    }
+    emit selectedItemsChanged();
+}
+
 void SceneViewModel::selectAll()
 {
-    selectObjects(m_scene.depthFirstOrder(), Replace);
+    QList<ObjectId> visible;
+    for (const ObjectId id : m_scene.depthFirstOrder()) {
+        if (!m_hiddenObjects.contains(id))
+            visible.append(id);
+    }
+    selectObjects(visible, Replace);
 }
 
 void SceneViewModel::selectObjects(const QList<ObjectId> &ids, SelectMode mode)
 {
+    // Selecting layers on their own deselects the rigs.
+    const bool rigsToo = mode == Replace && !m_view->rigs()->selectedRigs().isEmpty();
+    m_rigActive = false;
+    if (!ids.isEmpty())
+        m_itemAnchor = objectItem(ids.last());
+    if (rigsToo)
+        m_view->rigs()->setSelectedRigs({});
     const QList<ObjectId> before = m_scene.selection();
     scene::SelectionMode m = scene::SelectionMode::Replace;
     switch (mode) {
@@ -1988,6 +2322,7 @@ viewport::DrawOptions SceneViewModel::drawOptions() const
     viewport::DrawOptions options;
     const QList<ObjectId> &sel = m_scene.selection();
     options.selected = QSet<ObjectId>(sel.begin(), sel.end());
+    options.hidden = m_hiddenObjects;
     options.active = sel.isEmpty() ? ObjectId{} : sel.last();
     options.activeCamera = m_activeCamera;
     options.parentLinks = m_parentLinks;
@@ -2086,6 +2421,7 @@ void SceneViewModel::rebuildDrawing()
 bool SceneViewModel::selectionBounds(Vec3 *min, Vec3 *max) const
 {
     viewport::DrawOptions options;
+    options.hidden = m_hiddenObjects;
     const QList<ObjectId> &sel = m_scene.selection();
     bool any = false;
     Vec3 lo, hi;
@@ -2322,6 +2658,17 @@ void SceneViewModel::rebuildInspector()
     } else if (const auto *m = std::get_if<scene::ModelData>(&o->data); m && !m->assetPath.isEmpty()) {
         layer << row(QStringLiteral("Model file"), QFileInfo(m->assetPath).fileName(),
                      {QFileInfo(m->assetPath).suffix().toLower()});
+        const math::Vec3 size = m->box.size();
+        layer << row(QStringLiteral("Size at 100 %"), QStringLiteral("%1 \u00d7 %2 \u00d7 %3 px")
+                                                          .arg(size.x, 0, 'f', 0)
+                                                          .arg(size.y, 0, 'f', 0)
+                                                          .arg(size.z, 0, 'f', 0));
+        if (l->id > 0)
+            layer << row(QString(), assets::isGltfFile(m->assetPath)
+                                        ? QStringLiteral("After Effects' size when Object Scale in its Model Settings is "
+                                                         "1. After Effects does not tell plug-ins that setting.")
+                                        : QStringLiteral("Fitted: not After Effects' size for this file type."),
+                         {}, QStringLiteral("muted"));
         if (l->id < 0)
             layer << row(QString(), QStringLiteral("A RAF 3D model layer: shown in the Textured view; it stays in "
                                                    "RAF 3D (Commit does not send it to After Effects)."),
@@ -3047,6 +3394,97 @@ QString SceneViewModel::editBlocked() const
 
 // --- RAF 3D's own layers (docs/decisions/0002) ------------------------------------------
 
+void SceneViewModel::recomputeHiddenObjects()
+{
+    // Only the layers a commit made of a rig, by their exact tag, and only
+    // while RAF 3D shows that rig (or is about to delete them): never by
+    // name or layer type.
+    m_hiddenObjects.clear();
+    const CameraRigs *rigs = m_view ? m_view->rigs() : nullptr;
+    if (!rigs)
+        return;
+    const QSet<QString> shown = rigs->rigIds();
+    for (const AeLayer &l : m_snapshot.layers) {
+        if (l.id <= 0 || !sync::isBakedOutputLayer(l))
+            continue;
+        const QString rigId = sync::nativeRigOf(l);
+        if (shown.contains(rigId) || rigs->isCommitted(rigId))
+            if (const ObjectId obj = m_objectForLayer.value(l.id); obj.isValid())
+                m_hiddenObjects.insert(obj);
+    }
+    QList<ObjectId> selected = m_scene.selection();
+    if (selected.removeIf([&](ObjectId id) { return m_hiddenObjects.contains(id); }) > 0) {
+        m_scene.select(selected);
+        m_scene.takeChanges();
+    }
+}
+
+QList<qint64> SceneViewModel::aeLayersForRig(const QString &rigId) const
+{
+    QList<qint64> out;
+    if (rigId.isEmpty() || !m_edits.hasBase())
+        return out;
+    const QString needle = QStringLiteral("raf:rig=") + rigId;
+    const QMap<qint64, QStringList> tags = m_edits.aeLayerTags();
+    for (const AeLayer &l : m_edits.base().layers) {
+        if (l.id <= 0)
+            continue;
+        if (tags.value(l.id).contains(needle))
+            out.append(l.id);
+    }
+    return out;
+}
+
+void SceneViewModel::reconcileCommittedRigs()
+{
+    if (!m_edits.hasBase() || !m_view || !m_view->rigs())
+        return;
+    CameraRigs *rigs = m_view->rigs();
+    if (rigs->adoptNativeRigs())
+        showPreview(true, selectedLayerIds());
+    if (m_nativeUnreadable)
+        return; // which layers are whose is not known
+    // A committed rig whose camera is gone from After Effects (deleted or
+    // undone there) is pending again; a deleted rig whose layers are all gone
+    // has nothing left to delete.
+    const QMap<qint64, QStringList> tags = m_edits.aeLayerTags();
+    QStringList gone;
+    for (const QString &id : rigs->committedIds()) {
+        const QList<qint64> layers = aeLayersForRig(id);
+        const bool camera = std::any_of(layers.cbegin(), layers.cend(), [&](qint64 l) {
+            const QStringList t = tags.value(l);
+            return t.contains(QLatin1String("raf:part=camera")) && !t.contains(QLatin1String(kReplacedTag));
+        });
+        if (rigs->find(id) ? !camera : layers.isEmpty())
+            gone << id;
+    }
+    if (gone.isEmpty())
+        return;
+    qCInfo(lcScene, "rig sync: %d committed rig(s) have no camera layer in After Effects any more",
+           static_cast<int>(gone.size()));
+    rigs->forgetCommitted(gone);
+}
+
+void SceneViewModel::replaceNativeLayers(const QSet<qint64> &removed, const QMap<qint64, QStringList> &aeTags)
+{
+    QList<AeLayer> kept = m_edits.nativeLayers();
+    kept.removeIf([&](const AeLayer &l) { return removed.contains(l.id); });
+    m_edits.setNativeLayers(kept);
+    m_edits.setAeLayerTags(aeTags);
+    m_nativeMergeKey.clear();
+    flushNative();
+    emit undoChanged();
+}
+
+void SceneViewModel::linkUndoSteps(quint64 rigSerial, quint64 editSerial)
+{
+    if (rigSerial == 0 || editSerial == 0)
+        return;
+    m_undoLinks.append({rigSerial, editSerial});
+    if (m_undoLinks.size() > 200)
+        m_undoLinks.removeFirst();
+}
+
 void SceneViewModel::setNativeStore(const QString &directory)
 {
     flushNative();
@@ -3054,6 +3492,7 @@ void SceneViewModel::setNativeStore(const QString &directory)
     if (m_edits.hasBase()) {
         loadNative();
         showPreview(true, selectedLayerIds());
+        reconcileCommittedRigs();
     }
     emit nativeChanged();
 }
@@ -3232,15 +3671,35 @@ QString SceneViewModel::deleteSelected()
     for (const ObjectId id : m_scene.selection())
         if (const qint64 layer = m_objectForLayer.key(id, 0); layer != 0)
             layers << layer;
-    if (layers.isEmpty())
+    CameraRigs *rigs = m_view->rigs();
+    const QStringList rigIds = rigs->selectedRigs();
+    if (layers.isEmpty() && rigIds.isEmpty())
         return m_scene.selection().isEmpty() ? tr("Nothing is selected.")
                                              : tr("Only composition layers can be deleted.");
+    const auto deleteRigs = [&] {
+        const bool committed = std::any_of(rigIds.cbegin(), rigIds.cend(),
+                                           [&](const QString &id) { return rigs->isCommitted(id); });
+        const int n = rigs->deleteRigs(rigIds);
+        if (n > 0 && m_status)
+            m_status(committed ? tr("%n rig(s) deleted: the After Effects layers go with the next Commit (Ctrl+Z undoes).",
+                                    "", n)
+                               : tr("%n rig(s) deleted (Ctrl+Z undoes).", "", n));
+        return n > 0 ? rigs->lastUndoSerial() : 0;
+    };
+    if (layers.isEmpty()) {
+        deleteRigs();
+        return {};
+    }
     QList<qint64> deleted;
     const QString why = editNative(
         [&](sync::AeEditSession &s, sync::NativeRigWrite &) { return sync::deleteLayersWithRigs(s, layers, &deleted); },
         QString());
     if (!why.isEmpty())
         return tr("Not deleted: %1").arg(why);
+    if (!rigIds.isEmpty()) {
+        const quint64 editSerial = m_edits.lastUndoSerial();
+        linkUndoSteps(deleteRigs(), editSerial);
+    }
     const qsizetype inAe = std::count_if(deleted.cbegin(), deleted.cend(), [](qint64 id) { return id > 0; });
     if (m_status)
         m_status(inAe > 0 ? tr("%n layer(s) deleted: pending until Commit (Ctrl+Z undoes).", "", static_cast<int>(deleted.size()))
@@ -3285,6 +3744,7 @@ QString SceneViewModel::attachNative(const QString &uuid)
         return why;
     loadNative();
     showPreview(true, selectedLayerIds());
+    reconcileCommittedRigs();
     emit editsChanged();
     emit undoChanged();
     return {};

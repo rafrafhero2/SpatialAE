@@ -236,10 +236,16 @@ AeImportResult importAeComp(const AeCompSnapshot &snap)
                     {AeImportIssue::Severity::Info, l.id,
                      m.assetPath.isEmpty()
                          ? QStringLiteral("%1 is an AE 3D model layer; its geometry is not imported").arg(layerLabel(l))
-                         : QStringLiteral("%1 is an AE 3D model layer; the textured view shows its file at a fitted "
-                                          "size (not AE's scale or materials)")
-                               .arg(layerLabel(l))});
+                         : QStringLiteral("%1 is an AE 3D model layer; the textured view shows its file %2, "
+                                          "with RAF 3D's materials")
+                               .arg(layerLabel(l),
+                                    assets::isGltfFile(m.assetPath)
+                                        ? QStringLiteral("at 512 px per glTF unit (AE's size when Object Scale in its "
+                                                         "Model Settings is 1)")
+                                        : QStringLiteral("at a fitted size, not AE's"))});
             }
+            if (!m.assetPath.isEmpty())
+                m.box = assets::modelLocalBox(m.assetPath);
             data = m;
             break;
         }

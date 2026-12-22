@@ -6,13 +6,14 @@ import QtQuick.Controls
 // depth of field, an animation preset, the path's spline, and the way to
 // After Effects.
 //
-// A rig is RAF 3D's own camera: nothing here changes the scene or After
-// Effects. Values are those at the playhead (CameraRigs.rig()); every
-// change is one undo step (Ctrl+Z). A value with its stopwatch on is keyed:
-// changing it keys it at the playhead, as in After Effects; its keys show
-// in the Timeline and the Graph Editor. A rig made of layers reaches After
-// Effects with the main Commit, like any other edit (docs/decisions/0002,
-// D1). Only a Path rig (not made of layers yet) still uses Write Keys.
+// A rig is RAF 3D's own camera: inside RAF 3D it always lives as a single
+// unified rig layer (Scene panel + Timeline) with all its controls and
+// keyframes directly on that layer. Values are those at the playhead
+// (CameraRigs.rig()); every change is one undo step (Ctrl+Z). A value with
+// its stopwatch on is keyed: changing it keys it at the playhead, as in After
+// Effects; its keys show in the Timeline and the Graph Editor. Only when
+// committing to After Effects does the unified rig layer compile/expand into
+// the actual After Effects null hierarchy and camera.
 Column {
     id: root
 
@@ -31,9 +32,37 @@ Column {
     readonly property int pointIndex: rigs.editedPath === rigId ? rigs.editedPoint : -1
     readonly property var point: (path.points && pointIndex >= 0 && pointIndex < path.points.length)
                                  ? path.points[pointIndex] : null
-    // Where Write Keys takes the rig: a new two-node camera, or one of the comp's.
-    readonly property var aeTargets: [{ name: qsTr("New camera"), layerId: 0 }]
-        .concat(view.cameraChoices.filter(c => c.kind === "ae" && c.layerId > 0))
+    // Where Apply matches a rig's current pose onto an existing AE camera.
+    readonly property var aeTargets: view.cameraChoices.filter(c => c.kind === "ae" && c.layerId > 0)
+
+    // Throttled scrub state so low-end PCs never stutter while dragging numbers.
+    property string pendingScrubField: ""
+    property var pendingScrubValue: undefined
+    Timer {
+        id: scrubThrottle
+        interval: 33
+        onTriggered: {
+            if (root.pendingScrubField.length > 0 && root.pendingScrubValue !== undefined) {
+                const f = root.pendingScrubField
+                const v = root.pendingScrubValue
+                root.pendingScrubField = ""
+                root.pendingScrubValue = undefined
+                root.set(f, v)
+            }
+        }
+    }
+    function setThrottled(field, value) {
+        root.pendingScrubField = field
+        root.pendingScrubValue = value
+        if (!scrubThrottle.running)
+            scrubThrottle.start()
+    }
+    function flushScrub(field, value) {
+        scrubThrottle.stop()
+        root.pendingScrubField = ""
+        root.pendingScrubValue = undefined
+        root.set(field, value)
+    }
 
     readonly property real labelWidth: 74
     readonly property real keyWidth: 16   // the stopwatch column
@@ -109,21 +138,8 @@ Column {
             return
         }
         root.view.switchTo("rig:" + root.rigId)
-        const info = root.view.rigWriteInfo(root.rigId)
-        root.sceneModel.setTime(info.kind === "static" ? 0 : (info.first || 0))
+        root.sceneModel.setTime(root.rigs.rigStartTime(root.rigId))
         root.sceneModel.playing = true
-    }
-    // Write Keys: a path as one key per point; other animation only after
-    // the user agrees to one linear key per frame.
-    function writeKeys(bake) {
-        const target = root.aeTargets[aeTargetBox.currentIndex]
-        const r = root.view.writeRigToAeCamera(root.rigId, target.layerId, root.rig.name || "", replaceBox.checked, bake)
-        if (r.needsBake && !bake) {
-            bakeDialog.text = r.message
-            bakeDialog.open()
-            return
-        }
-        root.tell(r.message, !r.ok)
     }
 
     onRigIdChanged: {
@@ -252,10 +268,10 @@ Column {
                     step: paramRow.step
                     minimum: paramRow.minimum
                     maximum: paramRow.maximum
-                    onCommitted: v => root.set(modelData, v)
-                    onScrubbed: d => root.set(modelData, startValue + d)
-                    onScrubFinished: d => root.set(modelData, startValue + d)
-                    onScrubCanceled: root.set(modelData, startValue)
+                    onCommitted: v => root.flushScrub(modelData, v)
+                    onScrubbed: d => root.setThrottled(modelData, startValue + d)
+                    onScrubFinished: d => root.flushScrub(modelData, startValue + d)
+                    onScrubCanceled: root.flushScrub(modelData, startValue)
                     onScrubStarted: startValue = value
                     property real startValue: 0
                 }
@@ -276,6 +292,87 @@ Column {
             param: paramRow.param
             label: paramRow.label
             keyAtTime: !!paramRow.info.keyAtTime
+        }
+    }
+
+    // AE-style multi-revolution rotation row (Revolutions x Degrees).
+    component RotationParamRow: Item {
+        id: rotRow
+        property string label
+        property string param
+        property string field
+        property int decimals: 1
+        property real degStep: 1
+        property string toolTip
+        readonly property var info: root.paramInfo(rotRow.param)
+        readonly property bool keyed: rotRow.param.length > 0 && !!rotRow.info.animated
+        property real startTotal: 0
+        width: root.width
+        height: 24
+
+        Item {
+            width: root.keyWidth
+            height: parent.height
+            visible: rotRow.param.length > 0
+            Icon {
+                anchors.centerIn: parent
+                name: "stopwatch"
+                size: 14
+                color: rotRow.keyed ? Theme.keyframeAnimated
+                     : rotWatchMouse.containsMouse ? Theme.textPrimary : Theme.textDisabled
+            }
+            MouseArea {
+                id: rotWatchMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                onClicked: root.report(root.rigs.setRigAnimated(root.rigId, rotRow.param, !rotRow.keyed))
+                ToolTip.visible: containsMouse
+                ToolTip.delay: 500
+                ToolTip.text: rotRow.keyed
+                              ? qsTr("Stop animating %1: its %n key(s) go and it keeps its value at the playhead (Ctrl+Z brings them back)",
+                                     "", rotRow.info.keyCount || 0).arg(rotRow.label)
+                              : qsTr("Animate %1: keys it at the playhead; changing it at other times keys it there").arg(rotRow.label)
+            }
+        }
+        Text {
+            x: root.keyWidth + 2
+            anchors.verticalCenter: parent.verticalCenter
+            width: root.labelWidth - 2
+            text: rotRow.label
+            elide: Text.ElideRight
+            color: rotRow.keyed ? Theme.textPrimary : Theme.textSecondary
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fontSizeSm
+            MouseArea {
+                id: rotLabelMouse
+                anchors.fill: parent
+                hoverEnabled: rotRow.toolTip.length > 0
+                acceptedButtons: Qt.NoButton
+            }
+            ToolTip.visible: rotLabelMouse.containsMouse
+            ToolTip.delay: 600
+            ToolTip.text: rotRow.toolTip
+        }
+        RotationField {
+            x: root.keyWidth + root.labelWidth
+            anchors.verticalCenter: parent.verticalCenter
+            width: root.width - root.keyWidth - root.labelWidth - root.navWidth - Theme.spacingXxs
+            value: root.valueOf(rotRow.field)
+            decimals: rotRow.decimals
+            degStep: rotRow.degStep
+            onCommitted: total => root.flushScrub(rotRow.field, total)
+            onScrubStarted: rotRow.startTotal = root.valueOf(rotRow.field)
+            onScrubbed: total => root.setThrottled(rotRow.field, total)
+            onScrubFinished: total => root.flushScrub(rotRow.field, total)
+            onScrubCanceled: root.flushScrub(rotRow.field, rotRow.startTotal)
+        }
+        KeyNav {
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            visible: rotRow.keyed
+            param: rotRow.param
+            label: rotRow.label
+            keyAtTime: !!rotRow.info.keyAtTime
         }
     }
 
@@ -587,7 +684,7 @@ Column {
         ComboBox {
             id: presetBox
             anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - amountField.width - durationField.width - applyPresetButton.width - Theme.spacingXxs * 3
+            width: parent.width - amountField.width - applyPresetButton.width - Theme.spacingXxs * 2
             height: 24
             model: root.rigs.pathPresets
             textRole: "name"
@@ -600,7 +697,7 @@ Column {
         NumberField {
             id: amountField
             anchors.verticalCenter: parent.verticalCenter
-            width: 46
+            width: 52
             decimals: 0
             step: presetBox.currentValue === "orbit" ? 1 : 5
             value: root.rigs.rigPresetAmount(root.rigId, presetBox.currentValue || "dollyIn")
@@ -614,37 +711,19 @@ Column {
             ToolTip.text: presetBox.currentIndex >= 0 && presetBox.currentIndex < root.rigs.pathPresets.length
                           ? root.rigs.pathPresets[presetBox.currentIndex].amountLabel : ""
         }
-        NumberField {
-            id: durationField
-            anchors.verticalCenter: parent.verticalCenter
-            width: 40
-            decimals: 1
-            step: 0.1
-            minimum: 0.1
-            value: root.isPath && root.path.duration > 0 ? root.path.duration : 5
-            onCommitted: v => value = Math.max(0.1, v)
-            onScrubbed: d => value = Math.max(0.1, startValue + d)
-            onScrubFinished: d => value = Math.max(0.1, startValue + d)
-            onScrubStarted: startValue = value
-            property real startValue: 0
-            ToolTip.visible: hovered
-            ToolTip.delay: 600
-            ToolTip.text: qsTr("Duration (seconds)")
-        }
         ToolbarButton {
             id: applyPresetButton
             anchors.verticalCenter: parent.verticalCenter
             text: qsTr("Apply")
             toolTipText: root.isPath
-                         ? qsTr("Replace the path with the preset's, from where it starts (Ctrl+Z undoes it). Preview plays it.")
-                         : qsTr("Give the rig this motion path from where it is at the playhead: it becomes a Motion Path rig "
-                                + "(Ctrl+Z undoes it). Preview plays it; nothing reaches After Effects.")
+                         ? qsTr("Replace the path with the preset's keyframes (freely movable on the timeline; Ctrl+Z undoes it).")
+                         : qsTr("Apply this animation preset directly onto this unified rig layer (freely movable keyframes; Ctrl+Z undoes it).")
             onClicked: {
-                const why = root.rigs.applyRigPreset(root.rigId, presetBox.currentValue, amountField.value, durationField.value)
+                const why = root.rigs.applyRigPreset(root.rigId, presetBox.currentValue, amountField.value, 5.0)
                 if (why.length > 0)
                     root.report(why)
                 else
-                    root.tell(qsTr("Preset applied: Preview plays it. Nothing reaches After Effects until Write Keys and Commit."), false)
+                    root.tell(qsTr("Preset applied: move any keyframe or trim the rig bar on the timeline. Commit expands it into After Effects."), false)
             }
         }
     }
@@ -738,39 +817,33 @@ Column {
         fields: ["positionX", "positionY", "positionZ"]
         unit: qsTr("px")
     }
-    ParamRow {
+    RotationParamRow {
         visible: root.mode === "free" && !root.rig.lookAt
         label: qsTr("Pan")
         param: "pan"
-        fields: ["pan"]
-        unit: "\u00b0"
+        field: "pan"
+        toolTip: qsTr("Orientation yaw: revolutions \u00d7 degrees")
     }
-    ParamRow {
+    RotationParamRow {
         visible: root.mode === "free" && !root.rig.lookAt
         label: qsTr("Tilt")
         param: "tilt"
-        fields: ["tilt"]
-        unit: "\u00b0"
-        minimum: -89.9
-        maximum: 89.9
+        field: "tilt"
+        toolTip: qsTr("Orientation pitch: revolutions \u00d7 degrees")
     }
-    ParamRow {
+    RotationParamRow {
         visible: root.mode === "orbit" || root.mode === "advanced"
         label: qsTr("Azimuth")
         param: "azimuth"
-        fields: ["azimuth"]
-        unit: "\u00b0"
-        toolTip: qsTr("Orbit: the angle around the target")
+        field: "azimuth"
+        toolTip: qsTr("Orbit angle around the target (revolutions \u00d7 degrees)")
     }
-    ParamRow {
+    RotationParamRow {
         visible: root.mode === "orbit" || root.mode === "advanced"
         label: qsTr("Elevation")
         param: "elevation"
-        fields: ["elevation"]
-        unit: "\u00b0"
-        minimum: -89.9
-        maximum: 89.9
-        toolTip: qsTr("Orbit: the angle above the target")
+        field: "elevation"
+        toolTip: qsTr("Orbit angle above the target (revolutions \u00d7 degrees)")
     }
     ParamRow {
         visible: root.mode === "orbit" || root.mode === "advanced"
@@ -795,28 +868,26 @@ Column {
         fields: ["pedestal"]
         unit: qsTr("px")
     }
-    ParamRow {
+    RotationParamRow {
         visible: root.mode === "advanced"
         label: qsTr("Head pan")
         param: "headPan"
-        fields: ["headPan"]
-        unit: "\u00b0"
+        field: "headPan"
+        toolTip: qsTr("Head yaw away from target (revolutions \u00d7 degrees)")
     }
-    ParamRow {
+    RotationParamRow {
         visible: root.mode === "advanced"
         label: qsTr("Head tilt")
         param: "headTilt"
-        fields: ["headTilt"]
-        unit: "\u00b0"
-        minimum: -89.9
-        maximum: 89.9
+        field: "headTilt"
+        toolTip: qsTr("Head pitch away from target (revolutions \u00d7 degrees)")
     }
-    ParamRow {
+    RotationParamRow {
         visible: !root.isPath
         label: qsTr("Roll")
         param: "roll"
-        fields: ["roll"]
-        unit: "\u00b0"
+        field: "roll"
+        toolTip: qsTr("Camera roll about view axis (revolutions \u00d7 degrees)")
     }
     ParamRow {
         visible: root.mode === "free"
@@ -843,54 +914,13 @@ Column {
         toolTip: qsTr("Where the camera is along the path. Without keys the camera follows the path's own timing; "
                       + "with keys (stopwatch) it is where Progress says, so you can hold, reverse or retime it.")
     }
-    Row {
-        visible: root.isPath
-        x: root.keyWidth
-        spacing: Theme.spacingXs
-        height: 24
-        Text {
-            anchors.verticalCenter: parent.verticalCenter
-            width: root.labelWidth
-            text: qsTr("Span")
-            color: Theme.textSecondary
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.fontSizeSm
-        }
-        Text {
-            anchors.verticalCenter: parent.verticalCenter
-            text: root.sceneModel.timecodeAt(root.path.start || 0) + " \u2013 "
-                  + root.sceneModel.timecodeAt(root.path.end || 0)
-            color: Theme.textPrimary
-            font.family: Theme.monoFamily
-            font.pixelSize: Theme.fontSizeSm
-        }
-    }
-    PathRow {
-        visible: root.isPath
-        label: qsTr("Start")
-        fields: ["start"]
-        unit: qsTr("s")
-        decimals: 2
-        step: 0.04
-        minimum: 0
-    }
-    PathRow {
-        visible: root.isPath
-        label: qsTr("Duration")
-        fields: ["duration"]
-        unit: qsTr("s")
-        decimals: 2
-        step: 0.04
-        minimum: 0.04
-    }
     ChoiceRow {
         visible: root.isPath
-        label: qsTr("Speed")
-        choices: [{ value: "constantSpeed", label: qsTr("Constant speed") },
-                  { value: "manual", label: qsTr("Point times") }]
+        label: qsTr("Timing")
+        choices: [{ value: "manual", label: qsTr("Free keyframes") },
+                  { value: "constantSpeed", label: qsTr("Constant speed") }]
         current: root.path.timing || ""
-        toolTip: qsTr("Constant speed: the points' times follow from the path's length. Point times: each "
-                      + "point's own time (dragging its key in the timeline sets it).")
+        toolTip: qsTr("Free keyframes: drag every keyframe independently on the timeline. Constant speed: spaces keys by path length.")
         onChosen: v => root.setPath("timing", v)
     }
     PathRow {
@@ -1123,21 +1153,19 @@ Column {
     // --- After Effects ---------------------------------------------------------------
     SectionTitle { text: qsTr("After Effects") }
     Hint {
-        visible: !!root.rig.native
-        text: root.sceneModel.commitCount > 0
-              ? qsTr("Every change to this rig is pending: Commit writes the rig's layers, values and keys to After "
-                     + "Effects as one undo step.")
-              : qsTr("This rig is in After Effects. Changes are pending until Commit.")
+        text: root.rig.committedToAe
+              ? qsTr("Synced to After Effects. Generated AE camera/null layers stay hidden inside RAF 3D; editing this rig marks it ready to re-commit and replace them.")
+              : qsTr("Single unified rig layer inside RAF 3D. Trim its in/out bar or move keyframes freely in the Timeline; Commit compiles and expands it into the After Effects null hierarchy and camera as one undo step.")
     }
     Row {
-        visible: !root.rig.native
+        visible: root.aeTargets.length > 0
         x: root.keyWidth
         width: root.width - root.keyWidth
         spacing: Theme.spacingXs
         ComboBox {
             id: aeTargetBox
             anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - writeButton.width - applyButton.width - Theme.spacingXs * 2
+            width: parent.width - applyButton.width - Theme.spacingXs
             height: 24
             model: root.aeTargets
             textRole: "name"
@@ -1145,42 +1173,16 @@ Column {
             font.pixelSize: Theme.fontSizeSm
         }
         ToolbarButton {
-            id: writeButton
-            anchors.verticalCenter: parent.verticalCenter
-            text: qsTr("Write Keys")
-            primary: true
-            enabled: aeTargetBox.currentIndex >= 0 && aeTargetBox.currentIndex < root.aeTargets.length
-                     && (root.isPath || !!root.rig.animated)
-            toolTipText: root.isPath && !(root.params.progress && root.params.progress.animated)
-                         ? qsTr("Key the path on the camera: one Position and Point of Interest key per point, with the "
-                                + "path's handles and timing, so After Effects plays exactly the preview. Pending: "
-                                + "Commit writes them; Ctrl+Z undoes them.")
-                         : qsTr("Key the rig's animation on the camera as one linear key per frame over its keys (you "
-                                + "are asked first). Pending: Commit writes them; Ctrl+Z undoes them.")
-            onClicked: root.writeKeys(false)
-        }
-        ToolbarButton {
             id: applyButton
             anchors.verticalCenter: parent.verticalCenter
-            text: qsTr("Apply")
-            enabled: aeTargetBox.currentIndex > 0 && aeTargetBox.currentIndex < root.aeTargets.length
-            toolTipText: qsTr("Set this After Effects camera to what the rig sees at the playhead: Position, Point of "
-                              + "Interest, X/Y/Z Rotation and Zoom, as pending edits (keyed at the playhead where the "
-                              + "camera is keyed). Commit writes them; Ctrl+Z undoes them.")
+            text: qsTr("Apply Pose")
+            enabled: aeTargetBox.currentIndex >= 0 && aeTargetBox.currentIndex < root.aeTargets.length
+            toolTipText: qsTr("Match the selected After Effects camera to what this rig sees at the playhead, as pending edits.")
             onClicked: {
                 const r = root.view.applyRigToAeCamera(root.rigId, root.aeTargets[aeTargetBox.currentIndex].layerId)
                 root.tell(r.message, !r.ok)
             }
         }
-    }
-    Check {
-        id: replaceBox
-        visible: !root.rig.native
-        text: qsTr("Replace keys in the rig's range")
-        ToolTip.visible: hovered
-        ToolTip.delay: 500
-        ToolTip.text: qsTr("Off: a camera with keys in the range is refused, so its animation is never lost by "
-                           + "accident. Keys outside the range always stay.")
     }
 
     Hint {
@@ -1193,28 +1195,6 @@ Column {
                ? qsTr("Alt+drag circles the target \u00b7 Middle-drag moves the target \u00b7 Wheel changes the distance. ")
                : qsTr("Alt+drag swings the boom \u00b7 Ctrl+Alt+drag turns the head \u00b7 Middle-drag trucks and pedestals. "))
               + qsTr("While looking through it, steering a keyed value keys it at the playhead. Keys: Timeline "
-                     + "(twirl the rig open), F9 eases them, Shift+F3 opens the Graph Editor.")
-    }
-
-    // Writing a non-path animation flattens its eases into per-frame keys:
-    // asked first, every time.
-    Dialog {
-        id: bakeDialog
-        property alias text: bakeText.text
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: Math.min(420, parent ? parent.width - 40 : 420)
-        modal: true
-        title: qsTr("Write one key per frame?")
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        Text {
-            id: bakeText
-            width: bakeDialog.availableWidth
-            wrapMode: Text.Wrap
-            color: Theme.textPrimary
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.fontSizeMd
-        }
-        onAccepted: root.writeKeys(true)
+                     + "(twirl the rig open), Shift+C / Shift+V copies/pastes ease, F9 eases them, Shift+F3 opens the Graph Editor.")
     }
 }

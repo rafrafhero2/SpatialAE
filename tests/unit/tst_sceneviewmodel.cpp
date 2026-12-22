@@ -359,50 +359,38 @@ private slots:
         QVERIFY(path);
         const raf3d::camera::PathKeys keys = rigs->keysOf(*path);
 
-        // A new camera: created at the commit, keyed like the preview.
-        QVariantMap r = view->applyPathToAeCamera(id, 0, QStringLiteral("Path Cam"), false);
-        QVERIFY2(r.value(QStringLiteral("ok")).toBool(), qPrintable(r.value(QStringLiteral("message")).toString()));
-        const qint64 newCam = r.value(QStringLiteral("cameraId")).toLongLong();
-        QVERIFY(newCam < 0);
-        QCOMPARE(keysOf(model, newCam).size(), keys.position.size());
-        const double mid = (keys.start() + keys.end()) / 2.0;
-        model.setTime(mid);
-        const auto pose = raf3d::camera::samplePath(keys, mid);
-        QList<double> pos;
-        for (const raf3d::sync::AeLayer &l : model.shownComp().layers)
-            if (l.id == newCam)
-                pos = l.position.value;
-        QCOMPARE(pos.size(), 3);
-        const std::array<double, 3> want{pose.position.x, pose.position.y, pose.position.z};
-        for (int i = 0; i < 3; ++i)
-            QVERIFY2(std::abs(pos[i] - want[i]) < 0.05, qPrintable(QStringLiteral("%1: %2 vs %3").arg(i).arg(pos[i]).arg(want[i])));
-        const QJsonArray ops = model.edits().plan(QStringLiteral("test")).params.value(QStringLiteral("ops")).toArray();
+        // Unified Path/Preset rig stays a single layer in RAF 3D with manual timing (no fixed duration)
+        // and expands into a two-node AE camera only at commit time.
+        QCOMPARE(path->timing, raf3d::camera::PathTiming::Manual);
+        QVERIFY(model.commitCount() >= 1);
+        QVERIFY(rigs->movePathPoint(id, 1, 2.8).isEmpty());
+        QVERIFY(std::abs(rigs->keysOf(*rigs->findPath(id)).end() - 2.8) < 0.05);
+        // Trim bar in/out points independently of keyframes.
+        QCOMPARE(rigs->setRigSpan(id, 0.5, 4.0), QString());
+        QVERIFY(std::abs(rigs->rig(id).value(QStringLiteral("inPoint")).toDouble() - 0.5) < 1e-6);
+        QVERIFY(std::abs(rigs->rig(id).value(QStringLiteral("outPoint")).toDouble() - 4.0) < 1e-6);
+        // Shift rig bar + keyframes.
+        QCOMPARE(rigs->shiftRig(id, 0.5), QString());
+        QVERIFY(std::abs(rigs->rig(id).value(QStringLiteral("inPoint")).toDouble() - 1.0) < 1e-6);
+        QVERIFY(std::abs(rigs->rig(id).value(QStringLiteral("outPoint")).toDouble() - 4.5) < 1e-6);
+        // RAF 3D's timeline layer stack stays clean (no exploded null stack).
+        QCOMPARE(model.timeline().value(QStringLiteral("tracks")).toList().size(), 17);
+        // Commit expands unified rig cleanly via expandRigForCommit.
+        raf3d::sync::AeEditSession expanded = model.edits();
+        qint64 tempId = raf3d::sync::kAeNativeIdMax - 10000;
+        raf3d::sync::NativeRigWrite w;
+        w.frameDuration = expanded.base().comp.frameDurationExact;
+        w.now = expanded.base().comp.currentTimeExact;
+        w.nextId = &tempId;
+        const QString expWhy = raf3d::sync::expandRigForCommit(
+            expanded, *rigs->find(id), rigs->targetPoint(*rigs->find(id)), rigs->compFrame(), w, rigs->pathContext());
+        QVERIFY2(expWhy.isEmpty(), qPrintable(expWhy));
+        const QJsonArray ops = expanded.plan(QStringLiteral("test")).params.value(QStringLiteral("ops")).toArray();
         QCOMPARE(ops.first().toObject().value(QStringLiteral("op")).toString(), QStringLiteral("createLayer"));
         bool tangents = false;
         for (const QJsonValue &op : ops)
             tangents = tangents || op.toObject().contains(QStringLiteral("inTangent"));
         QVERIFY(tangents);
-        model.undoEdit();
-        QCOMPARE(model.timeline().value(QStringLiteral("tracks")).toList().size(), 17);
-
-        // An existing camera with a key in the path's range: refused unless
-        // replacing is chosen; then that key goes and the path's keys come.
-        constexpr qint64 kCamera = 42;
-        const qint64 cam = objectOf(model, kCamera);
-        model.setTime(2.0);
-        QCOMPARE(model.toggleKeyAtCurrentTime(cam, QStringLiteral("position"), -1), QString());
-        r = view->applyPathToAeCamera(id, kCamera, QString(), false);
-        QVERIFY(!r.value(QStringLiteral("ok")).toBool());
-        QVERIFY2(r.value(QStringLiteral("message")).toString().contains(QStringLiteral("already has keys")),
-                 qPrintable(r.value(QStringLiteral("message")).toString()));
-        r = view->applyPathToAeCamera(id, kCamera, QString(), true);
-        QVERIFY2(r.value(QStringLiteral("ok")).toBool(), qPrintable(r.value(QStringLiteral("message")).toString()));
-        QCOMPARE(keysOf(model, kCamera).size(), keys.position.size());
-
-        // A one-node camera is refused.
-        r = view->applyPathToAeCamera(id, 41, QString(), true);
-        QVERIFY(!r.value(QStringLiteral("ok")).toBool());
-        QVERIFY(r.value(QStringLiteral("message")).toString().contains(QStringLiteral("one-node")));
     }
 
     void cameraPathPreviewAndEditing()
@@ -586,15 +574,40 @@ private slots:
         model.undoEdit();
         QCOMPARE(rigs->rigKeys(id, QStringLiteral("azimuth")), before);
 
-        // Writing the keyed rig to After Effects needs consent to bake.
-        QVariantMap w = view->writeRigToAeCamera(id, 0, QStringLiteral("Baked"), false, false);
-        QVERIFY(!w.value(QStringLiteral("ok")).toBool());
-        QVERIFY(w.value(QStringLiteral("needsBake")).toBool());
-        w = view->writeRigToAeCamera(id, 0, QStringLiteral("Baked"), false, true);
-        QVERIFY2(w.value(QStringLiteral("ok")).toBool(), qPrintable(w.value(QStringLiteral("message")).toString()));
-        QCOMPARE(keysOf(model, w.value(QStringLiteral("cameraId")).toLongLong()).size(), 61); // 0 to 2.4 s at 25 fps
-        model.undoEdit();
-        QCOMPARE(model.editCount(), 0);
+        // Multi-handle drag across two properties (azimuth + roll) moves both together.
+        const QString roll = QStringLiteral("R|%1|roll").arg(id);
+        model.setTime(0.0);
+        QCOMPARE(rigs->setRigAnimated(id, QStringLiteral("roll"), true), QString());
+        model.setTime(0.0);
+        QCOMPARE(rigs->setRigValue(id, QStringLiteral("roll"), 0.0), QString());
+        model.setTime(2.4);
+        QCOMPARE(rigs->setRigValue(id, QStringLiteral("roll"), 90.0), QString());
+        keys->selectAt(azimuth, 2.4, QStringLiteral("replace"));
+        keys->selectAt(roll, 2.4, QStringLiteral("add"));
+        const QString azKey = QStringLiteral("%1@2.400000").arg(azimuth);
+        const QString rollKey = QStringLiteral("%1@2.400000").arg(roll);
+        const QVariantList multiHandles{
+            QVariantMap{{QStringLiteral("keyId"), azKey}, {QStringLiteral("side"), QStringLiteral("in")}, {QStringLiteral("dimension"), 0}},
+            QVariantMap{{QStringLiteral("keyId"), rollKey}, {QStringLiteral("side"), QStringLiteral("in")}, {QStringLiteral("dimension"), 0}}
+        };
+        QVERIFY(keys->beginMultiHandleDrag(multiHandles, azKey, QStringLiteral("in"), 0, QStringLiteral("value")));
+        const QVariantMap mr = keys->dragHandles(azKey, QStringLiteral("in"), 0, QStringLiteral("value"),
+                                                 1.2, 0.0, QStringLiteral("influence"), false);
+        QVERIFY(mr.value(QStringLiteral("ok")).toBool());
+        QCOMPARE(mr.value(QStringLiteral("count")).toInt(), 2);
+        keys->endHandleDrag();
+        const double azInf = rigs->rigKeys(id, QStringLiteral("azimuth")).back().inEase.front().influence;
+        const double rollInf = rigs->rigKeys(id, QStringLiteral("roll")).back().inEase.front().influence;
+        QVERIFY(std::abs(azInf - 50.0) < 1e-3);
+        QVERIFY(std::abs(rollInf - 50.0) < 1e-3);
+
+        // Copy / Paste Ease across properties.
+        keys->selectAt(azimuth, 2.4, QStringLiteral("replace"));
+        QCOMPARE(keys->copyEase(), QString());
+        QVERIFY(keys->canPasteEase());
+        keys->selectAt(roll, 0.0, QStringLiteral("replace"));
+        QCOMPARE(keys->pasteEase(), QString());
+        QVERIFY(std::abs(rigs->rigKeys(id, QStringLiteral("roll")).front().inEase.front().influence - azInf) < 1e-3);
 
         // Stopwatch off: the keys go, the value at the playhead stays.
         model.setTime(1.0);
@@ -1044,7 +1057,8 @@ private slots:
         const QString orbitRig = ids[1];
         QVERIFY(view.switchTo(QStringLiteral("rig:") + orbitRig));
         QCOMPARE(view.rigs()->setRigValue(orbitRig, QStringLiteral("elevation"), 400), QString());
-        QCOMPARE(view.rigs()->rig(orbitRig).value(QStringLiteral("elevation")).toDouble(), 89.9);
+        QCOMPARE(view.rigs()->rig(orbitRig).value(QStringLiteral("elevation")).toDouble(), 400.0); // more than a turn
+        QCOMPARE(view.rigs()->setRigValue(orbitRig, QStringLiteral("elevation"), 30), QString());
         QCOMPARE(view.rigs()->setRigValue(orbitRig, QStringLiteral("focalLength"), 50), QString());
         QVERIFY(std::abs(view.rigs()->rig(orbitRig).value(QStringLiteral("focalLength")).toDouble() - 50) < 1e-6);
         QVERIFY(!view.rigs()->setRigValue(orbitRig, QStringLiteral("nonsense"), 1).isEmpty());
@@ -1286,7 +1300,9 @@ private slots:
         model.setNativeStore(native);
         view.setCameraStorage(file);
         QVERIFY(model.loadAeComp(withKeyframes()));
-        QTRY_VERIFY(rigs.isNative(orbit.id)); // moved after the read was shown
+        QCoreApplication::processEvents();
+        // Unified rigs stay single layers inside RAF 3D (never expanded into native stacks on load).
+        QVERIFY(!rigs.isNative(orbit.id));
         QVERIFY(!rigs.isNative(path.id));
         QCOMPARE(rigs.setup().rigs.size(), 2);
         const QVariantMap moved = rigs.rig(orbit.id);
@@ -1295,28 +1311,8 @@ private slots:
         QVERIFY(std::abs(moved.value(QStringLiteral("distance")).toDouble() - 1800.0) < 1e-6);
         QVERIFY(std::abs(moved.value(QStringLiteral("zoom")).toDouble() - 1500.0) < 1e-6);
         QCOMPARE(model.editCount(), 0);
-        QVERIFY(!model.canUndoEdit()); // a one-time move, not an undo step
-        QVERIFY(QFile::exists(dir.filePath(QStringLiteral("cameras.v2-backup.json"))));
-        // cameras.json keeps only the Path rig; the store has the layers.
-        {
-            QFile f(file);
-            QVERIFY(f.open(QIODevice::ReadOnly));
-            const QJsonObject comp =
-                QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("comps")).toObject().value(key).toObject();
-            const raf3d::camera::CameraSetupParse kept = raf3d::camera::cameraSetupFromJson(comp);
-            QCOMPARE(kept.setup.rigs.size(), 1);
-            QCOMPARE(kept.setup.rigs[0].id, path.id);
-        }
-        QCOMPARE(QDir(native).entryList({QStringLiteral("*.json")}, QDir::Files).size(), 1);
 
-        // The camera layer opens its rig (Scene panel double-click).
-        const raf3d::sync::NativeRig *n = rigs.nativeRig(orbit.id);
-        QVERIFY(n);
-        const qint64 camObject = static_cast<qint64>(model.objectForLayer(n->cameraLayer()).value);
-        QCOMPARE(model.rigOfObject(camObject), orbit.id);
-        QVERIFY(model.rigOfObject(objectOf(model, kCardA)).isEmpty());
-
-        // Undo and redo of a rig change.
+        // Undo and redo of a unified rig change.
         QCOMPARE(rigs.setRigValue(orbit.id, QStringLiteral("azimuth"), 75.0), QString());
         QVERIFY(model.canUndoEdit());
         QVERIFY(!model.canRedoEdit());
@@ -1326,15 +1322,15 @@ private slots:
         model.redoEdit();
         QVERIFY(std::abs(rigs.rig(orbit.id).value(QStringLiteral("azimuth")).toDouble() - 75.0) < 1e-6);
         QVERIFY(!model.canRedoEdit());
-        QCOMPARE(model.editCount(), 0); // RAF 3D's own layers are no AE edits
+        QCOMPARE(model.editCount(), 0); // unified rigs are not raw AE edits
 
-        // A stopwatch on a native rig keys its layer.
+        // A stopwatch on a unified rig keys it directly.
         QCOMPARE(rigs.toggleRigKey(orbit.id, QStringLiteral("azimuth")), QString());
         QCOMPARE(rigs.rigKeys(orbit.id, QStringLiteral("azimuth")).size(), 1);
         model.undoEdit();
         QCOMPARE(rigs.rigKeys(orbit.id, QStringLiteral("azimuth")).size(), 0);
 
-        // Another session finds the moved rig, and cameras.json is not moved again.
+        // Another session reloads both unified rigs intact.
         model.flushNative();
         rigs.flush();
         SceneViewModel again(nullptr);
@@ -1342,9 +1338,140 @@ private slots:
         again.view()->setCameraStorage(file);
         QVERIFY(again.loadAeComp(withKeyframes()));
         QCoreApplication::processEvents();
-        QVERIFY(again.view()->rigs()->isNative(orbit.id));
+        QVERIFY(!again.view()->rigs()->isNative(orbit.id));
         QCOMPARE(again.view()->rigs()->setup().rigs.size(), 2);
         QVERIFY(std::abs(again.view()->rigs()->rig(orbit.id).value(QStringLiteral("azimuth")).toDouble() - 75.0) < 1e-6);
+    }
+
+    void committedRigKeepsSingleEditableTrackAndHidesBakedAeLayers()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("cameras.json"));
+        const QString nativeDir = dir.filePath(QStringLiteral("native"));
+
+        // Clone a real null and camera from the captured fixture so every AE field is valid.
+        QJsonObject base = withKeyframes();
+        QJsonArray layers = base.value(QStringLiteral("layers")).toArray();
+        QJsonObject nullTemplate, camTemplate;
+        for (const QJsonValue &lv : std::as_const(layers)) {
+            const QJsonObject lo = lv.toObject();
+            const QString t = lo.value(QStringLiteral("objectType")).toString();
+            const QJsonArray f = lo.value(QStringLiteral("flags")).toArray();
+            if (nullTemplate.isEmpty() && f.contains(QStringLiteral("null")))
+                nullTemplate = lo;
+            if (camTemplate.isEmpty() && t == QLatin1String("camera"))
+                camTemplate = lo;
+        }
+        QVERIFY(!nullTemplate.isEmpty());
+        QVERIFY(!camTemplate.isEmpty());
+        auto cloneLayer = [](QJsonObject tmpl, qint64 id, const QString &name, int index, qint64 parentId) {
+            tmpl.insert(QStringLiteral("id"), static_cast<double>(id));
+            tmpl.insert(QStringLiteral("index"), index);
+            tmpl.insert(QStringLiteral("name"), name);
+            tmpl.insert(QStringLiteral("parentId"), static_cast<double>(parentId));
+            return tmpl;
+        };
+        const int baseCount = static_cast<int>(layers.size());
+        constexpr qint64 kBakedRoot = 9001;
+        constexpr qint64 kBakedAz = 9002;
+        constexpr qint64 kBakedEl = 9003;
+        constexpr qint64 kBakedCam = 9004;
+        layers.append(cloneLayer(nullTemplate, kBakedRoot, QStringLiteral("Hero Orbit Root"), baseCount, 0));
+        layers.append(cloneLayer(nullTemplate, kBakedAz, QStringLiteral("Hero Orbit Azimuth"), baseCount + 1, kBakedRoot));
+        layers.append(cloneLayer(nullTemplate, kBakedEl, QStringLiteral("Hero Orbit Elevation"), baseCount + 2, kBakedAz));
+        layers.append(cloneLayer(camTemplate, kBakedCam, QStringLiteral("Hero Orbit"), baseCount + 3, kBakedEl));
+        base.insert(QStringLiteral("layers"), layers);
+        QJsonObject compObj = base.value(QStringLiteral("comp")).toObject();
+        compObj.insert(QStringLiteral("layerCount"), layers.size());
+        base.insert(QStringLiteral("comp"), compObj);
+
+        const int ordinaryLayerCount = baseCount;
+
+        // First load once to compute the comp storage key and fingerprint.
+        QString key;
+        raf3d::sync::NativeCompFingerprint fp;
+        {
+            SceneViewModel probe(nullptr);
+            probe.view()->setCameraStorage(file);
+            QVERIFY(probe.loadAeComp(base));
+            key = probe.view()->rigs()->comp();
+            fp = raf3d::sync::NativeCompFingerprint::of(probe.editSession().base().comp);
+        }
+
+        // Persist a unified committed rig with keyframes in cameras.json.
+        raf3d::camera::CameraRig rig;
+        rig.id = QStringLiteral("{bbbbbbbb-0000-4000-8000-000000000001}");
+        rig.name = QStringLiteral("Hero Orbit");
+        rig.mode = raf3d::camera::RigMode::Orbit;
+        rig.target = {0, {960.0, 540.0, 0.0}};
+        rig.azimuth = 15.0;
+        rig.elevation = 10.0;
+        rig.distance = 1800.0;
+        rig.zoom = 1500.0;
+        rig.inPoint = 0.5;
+        rig.outPoint = 4.0;
+        raf3d::anim::Keyframe k0, k1;
+        k0.time = 0.5; k0.value = raf3d::anim::Value::scalar(0.0);
+        k1.time = 2.5; k1.value = raf3d::anim::Value::scalar(90.0);
+        QCOMPARE(raf3d::camera::setRigKeys(rig, u"azimuth", {k0, k1}), QString());
+        raf3d::camera::CameraSetup setup;
+        setup.rigs << rig;
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QJsonObject saved = raf3d::camera::cameraSetupToJson(setup);
+            saved.insert(QStringLiteral("committed"), raf3d::camera::cameraSetupToJson(setup)); // as committed
+            const QJsonObject comps{{key, saved}};
+            f.write(QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("comps"), comps}}).toJson());
+        }
+
+        // Persist the baked-output tags for the 4 AE layers in NativeStore.
+        raf3d::sync::NativeStore store(nativeDir);
+        raf3d::sync::NativeCompData nData;
+        nData.uuid = raf3d::sync::NativeStore::newUuid();
+        nData.fingerprint = fp;
+        nData.aeTags.insert(kBakedRoot, {QStringLiteral("raf:rig=") + rig.id, QStringLiteral("raf:part=root"), QString::fromLatin1(raf3d::sync::kBakedOutputTag)});
+        nData.aeTags.insert(kBakedAz, {QStringLiteral("raf:rig=") + rig.id, QStringLiteral("raf:part=azimuth"), QString::fromLatin1(raf3d::sync::kBakedOutputTag)});
+        nData.aeTags.insert(kBakedEl, {QStringLiteral("raf:rig=") + rig.id, QStringLiteral("raf:part=elevation"), QString::fromLatin1(raf3d::sync::kBakedOutputTag)});
+        nData.aeTags.insert(kBakedCam, {QStringLiteral("raf:rig=") + rig.id, QStringLiteral("raf:part=camera"), QStringLiteral("raf:mode=orbit"), QString::fromLatin1(raf3d::sync::kBakedOutputTag)});
+        QVERIFY(store.save(nData).isEmpty());
+
+        SceneViewModel model(nullptr);
+        model.setNativeStore(nativeDir);
+        model.view()->setCameraStorage(file);
+        QVERIFY(model.loadAeComp(base));
+
+        // 1. Original unified rig stays visible & editable (NOT hijacked into m_native) with all keyframes & span intact.
+        raf3d::ui::CameraRigs &rigs = *model.view()->rigs();
+        QVERIFY(!rigs.isNative(rig.id));
+        QCOMPARE(rigs.setup().rigs.size(), 1);
+        QCOMPARE(rigs.rigKeys(rig.id, QStringLiteral("azimuth")).size(), 2);
+        QVERIFY(rigs.rig(rig.id).value(QStringLiteral("committedToAe")).toBool());
+        QCOMPARE(rigs.rig(rig.id).value(QStringLiteral("inPoint")).toDouble(), 0.5);
+        QCOMPARE(rigs.rig(rig.id).value(QStringLiteral("outPoint")).toDouble(), 4.0);
+        const QVariantList rigTracks = model.keys()->rigTracks();
+        QCOMPARE(rigTracks.size(), 1);
+        QCOMPARE(rigTracks.first().toMap().value(QStringLiteral("rigId")).toString(), rig.id);
+        QCOMPARE(rigTracks.first().toMap().value(QStringLiteral("keyCount")).toInt(), 2);
+
+        // 2. Generated AE baked-output layers are hidden; all ordinary AE layers (including cameras/nulls) remain visible.
+        QCOMPARE(model.hiddenObjects().size(), 4);
+        const QVariantList tracks = model.timeline().value(QStringLiteral("tracks")).toList();
+        QCOMPARE(tracks.size(), ordinaryLayerCount);
+        for (const QVariant &tv : tracks) {
+            const qint64 lid = tv.toMap().value(QStringLiteral("layerId")).toLongLong();
+            QVERIFY(lid != kBakedRoot && lid != kBakedAz && lid != kBakedEl && lid != kBakedCam);
+        }
+
+        // 3. Refreshing after the generated AE camera is deleted keeps the unified rig intact and marks it ready to re-commit.
+        QJsonObject withoutBaked = withKeyframes();
+        QVERIFY(model.loadAeComp(withoutBaked));
+        QVERIFY(!rigs.isNative(rig.id));
+        QCOMPARE(rigs.rigKeys(rig.id, QStringLiteral("azimuth")).size(), 2);
+        QVERIFY(!rigs.rig(rig.id).value(QStringLiteral("committedToAe")).toBool());
+        QCOMPARE(model.keys()->rigTracks().size(), 1);
+        QCOMPARE(model.hiddenObjects().size(), 0);
     }
 
     void projectAndTimecode()

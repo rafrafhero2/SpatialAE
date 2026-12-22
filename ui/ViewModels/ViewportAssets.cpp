@@ -2,6 +2,7 @@
 
 #include "AeRouter.h"
 #include "Assets/ModelAssets.h"
+#include "Assets/ModelScale.h"
 #include "Protocol.h"
 #include "SceneViewModel.h"
 #include "Scene/SceneData.h"
@@ -388,6 +389,7 @@ void ViewportAssets::modelFinished(const QString &file, bool ok, const QString &
     emit modelReported(file, ok, error);
     if (ok) {
         m_failedModels.remove(file);
+        logAeModelSize(file);
         return;
     }
     if (m_failedModels.value(file) == error && m_failedModels.contains(file))
@@ -397,6 +399,42 @@ void ViewportAssets::modelFinished(const QString &file, bool ok, const QString &
     // Its box comes back. Later: this is called by the model node that the
     // update removes.
     QMetaObject::invokeMethod(this, &ViewportAssets::texturesChanged, Qt::QueuedConnection);
+}
+
+// What After Effects reports for the layers that show this file, beside the
+// size RAF 3D gives it. The SDK has no call for the Object Scale in a model's
+// Model Settings: a ratio other than 1 here points to it.
+void ViewportAssets::logAeModelSize(const QString &file) const
+{
+    if (!m_scene.hasScene())
+        return;
+    const auto numbers = [](const QList<double> &v) {
+        QStringList out;
+        for (const double x : v)
+            out << QString::number(x, 'f', 3);
+        return out.isEmpty() ? QStringLiteral("not reported") : out.join(QStringLiteral(", "));
+    };
+    for (const sync::AeLayer &l : m_scene.shownComp().layers) {
+        if (l.kind != sync::AeLayerKind::Model3D || !l.source || l.source->path != file)
+            continue;
+        const math::Vec3 box = assets::modelLocalBox(file).size();
+        QString bounds = QStringLiteral("not reported");
+        if (l.bounds) {
+            const std::array<double, 4> &b = *l.bounds;
+            bounds = numbers({b[0], b[1], b[2], b[3]});
+            if (box.x > 0.0 && box.y > 0.0)
+                bounds += QStringLiteral(" (AE / RAF 3D: width %1, height %2)")
+                              .arg((b[2] - b[0]) / box.x, 0, 'f', 4)
+                              .arg((b[3] - b[1]) / box.y, 0, 'f', 4);
+        }
+        qCInfo(lcAssets).noquote() << QStringLiteral("After Effects model layer %1: Scale %2 %, Anchor Point %3, source "
+                                                     "%4 x %5, bounds %6; RAF 3D box %7")
+                                          .arg(l.id)
+                                          .arg(numbers(l.scale.value), numbers(l.anchorPoint.value))
+                                          .arg(l.source->width)
+                                          .arg(l.source->height)
+                                          .arg(bounds, numbers({box.x, box.y, box.z}));
+    }
 }
 
 QVariantMap ViewportAssets::layerInfo(qint64 objectId) const

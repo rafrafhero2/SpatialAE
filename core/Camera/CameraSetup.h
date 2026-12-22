@@ -3,8 +3,9 @@
 // The camera rigs and viewport bookmarks of one composition, and their JSON.
 //
 // All are RAF 3D's own: they are saved by RAF 3D (per comp, outside the AE
-// project). A rig reaches After Effects only through Apply or Write Keys and
-// Commit. A camera path is a rig in Path mode (CameraRig::path).
+// project). A rig remains a single unified layer inside RAF 3D and expands to
+// After Effects layers only through Commit (or Apply for a single-frame pose
+// match). A camera path is a rig in Path mode (CameraRig::path).
 //
 // JSON (version 2; version 1 kept paths in a "paths" list of their own,
 // which is read as Path rigs):

@@ -33,7 +33,7 @@ const Suites &S()
     return g_suites;
 }
 
-constexpr std::size_t kMaxOps = 500;
+constexpr std::size_t kMaxOps = 2000;
 constexpr std::size_t kMaxLabel = 63;
 
 // Ranges RAF 3D writes. Far beyond any real scene; they stop a corrupt or
@@ -134,6 +134,7 @@ struct Op
     bool camera = false;
     bool twoNode = true;           // a camera aims at its Point of Interest
     bool separatePosition = false; // X, Y and Z Position separated
+    std::optional<A_Time> inPoint, duration; // both or neither: trimmed
     A_FloatPoint center{};
     // An op naming a layer this request creates: parsed once it exists.
     const Json *deferred = nullptr;
@@ -596,6 +597,10 @@ void write(Op &op)
                 throw HostFailure{"After Effects cannot separate the new layer's Position"};
             AE_CHECK(S().dynamic->AEGP_SetDimensionsSeparated(position.get(), TRUE));
         }
+        // AE_GeneralPlug.h: AEGP_SetLayerInPointAndDuration, undoable.
+        if (op.inPoint && op.duration)
+            AE_CHECK(S().layers->AEGP_SetLayerInPointAndDuration(layer, AEGP_LTimeMode_CompTime, &*op.inPoint,
+                                                                 &*op.duration));
         AEGP_LayerIDVal id = 0;
         AE_CHECK(S().layers->AEGP_GetLayerID(layer, &id));
         op.layer = layer;
@@ -724,6 +729,13 @@ Json readBack(const Op &op, const A_Time &now)
             AE_CHECK(S().dynamic->AEGP_AreDimensionsSeparated(position.get(), &separated));
             ok = separated != FALSE;
             r.set("separatePosition", ok);
+        }
+        if (ok && op.inPoint && op.duration) {
+            A_Time in{}, length{};
+            AE_CHECK(S().layers->AEGP_GetLayerInPoint(layer, AEGP_LTimeMode_CompTime, &in));
+            AE_CHECK(S().layers->AEGP_GetLayerDuration(layer, AEGP_LTimeMode_CompTime, &length));
+            ok = sameTime(in, *op.inPoint) && sameTime(length, *op.duration);
+            r.set("trimmed", ok);
         }
         break;
     }
@@ -1152,6 +1164,13 @@ Json applyEdits(const Json &params)
                     throw Rejected{"a two-node camera's Position cannot be separated"};
                 if (op.separatePosition && !S().dynamic)
                     throw Rejected{"this After Effects does not offer the Dynamic Stream Suite to separate Position"};
+            }
+            if (j.contains("inPoint") || j.contains("duration")) {
+                op.inPoint = timeFromJson(j["inPoint"]);
+                op.duration = timeFromJson(j["duration"]);
+                if (!op.inPoint || !op.duration || op.inPoint->value < 0 || op.duration->value <= 0)
+                    bad(path + ".inPoint", "inPoint and duration must be given together as [value, scale] comp times, "
+                                           "inPoint not negative and duration above 0");
             }
             ops.push_back(std::move(op));
             continue;

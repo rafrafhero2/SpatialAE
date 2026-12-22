@@ -91,7 +91,9 @@ QJsonObject cameraSetupToJson(const CameraSetup &setup)
             {QStringLiteral("tilt"), r.tilt},
             {QStringLiteral("lookAt"), r.lookAt},
             {QStringLiteral("target"),
-             QJsonObject{{QStringLiteral("layerId"), r.target.layerId}, {QStringLiteral("point"), vec(r.target.point)}}},
+             QJsonObject{{QStringLiteral("layerId"), r.target.layerId},
+                         {QStringLiteral("point"), vec(r.target.point)},
+                         {QStringLiteral("placed"), r.target.placed}}},
             {QStringLiteral("azimuth"), r.azimuth},
             {QStringLiteral("elevation"), r.elevation},
             {QStringLiteral("distance"), r.distance},
@@ -106,6 +108,8 @@ QJsonObject cameraSetupToJson(const CameraSetup &setup)
             {QStringLiteral("focusDistance"), r.focusDistance},
             {QStringLiteral("aperture"), r.aperture},
             {QStringLiteral("progress"), r.progress},
+            {QStringLiteral("inPoint"), r.inPoint},
+            {QStringLiteral("outPoint"), r.outPoint},
         };
         if (!r.path.points.isEmpty()) {
             CameraPath p = r.path;
@@ -169,6 +173,7 @@ CameraSetupParse cameraSetupFromJson(const QJsonObject &json)
         const QJsonObject t = o.value(QStringLiteral("target")).toObject();
         r.target.layerId = static_cast<qint64>(t.value(QStringLiteral("layerId")).toDouble(0.0));
         r.target.point = readVec(t.value(QStringLiteral("point"))).value_or(Vec3{});
+        r.target.placed = t.value(QStringLiteral("placed")).toBool(false);
         r.azimuth = readNumber(o, "azimuth", 0.0);
         r.elevation = readNumber(o, "elevation", 0.0);
         r.distance = readNumber(o, "distance", d.distance);
@@ -183,6 +188,8 @@ CameraSetupParse cameraSetupFromJson(const QJsonObject &json)
         r.focusDistance = readNumber(o, "focusDistance", d.focusDistance);
         r.aperture = readNumber(o, "aperture", d.aperture);
         r.progress = readNumber(o, "progress", 0.0);
+        r.inPoint = readNumber(o, "inPoint", 0.0);
+        r.outPoint = readNumber(o, "outPoint", -1.0);
         if (o.contains(QStringLiteral("path"))) {
             QString problem;
             if (std::optional<CameraPath> p = cameraPathFromJson(o.value(QStringLiteral("path")).toObject(), &problem);

@@ -156,6 +156,8 @@ QStringList validateObjectData(const ObjectData &data)
     } else if (const auto *model = std::get_if<ModelData>(&data)) {
         if (model->mesh.isEmpty())
             errors << QStringLiteral("model has no mesh reference");
+        if (!model->box.isValid())
+            errors << QStringLiteral("model box is invalid");
     } else if (const auto *camera = std::get_if<CameraData>(&data)) {
         if (!finitePositive(camera->zoom))
             errors << QStringLiteral("camera zoom must be positive");

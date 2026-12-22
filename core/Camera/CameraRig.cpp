@@ -22,17 +22,9 @@ double finiteOr(double v, double fallback)
     return std::isfinite(v) ? v : fallback;
 }
 
-// To (-180, 180].
-double wrapDegrees(double a)
+double clampAngle(double a)
 {
-    if (!std::isfinite(a))
-        return 0.0;
-    a = std::fmod(a, 360.0);
-    if (a <= -180.0)
-        a += 360.0;
-    else if (a > 180.0)
-        a -= 360.0;
-    return a;
+    return std::clamp(finiteOr(a, 0.0), -kRigMaxAngleDegrees, kRigMaxAngleDegrees);
 }
 
 double clampTilt(double a)
@@ -73,28 +65,78 @@ bool rigModeFromName(QStringView name, RigMode *out)
     return false;
 }
 
+RotationParts splitRotation(double totalDegrees)
+{
+    if (!std::isfinite(totalDegrees))
+        return {0, 0.0};
+    double rev = std::trunc(totalDegrees / 360.0);
+    double deg = totalDegrees - rev * 360.0;
+    if (std::abs(deg) < 1e-9)
+        deg = 0.0;
+    if (std::abs(std::abs(deg) - 360.0) < 1e-9) {
+        rev += deg > 0.0 ? 1.0 : -1.0;
+        deg = 0.0;
+    }
+    if (rev == 0.0)
+        rev = 0.0; // avoid -0
+    return {static_cast<int>(rev), deg};
+}
+
+double combineRotation(int revolutions, double degrees)
+{
+    const double d = std::isfinite(degrees) ? degrees : 0.0;
+    return std::clamp(static_cast<double>(revolutions) * 360.0 + d, -kRigMaxAngleDegrees, kRigMaxAngleDegrees);
+}
+
+std::pair<double, double> rigSpan(const CameraRig &rig, double compDuration)
+{
+    const double dur = std::isfinite(compDuration) && compDuration > 0.0 ? compDuration : 0.0;
+    double inP = std::isfinite(rig.inPoint) ? std::max(0.0, rig.inPoint) : 0.0;
+    double outP = (std::isfinite(rig.outPoint) && rig.outPoint >= 0.0) ? rig.outPoint : dur;
+    if (dur > 0.0) {
+        inP = std::min(inP, dur);
+        outP = std::min(outP, dur);
+    }
+    if (outP < inP)
+        outP = inP;
+    return {inP, outP};
+}
+
+bool rigActiveAt(const CameraRig &rig, double seconds, double compDuration)
+{
+    if (!std::isfinite(seconds))
+        return true;
+    const auto [inP, outP] = rigSpan(rig, compDuration);
+    return seconds >= inP - 1e-6 && seconds <= outP + 1e-6;
+}
+
 void clampRig(CameraRig &rig)
 {
     const CameraRig d;
     rig.position = clampPoint(rig.position, d.position);
-    rig.pan = wrapDegrees(rig.pan);
-    rig.tilt = clampTilt(rig.tilt);
+    rig.pan = clampAngle(rig.pan);
+    rig.tilt = clampAngle(rig.tilt);
     rig.target.point = clampPoint(rig.target.point, {});
     if (rig.target.layerId < 0)
         rig.target.layerId = 0;
-    rig.azimuth = wrapDegrees(rig.azimuth);
-    rig.elevation = clampTilt(rig.elevation);
+    rig.azimuth = clampAngle(rig.azimuth);
+    rig.elevation = clampAngle(rig.elevation);
     rig.distance = std::clamp(finiteOr(rig.distance, d.distance), kRigMinDistance, kRigMaxDistance);
     rig.truck = std::clamp(finiteOr(rig.truck, 0.0), -kRigMaxCoordinate, kRigMaxCoordinate);
     rig.pedestal = std::clamp(finiteOr(rig.pedestal, 0.0), -kRigMaxCoordinate, kRigMaxCoordinate);
-    rig.headPan = wrapDegrees(rig.headPan);
-    rig.headTilt = clampTilt(rig.headTilt);
-    rig.roll = wrapDegrees(rig.roll);
+    rig.headPan = clampAngle(rig.headPan);
+    rig.headTilt = clampAngle(rig.headTilt);
+    rig.roll = clampAngle(rig.roll);
     rig.zoom = std::clamp(finiteOr(rig.zoom, d.zoom), kRigMinZoom, kRigMaxZoom);
     rig.flyStep = std::clamp(finiteOr(rig.flyStep, d.flyStep), 0.01, kRigMaxDistance);
     rig.focusDistance = std::clamp(finiteOr(rig.focusDistance, d.focusDistance), 1.0, kRigMaxDistance);
     rig.aperture = std::clamp(finiteOr(rig.aperture, d.aperture), 0.0, 1e5);
     rig.progress = std::clamp(finiteOr(rig.progress, 0.0), 0.0, 100.0);
+    rig.inPoint = std::max(0.0, finiteOr(rig.inPoint, 0.0));
+    if (!std::isfinite(rig.outPoint) || rig.outPoint < 0.0)
+        rig.outPoint = -1.0;
+    else if (rig.outPoint < rig.inPoint)
+        rig.outPoint = rig.inPoint;
 }
 
 ResolvedTarget resolveTarget(const RigTarget &target, const scene::SceneData *scene)
@@ -109,6 +151,8 @@ ResolvedTarget resolveTarget(const RigTarget &target, const scene::SceneData *sc
             const auto world = scene->worldMatrix(id);
             if (!world || !world->isFinite())
                 break;
+            if (target.placed)
+                return {target.point, true};
             // Where the layer's anchor point is: AE's Position of the layer.
             return {world->mapPoint(o->transform.pivot) + target.point, true};
         }

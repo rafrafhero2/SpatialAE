@@ -145,6 +145,10 @@ QJsonObject writeData(const ObjectData &data)
         QJsonObject o{{QStringLiteral("mesh"), model->mesh}};
         if (!model->assetPath.isEmpty())
             o.insert(QStringLiteral("assetPath"), model->assetPath);
+        if (!(model->box == assets::ModelBox{})) {
+            o.insert(QStringLiteral("boxMin"), toArray(model->box.min));
+            o.insert(QStringLiteral("boxMax"), toArray(model->box.max));
+        }
         return o;
     }
     if (const auto *camera = std::get_if<CameraData>(&data)) {
@@ -532,6 +536,8 @@ ObjectData readData(Reader &r, ObjectType type, const QJsonObject &o, const QStr
         ModelData d;
         d.mesh = r.string(o, QStringLiteral("mesh"), path, d.mesh);
         d.assetPath = r.string(o, QStringLiteral("assetPath"), path, QString());
+        d.box.min = r.vec3(o, QStringLiteral("boxMin"), path, d.box.min);
+        d.box.max = r.vec3(o, QStringLiteral("boxMax"), path, d.box.max);
         return d;
     }
     case ObjectType::Camera: {

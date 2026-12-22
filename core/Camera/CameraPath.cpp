@@ -284,6 +284,19 @@ QList<double> pathPointTimes(const CameraPath &path, double frameDuration)
     return times;
 }
 
+namespace {
+
+// The points' own eases, over the path's: the same shape on every channel.
+void applyPointEases(QList<Keyframe> &keys, const CameraPath &path, anim::ChannelKind kind, int dimensions)
+{
+    for (qsizetype i = 0; i < keys.size() && i < path.points.size(); ++i)
+        if (path.points[i].ease)
+            anim::applyEaseShape(keys, static_cast<int>(i), kind, dimensions, *path.points[i].ease,
+                                 anim::KeySide::Both);
+}
+
+} // namespace
+
 PathKeys pathKeys(const CameraPath &path, double frameDuration, double defaultZoom)
 {
     PathKeys out;
@@ -344,6 +357,10 @@ PathKeys pathKeys(const CameraPath &path, double frameDuration, double defaultZo
             rolls.append(p.roll);
         out.roll = genericKeys(times, rolls, path);
     }
+    applyPointEases(out.position, path, anim::ChannelKind::Spatial, 3);
+    applyPointEases(out.pointOfInterest, path, anim::ChannelKind::Spatial, 3);
+    applyPointEases(out.zoom, path, anim::ChannelKind::Generic, 1);
+    applyPointEases(out.roll, path, anim::ChannelKind::Generic, 1);
     return out;
 }
 
@@ -577,7 +594,7 @@ QJsonObject cameraPathToJson(const CameraPath &path)
 {
     QJsonArray points;
     for (const PathPoint &p : path.points) {
-        points.append(QJsonObject{
+        QJsonObject point{
             {QStringLiteral("position"), vec(p.position)},
             {QStringLiteral("inTangent"), vec(p.inTangent)},
             {QStringLiteral("outTangent"), vec(p.outTangent)},
@@ -586,7 +603,16 @@ QJsonObject cameraPathToJson(const CameraPath &path)
             {QStringLiteral("target"), vec(p.target)},
             {QStringLiteral("zoom"), p.zoom},
             {QStringLiteral("roll"), p.roll},
-        });
+        };
+        if (p.ease)
+            point.insert(QStringLiteral("ease"),
+                         QJsonObject{{QStringLiteral("in"), anim::interpolationName(p.ease->in)},
+                                     {QStringLiteral("out"), anim::interpolationName(p.ease->out)},
+                                     {QStringLiteral("inInfluence"), p.ease->inInfluence},
+                                     {QStringLiteral("inSpeed"), p.ease->inSpeed},
+                                     {QStringLiteral("outInfluence"), p.ease->outInfluence},
+                                     {QStringLiteral("outSpeed"), p.ease->outSpeed}});
+        points.append(point);
     }
     return QJsonObject{
         {QStringLiteral("id"), path.id},
@@ -659,6 +685,18 @@ std::optional<CameraPath> cameraPathFromJson(const QJsonObject &o, QString *prob
         pt.time = std::max(0.0, readNumber(p, "time", 0.0));
         pt.zoom = std::max(0.0, readNumber(p, "zoom", 0.0));
         pt.roll = readNumber(p, "roll", 0.0);
+        if (p.contains(QStringLiteral("ease"))) {
+            const QJsonObject e = p.value(QStringLiteral("ease")).toObject();
+            anim::EaseShape shape;
+            if (anim::interpolationFromName(e.value(QStringLiteral("in")).toString(), &shape.in)
+                && anim::interpolationFromName(e.value(QStringLiteral("out")).toString(), &shape.out)) {
+                shape.inInfluence = std::clamp(readNumber(e, "inInfluence", anim::kEasyEaseInfluence), 0.1, 100.0);
+                shape.outInfluence = std::clamp(readNumber(e, "outInfluence", anim::kEasyEaseInfluence), 0.1, 100.0);
+                shape.inSpeed = std::max(0.0, readNumber(e, "inSpeed", 0.0));
+                shape.outSpeed = std::max(0.0, readNumber(e, "outSpeed", 0.0));
+                pt.ease = shape;
+            }
+        }
         path.points.append(pt);
     }
     return path;

@@ -229,6 +229,9 @@ public:
     // The layer's name. An empty name is refused (AE then shows the source
     // name, which RAF 3D cannot set back reliably).
     QString setName(qint64 layerId, const QString &name);
+    // The span of a layer still to be created (a trimmed camera rig): exact
+    // comp times on frames, inside the comp.
+    QString setNewLayerSpan(qint64 layerId, const AeTime &inPoint, const AeTime &duration);
     // The video (eye) switch, or the lock. Unlocking is the one edit a locked
     // layer takes.
     QString setSwitch(qint64 layerId, AeLayerSwitch which, bool on);

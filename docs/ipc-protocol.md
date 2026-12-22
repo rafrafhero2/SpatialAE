@@ -239,7 +239,7 @@ bytes. Fingerprints are compared only with records from the same server.
 
 Params: `{"compId", "label", "ops"}`. `compId` must be given (> 0): edits
 never follow the active comp. `label` (1–63 printable ASCII characters) names
-the step in AE's Edit > Undo menu. `ops`: 1–500 operations, applied in order:
+the step in AE's Edit > Undo menu. `ops`: 1–2000 operations (500 before Bridge builds of December 2026), applied in order:
 
 | `op` | Fields | Effect |
 | --- | --- | --- |
@@ -247,7 +247,7 @@ the step in AE's Edit > Undo menu. `ops`: 1–500 operations, applied in order:
 | `setKey` | `layerId`, `property`, `dimension`?, `time`, `value` | `AEGP_InsertKeyframe` when no key is at `time` (exact match), then `AEGP_SetKeyframeValue` |
 | `deleteKey` | `layerId`, `property`, `dimension`?, `time` | `AEGP_DeleteKeyframe`; the key must exist (or be added earlier in the request) |
 | `setInterpolation` | `layerId`, `property`, `dimension`?, `time`, `in`, `out`, `inEase`?, `outEase`?, `continuous`?, `autoBezier`?, `inTangent`?, `outTangent`?, `spatialContinuous`?, `spatialAutoBezier`? | `AEGP_SetKeyframeInterpolation`, temporal ease, flags; on spatial streams (not separated) spatial auto-Bezier off, then `AEGP_SetKeyframeSpatialTangents` (tangents relative to the key, one number per dimension, given together; read back with `AEGP_GetNewKeyframeSpatialTangents`) |
-| `createLayer` | `tempId` (negative, once per request), `kind` (`camera` or `null`), `name`, `twoNode`? (cameras; default true), `separatePosition`? (default false; not with a two-node camera) | `AEGP_CreateCameraInComp` at the comp's centre, made two-node or one-node (`AEGP_LayerFlag_LOOK_AT_POI`), or `AEGP_CreateNullInComp`, made 3D; then, with `separatePosition`, `AEGP_SetDimensionsSeparated` on Position. Later ops name the layer by `tempId` (`layerId`, `parentId`); they are checked once it exists, inside the same undo group, and have no `expect`. Not with `setOrder` |
+| `createLayer` | `tempId` (negative, once per request), `kind` (`camera` or `null`), `name`, `twoNode`? (cameras; default true), `separatePosition`? (default false; not with a two-node camera), `inPoint`? and `duration`? (given together, exact comp times; default: the whole comp) | `AEGP_CreateCameraInComp` at the comp's centre, made two-node or one-node (`AEGP_LayerFlag_LOOK_AT_POI`), or `AEGP_CreateNullInComp`, made 3D; then, with `separatePosition`, `AEGP_SetDimensionsSeparated` on Position; with `inPoint` and `duration`, `AEGP_SetLayerInPointAndDuration` (read back; not tested in After Effects yet; an older Bridge leaves the layer untrimmed, which the verifying read reports). Later ops name the layer by `tempId` (`layerId`, `parentId`); they are checked once it exists, inside the same undo group, and have no `expect`. Not with `setOrder` |
 | `deleteLayer` | `layerId` (a layer the comp had before the request), `expect`? (`name`: its own name) | `AEGP_DeleteLayer`. Refused when another layer is still parented to it (after the request's earlier `setParent` ops) or it is locked. Read back: the layer is gone |
 | `setParent` | `layerId`, `parentId` (0 = none) | `AEGP_SetLayerParent`: the layer keeps its values (measured: it moves with the new parent) |
 | `setName` | `layerId`, `name` | `AEGP_SetLayerName` (UTF-16). 1–1023 UTF-16 units, not blank, no control characters; invalid UTF-8 is refused |

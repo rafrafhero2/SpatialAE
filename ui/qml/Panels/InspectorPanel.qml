@@ -20,12 +20,16 @@ PanelFrame {
         root.editError = error
     }
 
-    // The camera rig selected in the Scene panel (or looked through) is shown
-    // instead of the layer selection until a layer is selected.
-    readonly property bool showsRig: root.sceneModel.view.rigs.selectedRig.length > 0
+    // The active item (the one selected last) is a camera rig.
+    readonly property bool showsRig: root.sceneModel.showsRig
 
-    // The scene re-sends its selection after every rebuild (a rig change
-    // rebuilds it too): only a different selection leaves the rig.
+    // The rows, converted from C++ once per change: reading the property in
+    // every row's bindings converted the whole list each time.
+    readonly property var sections: root.showsRig ? []
+        : Array.from(root.sceneModel.inspectorSections, s => ({ title: s.title, rows: Array.from(s.rows) }))
+
+    // The scene re-sends its selection after every rebuild: only a different
+    // selection drops the message.
     property string lastSelection: ""
     Connections {
         target: root.sceneModel
@@ -35,9 +39,61 @@ PanelFrame {
                 return
             root.lastSelection = now
             root.editError = ""
-            if (root.sceneModel.selectionCount > 0)
-                root.sceneModel.view.rigs.selectedRig = ""
         }
+    }
+
+    // A button of a keyframe row. A keyed layer shows dozens of rows, made
+    // on every selection: plain items instead of Controls, and one shared
+    // menu instead of a drop-down each, keep selecting quick.
+    component RowButton: Rectangle {
+        id: rowButton
+        property string text
+        property string tip
+        property bool menu: false
+        signal clicked()
+        implicitWidth: rowButtonText.implicitWidth + Theme.spacingSm * 2
+        height: 22
+        radius: Theme.radiusSm
+        color: !enabled ? "transparent" : rowButtonMouse.containsMouse ? Theme.surfaceHover : Theme.surfaceRaised
+        Text {
+            id: rowButtonText
+            x: Theme.spacingSm
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - x * 2
+            text: rowButton.text + (rowButton.menu ? "  \u25be" : "")
+            elide: Text.ElideRight
+            color: rowButton.enabled ? Theme.textPrimary : Theme.textDisabled
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fontSizeSm
+        }
+        MouseArea {
+            id: rowButtonMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            onClicked: rowButton.clicked()
+        }
+        ToolTip.visible: rowButtonMouse.containsMouse && rowButton.tip.length > 0
+        ToolTip.delay: 500
+        ToolTip.text: rowButton.tip
+    }
+    Menu {
+        id: interpolationMenu
+        property var row: ({})
+        property string side
+        function openFor(item, row, side) {
+            interpolationMenu.row = row
+            interpolationMenu.side = side
+            interpolationMenu.popup(item, 0, item.height)
+        }
+        function pick(name) {
+            const row = interpolationMenu.row
+            root.report(root.sceneModel.setKeyInterpolation(row.objectId, row.property, row.dimension, row.keyIndex,
+                                                            side === "in" ? name : row["in"],
+                                                            side === "out" ? name : row["out"]))
+        }
+        MenuItem { text: "linear"; onTriggered: interpolationMenu.pick(text) }
+        MenuItem { text: "bezier"; onTriggered: interpolationMenu.pick(text) }
+        MenuItem { text: "hold"; onTriggered: interpolationMenu.pick(text) }
     }
 
     title: qsTr("Inspector")
@@ -164,12 +220,12 @@ PanelFrame {
             // re-creation was most of a selection's cost), and a field being
             // scrubbed survives the preview updates.
             Repeater {
-                model: root.showsRig ? 0 : root.sceneModel.inspectorSections.length
+                model: root.sections.length
 
                 delegate: Column {
                     id: sectionItem
                     required property int index
-                    readonly property var modelData: root.sceneModel.inspectorSections[index] || ({ title: "", rows: [] })
+                    readonly property var modelData: root.sections[index] || ({ title: "", rows: [] })
                     width: content.width
                     spacing: 3
 
@@ -340,45 +396,37 @@ PanelFrame {
                                         Row {
                                             width: parent.width
                                             spacing: 3
-                                            Repeater {
-                                                model: ["in", "out"]
-                                                delegate: ComboBox {
-                                                    required property string modelData
-                                                    readonly property string side: modelData
-                                                    width: (valueColumn.width - 3) / 2
-                                                    height: 22
-                                                    font.pixelSize: Theme.fontSizeSm
-                                                    enabled: valueColumn.editable
-                                                    model: ["linear", "bezier", "hold"]
-                                                    currentIndex: Math.max(0, model.indexOf(rowItem.modelData[side]))
-                                                    ToolTip.visible: hovered
-                                                    ToolTip.delay: 500
-                                                    ToolTip.text: side === "in" ? qsTr("Incoming interpolation")
-                                                                                : qsTr("Outgoing interpolation")
-                                                    onActivated: i => root.report(root.sceneModel.setKeyInterpolation(
-                                                                      rowItem.modelData.objectId, rowItem.modelData.property,
-                                                                      rowItem.modelData.dimension, rowItem.modelData.keyIndex,
-                                                                      side === "in" ? model[i] : rowItem.modelData["in"],
-                                                                      side === "out" ? model[i] : rowItem.modelData["out"]))
-                                                }
+                                            RowButton {
+                                                width: (valueColumn.width - 3) / 2
+                                                text: rowItem.modelData["in"] || ""
+                                                menu: true
+                                                enabled: valueColumn.editable
+                                                tip: qsTr("Incoming interpolation")
+                                                onClicked: interpolationMenu.openFor(this, rowItem.modelData, "in")
+                                            }
+                                            RowButton {
+                                                width: (valueColumn.width - 3) / 2
+                                                text: rowItem.modelData["out"] || ""
+                                                menu: true
+                                                enabled: valueColumn.editable
+                                                tip: qsTr("Outgoing interpolation")
+                                                onClicked: interpolationMenu.openFor(this, rowItem.modelData, "out")
                                             }
                                         }
                                         Row {
                                             spacing: 3
-                                            ToolbarButton {
-                                                implicitHeight: 22
+                                            RowButton {
                                                 text: qsTr("Easy Ease")
                                                 enabled: valueColumn.editable
-                                                toolTipText: qsTr("Bezier in and out, speed 0, 33.33 % influence (AE's Easy Ease)")
+                                                tip: qsTr("Bezier in and out, speed 0, 33.33 % influence (AE's Easy Ease)")
                                                 onClicked: root.report(root.sceneModel.easyEase(
                                                                rowItem.modelData.objectId, rowItem.modelData.property,
                                                                rowItem.modelData.dimension, rowItem.modelData.keyIndex))
                                             }
-                                            ToolbarButton {
-                                                implicitHeight: 22
+                                            RowButton {
                                                 text: qsTr("Delete")
                                                 enabled: valueColumn.editable
-                                                toolTipText: qsTr("Delete this keyframe")
+                                                tip: qsTr("Delete this keyframe")
                                                 onClicked: root.report(root.sceneModel.deleteKey(
                                                                rowItem.modelData.objectId, rowItem.modelData.property,
                                                                rowItem.modelData.dimension, rowItem.modelData.keyIndex))

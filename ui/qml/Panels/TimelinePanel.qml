@@ -25,102 +25,140 @@ PanelFrame {
     readonly property real frameRate: timeline.frameRate || 0
     readonly property real readTime: sceneModel.readTime
     readonly property real time: sceneModel.time
-    // The camera path being edited, shown as a strip above the layers.
     readonly property CameraRigs rigs: sceneModel.view.rigs
-    readonly property string pathId: rigs.editedPath
-    property var path: ({})
-    function refreshPath() { root.path = root.pathId.length > 0 ? root.rigs.path(root.pathId) : ({}) }
-    onPathIdChanged: refreshPath()
-    Connections {
-        target: root.rigs
-        function onPathChanged(id) { if (id === root.pathId) root.refreshPath() }
-        function onRigsChanged() { root.refreshPath() }
-    }
 
     // Keyframes (KeyframeEditor) and the rows shown: tracks, and the
     // properties of tracks twirled open ("L|<layerId>" or "R|<rigId>").
     readonly property KeyframeEditor keys: sceneModel.keys
-    property var expanded: ({})
+    readonly property var expanded: {
+        const out = {}
+        for (const t of root.keys.expandedTracks)
+            out[t] = true
+        return out
+    }
     property var rows: []
     // The Graph Editor replaces the tracks (UI state only).
     property bool graphOpen: false
     // Seconds the selected keys are being dragged by (0: not dragging).
     property real keyDragOffset: 0
+    // Timeline marquee keyframe selection (in list-lane coordinates).
+    QtObject {
+        id: timelineMarquee
+        property bool active: false
+        property point from
+        property point to
+        property string mode: "replace"
+        function rect() {
+            return Qt.rect(Math.min(from.x, to.x), Math.min(from.y, to.y),
+                           Math.abs(to.x - from.x), Math.abs(to.y - from.y))
+        }
+    }
+    function startMarquee(x, y, mods) {
+        timelineMarquee.active = true
+        timelineMarquee.from = Qt.point(x, y)
+        timelineMarquee.to = Qt.point(x, y)
+        timelineMarquee.mode = (mods & Qt.ControlModifier) ? "toggle"
+                             : (mods & Qt.ShiftModifier) ? "add" : "replace"
+    }
+    function updateMarquee(x, y) {
+        if (!timelineMarquee.active)
+            return
+        timelineMarquee.to = Qt.point(x, y)
+    }
+    function finishMarquee() {
+        if (!timelineMarquee.active)
+            return
+        const r = timelineMarquee.rect()
+        const mode = timelineMarquee.mode
+        timelineMarquee.active = false
+        if (r.width < 3 && r.height < 3)
+            return
+        const t0 = root.timeOf(r.x)
+        const t1 = root.timeOf(r.x + r.width)
+        const targets = []
+        let yCursor = -list.contentY
+        for (const row of root.rows) {
+            const h = row.type === "prop" ? Theme.rowHeight - 4 : Theme.rowHeight
+            const rowTop = yCursor
+            const rowBottom = yCursor + h
+            yCursor = rowBottom
+            if (rowBottom < r.y || rowTop > r.y + r.height)
+                continue
+            if (row.type === "prop")
+                targets.push(row.data.channel)
+            else
+                targets.push(row.track)
+        }
+        if (targets.length > 0)
+            root.keys.selectBetween(targets, t0, t1, mode)
+        else if (mode === "replace")
+            root.keys.clearSelection()
+        root.keys.graphChannels = []
+    }
+    function cancelMarquee() {
+        timelineMarquee.active = false
+    }
+    // Live trim / shift preview for unified rig layer bars (no C++ spam while dragging).
+    property string trimRigId: ""
+    property string trimEdge: "" // "in", "out", "shift"
+    property real trimInPreview: 0
+    property real trimOutPreview: 0
+    function snapTime(t) {
+        const fps = root.frameRate > 0 ? root.frameRate : 30
+        return Math.round(t * fps) / fps
+    }
     // U, as in After Effects: twirls open the selected layers and rigs (all
     // of them when nothing is selected) to show their keyframed properties;
     // again, when they are all open, closes them.
     function revealAnimated() {
-        const selected = root.sceneModel.selectedIds || []
-        const rig = root.rigs.selectedRig
-        const all = selected.length === 0 && rig.length === 0
-        const targets = []
-        for (const t of root.tracks)
-            if ((t.keys || []).length > 0 && (all || selected.indexOf(t.objectId) >= 0))
-                targets.push("L|" + t.layerId)
-        for (const rt of root.keys.rigTracks())
-            if (rt.keyCount > 0 && (all || rt.rigId === rig))
-                targets.push(rt.track)
-        if (targets.length === 0)
+        const toggle = root.keys.animatedTracksToggle(Object.keys(root.expanded))
+        if (toggle.tracks.length === 0)
             return false
-        const open = !targets.every(t => !!root.expanded[t])
         const next = Object.assign({}, root.expanded)
-        for (const t of targets)
-            next[t] = open
-        root.expanded = next
+        for (const t of toggle.tracks)
+            next[t] = toggle.open
+        root.setExpanded(next)
         return true
     }
-    // The layers' objects in the Timeline's order (a Shift+click range).
-    function layerOrder() {
-        return root.rows.filter(r => r.type === "layer").map(r => r.data.objectId)
+    // The selection's names for a row (SceneViewModel.clickItem): layers and
+    // rigs, as the Timeline shows them.
+    function itemOf(row) {
+        return row.type === "layer" ? "obj:" + row.data.objectId : row.type === "rig" ? "rig:" + row.data.rigId : ""
     }
+    function clickItem(item, modifiers) {
+        const shift = modifiers & Qt.ShiftModifier
+        const ctrl = modifiers & Qt.ControlModifier
+        root.sceneModel.clickItem(item, shift ? (ctrl ? "rangeAdd" : "range") : ctrl ? "toggle" : "replace",
+                                  shift ? root.rows.map(root.itemOf).filter(i => i.length > 0) : [])
+    }
+    // Pressing a rig's bar: a selection it is part of stays, to be moved.
+    function pressBar(item, modifiers) {
+        if ((modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) || !root.selectedMap[item])
+            root.clickItem(item, modifiers)
+    }
+    readonly property var selectedMap: {
+        const out = {}
+        for (const i of root.sceneModel.selectedItems)
+            out[i] = true
+        return out
+    }
+    function setExpanded(map) { root.keys.expandedTracks = Object.keys(map).filter(t => map[t]) }
     function toggleExpanded(track) {
         const next = Object.assign({}, root.expanded)
         next[track] = !next[track]
-        root.expanded = next
+        root.setExpanded(next)
     }
-    function rebuildRows() {
-        const out = []
-        const keysOf = list => list.map(k => ({ id: k.id, time: k.time, interpolation: k.interpolation, edited: !!k.edited }))
-        const propRows = track => root.keys.rows(track).map(r => ({
-            type: "prop", track: track,
-            data: { channel: r.channel, label: r.label, unit: r.unit, editable: r.editable, why: r.why, keys: keysOf(r.keys) } }))
-        for (const t of root.tracks) {
-            const track = "L|" + t.layerId
-            out.push({ type: "layer", track: track, data: t, open: !!root.expanded[track] })
-            if (root.expanded[track])
-                out.push(...propRows(track))
-        }
-        for (const rt of root.keys.rigTracks()) {
-            out.push({ type: "rig", track: rt.track, data: rt, open: !!root.expanded[rt.track],
-                       keys: root.keys.trackKeys(rt.track).map(k => ({ time: k.time, interpolation: k.interpolation })) })
-            if (root.expanded[rt.track])
-                out.push(...propRows(rt.track))
-        }
-        // Selection changes alone keep the rows (and a key being pressed).
-        const signature = JSON.stringify(out)
-        if (signature !== root.rowsSignature) {
-            root.rowsSignature = signature
-            // A new model scrolls the list to the top: keep where it was.
-            const y = list.contentY
-            root.rows = out
-            list.contentY = y
-            Qt.callLater(() => list.contentY = Math.max(0, Math.min(list.contentY, list.contentHeight - list.height)))
-        }
+    // The rows (KeyframeEditor.timelineRows), taken over when they change.
+    function takeRows() {
+        // A new model scrolls the list to the top: keep where it was.
+        const y = list.contentY
+        root.rows = Array.from(root.keys.timelineRows)
+        list.contentY = y
+        Qt.callLater(() => list.contentY = Math.max(0, Math.min(list.contentY, list.contentHeight - list.height)))
     }
-    property string rowsSignature
-    // Selected keys by track and time (ms): {"L|12": {"1000": true}}.
-    readonly property var selectedTimes: {
-        const out = {}
-        for (const id of root.keys.selection) {
-            const at = id.lastIndexOf("@")
-            const parts = id.substring(0, at).split("|")
-            const track = parts[0] + "|" + parts[1]
-            if (!out[track])
-                out[track] = {}
-            out[track][Math.round(parseFloat(id.substring(at + 1)) * 1000)] = true
-        }
-        return out
-    }
+    // Copied into plain script objects: a list or map from C++ is converted
+    // again on every read, and every key's mark reads this.
+    readonly property var selectedTimes: Object.assign({}, root.keys.selectedTimes)
     function isKeySelected(track, time) {
         const m = root.selectedTimes[track]
         return !!m && !!m[Math.round(time * 1000)]
@@ -130,23 +168,47 @@ PanelFrame {
             root.keyNote = error
     }
     property string keyNote
-    onTracksChanged: rebuildRows()
-    onExpandedChanged: rebuildRows()
     Connections {
         target: root.keys
-        function onChanged() {
-            root.rebuildRows()
-            root.keyNote = ""
-        }
+        function onChanged() { root.keyNote = "" }
+        function onTimelineRowsChanged() { root.takeRows() }
     }
-    Component.onCompleted: rebuildRows()
+    Component.onCompleted: takeRows()
 
     // Horizontal zoom: pixels per second; 0 fits the comp to the width.
     property real zoom: 0
-    readonly property real pxPerSec: zoom > 0 ? zoom : Math.max(1, (lane.width - 2 * pad) / duration)
+    readonly property real fitPxPerSec: Math.max(1, (lane.width - 2 * pad) / duration)
+    readonly property real maxZoomPxPerSec: 4000
+    readonly property real pxPerSec: zoom > 0 ? zoom : fitPxPerSec
+    readonly property real zoomRatio: Math.max(1, maxZoomPxPerSec / fitPxPerSec)
+    readonly property real zoomSliderValue: zoom <= 0 || zoomRatio <= 1.0001
+                                          ? 0
+                                          : Math.max(0, Math.min(1, Math.log(pxPerSec / fitPxPerSec) / Math.log(zoomRatio)))
     readonly property real pad: 10
     readonly property real contentWidth: duration * pxPerSec + 2 * pad
     property real scrollX: 0
+
+    readonly property bool graphHandleDragging: graphEditor.handleDragging
+
+    function clearSelection() {
+        root.sceneModel.clearSelection()
+    }
+    function zoomAnchorX() {
+        const ph = xOf(time)
+        return (ph >= 0 && ph <= lane.width) ? ph : lane.width * 0.5
+    }
+    function zoomStep(factor) {
+        zoomAt(factor, zoomAnchorX())
+    }
+    function setZoomSlider(v) {
+        if (v <= 0.005 || zoomRatio <= 1.0001) {
+            zoom = 0
+            scrollX = 0
+            return
+        }
+        const target = fitPxPerSec * Math.pow(zoomRatio, Math.min(1, Math.max(0, v)))
+        zoomAt(target / pxPerSec, zoomAnchorX())
+    }
 
     function xOf(t) { return pad + t * pxPerSec - scrollX }
     function timeOf(x) { return (x - pad + scrollX) / pxPerSec }
@@ -160,9 +222,11 @@ PanelFrame {
     }
     function clampScroll() { scrollX = Math.max(0, Math.min(scrollX, contentWidth - lane.width)) }
     function zoomAt(factor, anchorX) {
+        if (!(factor > 0) || !isFinite(factor))
+            return
         const t = (anchorX + scrollX - pad) / pxPerSec
-        const fit = Math.max(1, (lane.width - 2 * pad) / duration)
-        const next = Math.min(Math.max(pxPerSec * factor, fit), 4000)
+        const fit = fitPxPerSec
+        const next = Math.min(Math.max(pxPerSec * factor, fit), maxZoomPxPerSec)
         zoom = next <= fit * 1.0001 ? 0 : next
         scrollX = pad + t * pxPerSec - anchorX
         clampScroll()
@@ -204,11 +268,11 @@ PanelFrame {
             radius: mark.interp === "bezier" ? width / 2 : 1
             rotation: mark.interp === "hold" || mark.interp === "bezier" ? 0 : 45
             color: mark.selected ? Theme.keyframeSelected
-                 : mark.edited ? Theme.accent
                  : keyMouse.containsMouse ? Theme.textOnAccent
                  : mark.dim ? Theme.textSecondary : Theme.keyframe
-            border.width: 1
-            border.color: mark.selected ? Theme.textOnAccent : Theme.windowBackground
+            // Filled blue is selected; a blue outline is an edit not in After Effects yet.
+            border.width: mark.edited && !mark.selected ? 2 : 1
+            border.color: mark.selected ? Theme.textOnAccent : mark.edited ? Theme.accent : Theme.windowBackground
         }
         MouseArea {
             id: keyMouse
@@ -362,7 +426,7 @@ PanelFrame {
                 implicitHeight: 24
                 iconName: "fit"
                 checked: root.zoom === 0
-                toolTipText: qsTr("Fit the comp's duration to the width (Ctrl+wheel zooms, wheel over the ruler scrolls)")
+                toolTipText: qsTr("Fit the comp's duration to the width (Alt+wheel or Ctrl+wheel zooms, wheel over the ruler scrolls)")
                 onClicked: {
                     root.zoom = 0
                     root.scrollX = 0
@@ -408,13 +472,24 @@ PanelFrame {
 
             Rectangle { anchors.fill: parent; color: Theme.surfaceSunken }
 
+            // Windowed ticks: only create QML items for ticks currently visible on screen.
+            readonly property int firstMajor: Math.max(0, Math.floor(root.timeOf(-80) / root.tickStep))
+            readonly property int lastMajor: Math.min(Math.floor(root.duration / root.tickStep),
+                                                      Math.ceil(root.timeOf(ruler.width + 10) / root.tickStep))
+            readonly property int majorCount: Math.max(0, lastMajor - firstMajor + 1)
+            readonly property real minorStep: root.tickStep / 5
+            readonly property int firstMinor: Math.max(0, Math.floor(root.timeOf(-4) / minorStep))
+            readonly property int lastMinor: Math.min(Math.floor(root.duration / minorStep),
+                                                      Math.ceil(root.timeOf(ruler.width + 4) / minorStep))
+            readonly property int minorCount: Math.max(0, lastMinor - firstMinor + 1)
+
             Repeater {
-                model: Math.floor(root.duration / root.tickStep) + 1
+                model: ruler.majorCount
                 delegate: Item {
                     required property int index
-                    readonly property real t: index * root.tickStep
+                    readonly property int tickIndex: ruler.firstMajor + index
+                    readonly property real t: tickIndex * root.tickStep
                     x: root.xOf(t)
-                    visible: x > -80 && x < ruler.width + 10
                     height: ruler.height
                     Rectangle {
                         y: ruler.height - 7
@@ -436,11 +511,12 @@ PanelFrame {
             }
             // Minor ticks: five between labels.
             Repeater {
-                model: Math.floor(root.duration / (root.tickStep / 5)) + 1
+                model: ruler.minorCount
                 delegate: Rectangle {
                     required property int index
-                    x: root.xOf(index * root.tickStep / 5)
-                    visible: index % 5 !== 0 && x > -2 && x < ruler.width + 2
+                    readonly property int tickIndex: ruler.firstMinor + index
+                    x: root.xOf(tickIndex * ruler.minorStep)
+                    visible: tickIndex % 5 !== 0
                     y: ruler.height - 4
                     width: 1
                     height: 4
@@ -474,6 +550,17 @@ PanelFrame {
                     root.clampScroll()
                 }
             }
+            WheelHandler {
+                id: rulerAltZoom
+                acceptedModifiers: Qt.AltModifier
+                orientation: Qt.Horizontal // Windows: Alt turns the wheel sideways
+                onWheel: e => root.zoomAt((e.angleDelta.x || e.angleDelta.y) > 0 ? 1.25 : 0.8, rulerAltZoom.point.position.x)
+            }
+            WheelHandler {
+                id: rulerCtrlZoom
+                acceptedModifiers: Qt.ControlModifier
+                onWheel: e => root.zoomAt(e.angleDelta.y > 0 ? 1.25 : 0.8, rulerCtrlZoom.point.position.x)
+            }
             // Scrubbing: press or drag in the ruler.
             MouseArea {
                 anchors.fill: parent
@@ -493,148 +580,59 @@ PanelFrame {
             color: Theme.divider
         }
 
-        // The edited camera path: its span and keys. Drag the bar to move the
-        // path in time, a key to set that point's time.
-        Item {
-            id: pathStrip
-            anchors.top: ruler.bottom
-            anchors.topMargin: 1
-            anchors.left: parent.left
-            anchors.right: parent.right
-            visible: !root.graphOpen && root.pathId.length > 0 && !!root.path.points
-            height: visible ? Theme.rowHeight + 4 : 0
-
-            Rectangle { anchors.fill: parent; color: Theme.surfaceSunken }
-            Row {
-                anchors.left: parent.left
-                anchors.leftMargin: Theme.spacingMd
-                anchors.verticalCenter: parent.verticalCenter
-                width: Theme.timelineNameWidth - Theme.spacingMd * 2
-                spacing: Theme.spacingXs
-                Icon {
-                    anchors.verticalCenter: parent.verticalCenter
-                    name: "path"
-                    color: Theme.cameraPath
-                }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - 16 - Theme.spacingXs
-                    text: root.path.name || ""
-                    elide: Text.ElideRight
-                    color: Theme.textPrimary
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontSizeMd
-                }
-            }
-            Item {
-                id: pathLane
-                anchors.left: parent.left
-                anchors.leftMargin: Theme.timelineNameWidth
-                anchors.right: parent.right
-                height: parent.height
-                clip: true
-
-                Rectangle {
-                    id: pathBar
-                    readonly property real x0: root.xOf(root.path.start || 0)
-                    x: x0
-                    y: 5
-                    width: Math.max(2, root.xOf(root.path.end || 0) - x0)
-                    height: parent.height - 10
-                    radius: Theme.radiusSm
-                    color: Qt.rgba(Theme.cameraPath.r, Theme.cameraPath.g, Theme.cameraPath.b,
-                                   barMouse.containsMouse || barMouse.pressed ? 0.45 : 0.3)
-                    border.width: 1
-                    border.color: Theme.cameraPath
-                    MouseArea {
-                        id: barMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.SizeHorCursor
-                        property real pressX
-                        property real startTime
-                        onPressed: mouse => {
-                            pressX = mapToItem(pathLane, mouse.x, 0).x
-                            startTime = root.path.start || 0
-                        }
-                        onPositionChanged: mouse => {
-                            if (!pressed)
-                                return
-                            const dx = mapToItem(pathLane, mouse.x, 0).x - pressX
-                            const why = root.rigs.setPathValue(root.pathId, "start",
-                                                               Math.max(0, startTime + dx / root.pxPerSec))
-                        }
-                        ToolTip.visible: containsMouse && !pressed
-                        ToolTip.delay: 500
-                        ToolTip.text: qsTr("%1 \u2013 %2 \u00b7 drag to move the path in time")
-                                          .arg(root.sceneModel.timecodeAt(root.path.start || 0))
-                                          .arg(root.sceneModel.timecodeAt(root.path.end || 0))
-                    }
-                }
-                Repeater {
-                    model: root.path.points || []
-                    delegate: Item {
-                        id: pathKey
-                        required property var modelData
-                        required property int index
-                        readonly property bool selected: root.rigs.editedPoint === index
-                        x: root.xOf(modelData.absoluteTime) - width / 2
-                        y: (pathLane.height - height) / 2
-                        width: 13
-                        height: 13
-                        Icon {
-                            anchors.centerIn: parent
-                            name: "key"
-                            size: 13
-                            color: pathKey.selected ? Theme.textPrimary : Theme.cameraPath
-                        }
-                        MouseArea {
-                            anchors.fill: parent
-                            anchors.margins: -2
-                            hoverEnabled: true
-                            cursorShape: pathKey.index > 0 ? Qt.SizeHorCursor : Qt.PointingHandCursor
-                            onPressed: root.rigs.editedPoint = pathKey.index
-                            onPositionChanged: mouse => {
-                                if (!pressed || pathKey.index === 0)
-                                    return
-                                const x = mapToItem(pathLane, mouse.x, 0).x
-                                root.rigs.setPointValue(root.pathId, pathKey.index, "time",
-                                                        root.timeOf(x) - (root.path.start || 0))
-                            }
-                            onDoubleClicked: root.sceneModel.setTime(pathKey.modelData.absoluteTime)
-                            ToolTip.visible: containsMouse && !pressed
-                            ToolTip.delay: 400
-                            ToolTip.text: qsTr("Point %1 at %2").arg(pathKey.index + 1)
-                                              .arg(root.sceneModel.timecodeAt(pathKey.modelData.absoluteTime))
-                                          + (pathKey.index > 0 ? qsTr(" \u00b7 drag to retime (the path's speed becomes point times)")
-                                                               : qsTr(" \u00b7 the path's start"))
-                                          + qsTr(" \u00b7 double-click: go to")
-                        }
-                    }
-                }
-            }
-            Rectangle {
-                anchors.bottom: parent.bottom
-                width: parent.width
-                height: 1
-                color: Theme.divider
-            }
-        }
-
         // Tracks: layers, then camera rigs; under an open track its animated
         // properties, one row of keys each.
         ListView {
             id: list
-            anchors.top: pathStrip.visible ? pathStrip.bottom : ruler.bottom
+            anchors.top: ruler.bottom
             anchors.topMargin: 1
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.bottom: hScroll.visible ? hScroll.top : parent.bottom
+            anchors.bottom: bottomBar.top
             visible: !root.graphOpen
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             model: root.rows
             ScrollBar.vertical: ScrollBar {}
+
+            // Empty space (both name column and lanes): click clears selection; drag in lanes draws marquee.
+            MouseArea {
+                id: emptyMarqueeMouse
+                x: 0
+                width: list.width
+                height: list.height
+                z: -1
+                acceptedButtons: Qt.LeftButton
+                preventStealing: true
+                property point pressAt
+                property bool draggingMarquee: false
+                onPressed: mouse => {
+                    list.forceActiveFocus()
+                    pressAt = Qt.point(mouse.x, mouse.y)
+                    draggingMarquee = false
+                }
+                onPositionChanged: mouse => {
+                    if (!pressed || pressAt.x < Theme.timelineNameWidth)
+                        return
+                    if (!draggingMarquee && (Math.abs(mouse.x - pressAt.x) >= 4 || Math.abs(mouse.y - pressAt.y) >= 4)) {
+                        draggingMarquee = true
+                        root.startMarquee(pressAt.x - Theme.timelineNameWidth, pressAt.y, mouse.modifiers)
+                    }
+                    if (draggingMarquee)
+                        root.updateMarquee(mouse.x - Theme.timelineNameWidth, mouse.y)
+                }
+                onReleased: {
+                    if (draggingMarquee)
+                        root.finishMarquee()
+                    else
+                        root.clearSelection()
+                    draggingMarquee = false
+                }
+                onCanceled: {
+                    root.cancelMarquee()
+                    draggingMarquee = false
+                }
+            }
 
             delegate: Item {
                 id: track
@@ -643,8 +641,7 @@ PanelFrame {
                 readonly property string type: modelData.type
                 readonly property var info: modelData.data
                 readonly property bool isProp: type === "prop"
-                readonly property bool selected: type === "layer" ? (root.sceneModel.selectedIds || []).indexOf(info.objectId) >= 0
-                                               : type === "rig" ? root.rigs.selectedRig === info.rigId
+                readonly property bool selected: !isProp ? !!root.selectedMap[root.itemOf(modelData)]
                                                : root.keys.graphChannels.indexOf(info.channel) >= 0
                 readonly property color tint: type === "rig" ? Theme.cameraRig
                                             : type === "layer" ? Theme.kindColor(info.kind) : Theme.textSecondary
@@ -656,14 +653,13 @@ PanelFrame {
                 Rectangle {
                     anchors.fill: parent
                     color: track.selected ? (trackMouse.containsMouse ? Theme.selectionHover : Theme.selection)
-                         : trackMouse.containsMouse ? Theme.surfaceHover
+                         : trackMouse.containsMouse ? Theme.rowHover
                          : track.isProp ? Theme.surfaceSunken
                          : track.index % 2 ? Qt.rgba(1, 1, 1, 0.012) : "transparent"
-                    Behavior on color { ColorAnimation { duration: Theme.durationFast } }
                 }
                 Rectangle {
                     visible: track.selected && !track.isProp
-                    width: 2
+                    width: 3
                     height: parent.height
                     color: track.type === "rig" ? Theme.cameraRig : Theme.selectionMark
                 }
@@ -672,20 +668,45 @@ PanelFrame {
                     id: trackMouse
                     anchors.fill: parent
                     hoverEnabled: true
+                    preventStealing: mouseX >= Theme.timelineNameWidth
+                    property point pressAt
+                    property bool draggingMarquee: false
+                    onPressed: mouse => {
+                        pressAt = Qt.point(mouse.x, mouse.y)
+                        draggingMarquee = false
+                    }
+                    onPositionChanged: mouse => {
+                        if (!(mouse.buttons & Qt.LeftButton) || mouse.x < Theme.timelineNameWidth)
+                            return
+                        const p = mapToItem(list, mouse.x, mouse.y)
+                        const p0 = mapToItem(list, pressAt.x, pressAt.y)
+                        if (!draggingMarquee && (Math.abs(p.x - p0.x) >= 4 || Math.abs(p.y - p0.y) >= 4)) {
+                            draggingMarquee = true
+                            root.startMarquee(p0.x - Theme.timelineNameWidth, p0.y, mouse.modifiers)
+                        }
+                        if (draggingMarquee)
+                            root.updateMarquee(p.x - Theme.timelineNameWidth, p.y)
+                    }
+                    onReleased: {
+                        if (draggingMarquee) {
+                            root.finishMarquee()
+                            draggingMarquee = false
+                        }
+                    }
+                    onCanceled: {
+                        if (draggingMarquee) {
+                            root.cancelMarquee()
+                            draggingMarquee = false
+                        }
+                    }
                     onClicked: mouse => {
-                        if (track.type === "layer") {
-                            // As in the Scene panel: Shift selects the range in
-                            // the Timeline's order, Ctrl toggles; keyframes are
+                        if (draggingMarquee)
+                            return
+                        if (!track.isProp) {
+                            // As in the Scene panel: Shift selects the range of
+                            // layers and rigs, Ctrl toggles; keyframes are
                             // deselected.
-                            root.keys.clearSelection()
-                            if (mouse.modifiers & Qt.ShiftModifier)
-                                root.sceneModel.selectRange(track.info.objectId, root.layerOrder(),
-                                                            (mouse.modifiers & Qt.ControlModifier) !== 0)
-                            else
-                                root.sceneModel.selectObject(track.info.objectId, (mouse.modifiers & Qt.ControlModifier)
-                                                             ? SceneViewModel.Toggle : SceneViewModel.Replace)
-                        } else if (track.type === "rig") {
-                            root.rigs.selectedRig = track.info.rigId
+                            root.clickItem(root.itemOf(track.modelData), mouse.modifiers)
                         } else if (mouse.x < Theme.timelineNameWidth) {
                             // Show this property in the Graph Editor (Ctrl: as well).
                             const ch = track.info.channel
@@ -827,6 +848,173 @@ PanelFrame {
                         border.color: Qt.rgba(track.tint.r, track.tint.g, track.tint.b, track.selected ? 0.75 : 0.35)
                     }
 
+                    // Unified rig layer bar: draggable body + left/right edge trim handles (AE-style in/out points).
+                    Item {
+                        id: rigBar
+                        visible: track.type === "rig"
+                        readonly property bool trimming: track.type === "rig" && root.trimRigId === track.info.rigId
+                        readonly property real curIn: track.type !== "rig" ? 0
+                                                     : trimming ? root.trimInPreview
+                                                     : (track.info.inPoint !== undefined ? track.info.inPoint : 0)
+                        readonly property real curOut: track.type !== "rig" ? root.duration
+                                                      : trimming ? root.trimOutPreview
+                                                      : (track.info.outPoint !== undefined ? track.info.outPoint : root.duration)
+                        readonly property real x0: root.xOf(Math.max(0, curIn))
+                        readonly property real x1: root.xOf(Math.min(root.duration, curOut))
+                        readonly property color barTint: track.type === "rig" && track.info.mode === "path"
+                                                         ? Theme.cameraPath : Theme.cameraRig
+                        x: x0
+                        width: Math.max(10, x1 - x0)
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: 14
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 3
+                            color: Qt.rgba(rigBar.barTint.r, rigBar.barTint.g, rigBar.barTint.b,
+                                           track.selected ? 0.36 : 0.22)
+                            border.width: 1
+                            border.color: Qt.rgba(rigBar.barTint.r, rigBar.barTint.g, rigBar.barTint.b,
+                                                  track.selected ? 0.9 : 0.5)
+                        }
+                        // Drag bar body to shift rig bar + keyframes.
+                        MouseArea {
+                            id: rigBarMove
+                            anchors.fill: parent
+                            anchors.leftMargin: 6
+                            anchors.rightMargin: 6
+                            hoverEnabled: true
+                            preventStealing: true
+                            cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                            property real pressX
+                            property real startIn
+                            property real startOut
+                            onPressed: mouse => {
+                                root.pressBar("rig:" + track.info.rigId, mouse.modifiers)
+                                pressX = mapToItem(laneItem, mouse.x, 0).x
+                                startIn = track.info.inPoint !== undefined ? track.info.inPoint : 0
+                                startOut = track.info.outPoint !== undefined ? track.info.outPoint : root.duration
+                                root.trimRigId = track.info.rigId
+                                root.trimEdge = "shift"
+                                root.trimInPreview = startIn
+                                root.trimOutPreview = startOut
+                            }
+                            onPositionChanged: mouse => {
+                                if (!pressed)
+                                    return
+                                const dx = mapToItem(laneItem, mouse.x, 0).x - pressX
+                                let delta = root.snapTime(dx / root.pxPerSec)
+                                if (startIn + delta < 0) delta = -startIn
+                                if (startOut + delta > root.duration) delta = root.duration - startOut
+                                root.trimInPreview = startIn + delta
+                                root.trimOutPreview = startOut + delta
+                            }
+                            onReleased: {
+                                const delta = root.trimInPreview - startIn
+                                root.trimRigId = ""
+                                root.trimEdge = ""
+                                if (Math.abs(delta) > 1e-6)
+                                    root.rigs.shiftRig(track.info.rigId, delta)
+                            }
+                            onCanceled: { root.trimRigId = ""; root.trimEdge = "" }
+                            ToolTip.visible: containsMouse && !pressed
+                            ToolTip.delay: 400
+                            ToolTip.text: qsTr("%1 \u2013 %2 \u00b7 drag bar to shift \u00b7 drag edges to trim in/out")
+                                              .arg(root.sceneModel.timecodeAt(rigBar.curIn))
+                                              .arg(root.sceneModel.timecodeAt(rigBar.curOut))
+                        }
+                        // Left trim edge (In point).
+                        Rectangle {
+                            anchors.left: parent.left
+                            width: 6
+                            height: parent.height
+                            radius: 2
+                            color: leftTrimMouse.containsMouse || leftTrimMouse.pressed ? rigBar.barTint : "transparent"
+                            opacity: 0.7
+                            MouseArea {
+                                id: leftTrimMouse
+                                anchors.fill: parent
+                                anchors.leftMargin: -2
+                                hoverEnabled: true
+                                preventStealing: true
+                                cursorShape: Qt.SizeHorCursor
+                                property real pressX
+                                property real startIn
+                                property real startOut
+                                onPressed: mouse => {
+                                    root.pressBar("rig:" + track.info.rigId, mouse.modifiers)
+                                    pressX = mapToItem(laneItem, mouse.x, 0).x
+                                    startIn = track.info.inPoint !== undefined ? track.info.inPoint : 0
+                                    startOut = track.info.outPoint !== undefined ? track.info.outPoint : root.duration
+                                    root.trimRigId = track.info.rigId
+                                    root.trimEdge = "in"
+                                    root.trimInPreview = startIn
+                                    root.trimOutPreview = startOut
+                                }
+                                onPositionChanged: mouse => {
+                                    if (!pressed)
+                                        return
+                                    const fd = root.frameRate > 0 ? 1.0 / root.frameRate : 1.0 / 30.0
+                                    const dx = mapToItem(laneItem, mouse.x, 0).x - pressX
+                                    root.trimInPreview = Math.max(0, Math.min(startOut - fd, root.snapTime(startIn + dx / root.pxPerSec)))
+                                }
+                                onReleased: {
+                                    const nextIn = root.trimInPreview
+                                    const nextOut = root.trimOutPreview
+                                    root.trimRigId = ""
+                                    root.trimEdge = ""
+                                    root.rigs.setRigSpan(track.info.rigId, nextIn, nextOut)
+                                }
+                                onCanceled: { root.trimRigId = ""; root.trimEdge = "" }
+                            }
+                        }
+                        // Right trim edge (Out point).
+                        Rectangle {
+                            anchors.right: parent.right
+                            width: 6
+                            height: parent.height
+                            radius: 2
+                            color: rightTrimMouse.containsMouse || rightTrimMouse.pressed ? rigBar.barTint : "transparent"
+                            opacity: 0.7
+                            MouseArea {
+                                id: rightTrimMouse
+                                anchors.fill: parent
+                                anchors.rightMargin: -2
+                                hoverEnabled: true
+                                preventStealing: true
+                                cursorShape: Qt.SizeHorCursor
+                                property real pressX
+                                property real startIn
+                                property real startOut
+                                onPressed: mouse => {
+                                    root.pressBar("rig:" + track.info.rigId, mouse.modifiers)
+                                    pressX = mapToItem(laneItem, mouse.x, 0).x
+                                    startIn = track.info.inPoint !== undefined ? track.info.inPoint : 0
+                                    startOut = track.info.outPoint !== undefined ? track.info.outPoint : root.duration
+                                    root.trimRigId = track.info.rigId
+                                    root.trimEdge = "out"
+                                    root.trimInPreview = startIn
+                                    root.trimOutPreview = startOut
+                                }
+                                onPositionChanged: mouse => {
+                                    if (!pressed)
+                                        return
+                                    const fd = root.frameRate > 0 ? 1.0 / root.frameRate : 1.0 / 30.0
+                                    const dx = mapToItem(laneItem, mouse.x, 0).x - pressX
+                                    root.trimOutPreview = Math.min(root.duration, Math.max(startIn + fd, root.snapTime(startOut + dx / root.pxPerSec)))
+                                }
+                                onReleased: {
+                                    const nextIn = root.trimInPreview
+                                    const nextOut = root.trimOutPreview
+                                    root.trimRigId = ""
+                                    root.trimEdge = ""
+                                    root.rigs.setRigSpan(track.info.rigId, nextIn, nextOut)
+                                }
+                                onCanceled: { root.trimRigId = ""; root.trimEdge = "" }
+                            }
+                        }
+                    }
+
                     // Keys: diamond linear, circle Bezier, square hold.
                     Repeater {
                         model: track.type === "layer" ? (track.info.keys || [])
@@ -836,8 +1024,8 @@ PanelFrame {
                             required property var modelData
                             time: modelData.time
                             interp: modelData.interpolation
-                            selected: track.isProp ? root.keys.selection.indexOf(modelData.id) >= 0
-                                    : root.isKeySelected(track.modelData.track, modelData.time)
+                            selected: root.isKeySelected(track.isProp ? track.info.channel : track.modelData.track,
+                                                         modelData.time)
                             edited: !!modelData.edited
                             dim: !track.selected && !track.isProp
                             laneWidth: laneItem.width
@@ -892,6 +1080,21 @@ PanelFrame {
                 onWheel: e => root.zoomAt(e.angleDelta.y > 0 ? 1.25 : 0.8,
                                           zoomWheel.point.position.x - Theme.timelineNameWidth)
             }
+            WheelHandler {
+                id: altZoomWheel
+                acceptedModifiers: Qt.AltModifier
+                orientation: Qt.Horizontal // Windows: Alt turns the wheel sideways
+                onWheel: e => root.zoomAt((e.angleDelta.x || e.angleDelta.y) > 0 ? 1.25 : 0.8,
+                                          altZoomWheel.point.position.x - Theme.timelineNameWidth)
+            }
+            PinchHandler {
+                id: listPinch
+                target: null
+                onScaleChanged: delta => {
+                    if (delta > 0 && Math.abs(delta - 1.0) > 1e-4)
+                        root.zoomAt(delta, listPinch.centroid.position.x - Theme.timelineNameWidth)
+                }
+            }
         }
 
         // The Graph Editor, in place of the tracks.
@@ -901,7 +1104,7 @@ PanelFrame {
             anchors.topMargin: 1
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.bottom: hScroll.visible ? hScroll.top : parent.bottom
+            anchors.bottom: bottomBar.top
             visible: root.graphOpen
             sceneModel: root.sceneModel
             pxPerSec: root.pxPerSec
@@ -961,6 +1164,20 @@ PanelFrame {
                 opacity: 0.55
             }
 
+            // Lightweight AE-style marquee box over the timeline lanes (zero Canvas repaints).
+            Rectangle {
+                visible: !root.graphOpen && timelineMarquee.active
+                readonly property rect mr: timelineMarquee.rect()
+                x: mr.x
+                y: body.rulerHeight + 1 + mr.y
+                width: mr.width
+                height: mr.height
+                z: 3
+                color: Qt.rgba(Theme.keyframeSelected.r, Theme.keyframeSelected.g, Theme.keyframeSelected.b, 0.15)
+                border.width: 1
+                border.color: Theme.keyframeSelected
+            }
+
             Rectangle {
                 id: playhead
                 x: root.xOf(root.time) - width / 2
@@ -978,18 +1195,109 @@ PanelFrame {
             }
         }
 
-        ScrollBar {
-            id: hScroll
-            anchors.left: nameHeader.right
+        // Bottom bar: After Effects-style horizontal zoom controls (shared by Timeline & Graph Editor) + scrollbar.
+        Rectangle {
+            id: bottomBar
+            anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            orientation: Qt.Horizontal
-            visible: root.contentWidth > lane.width + 1
-            size: lane.width / root.contentWidth
-            position: root.scrollX / root.contentWidth
-            onPositionChanged: if (pressed) {
-                root.scrollX = position * root.contentWidth
-                root.clampScroll()
+            height: 24
+            color: Theme.panelBackground
+
+            Rectangle {
+                anchors.top: parent.top
+                width: parent.width
+                height: 1
+                color: Theme.divider
+            }
+
+            Row {
+                id: zoomControls
+                x: Theme.spacingSm
+                anchors.verticalCenter: parent.verticalCenter
+                width: Theme.timelineNameWidth - Theme.spacingSm * 2
+                spacing: Theme.spacingXxs
+
+                ToolbarButton {
+                    implicitWidth: 20
+                    implicitHeight: 18
+                    text: "\u2212"
+                    enabled: root.zoom > 0
+                    toolTipText: qsTr("Zoom out horizontally (Alt+wheel down)")
+                    onClicked: root.zoomStep(0.75)
+                }
+                Slider {
+                    id: zoomSlider
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - 20 * 2 - zoomLabel.width - Theme.spacingXxs * 3
+                    height: 18
+                    from: 0
+                    to: 1
+                    onMoved: root.setZoomSlider(value)
+                    Binding {
+                        target: zoomSlider
+                        property: "value"
+                        value: root.zoomSliderValue
+                        when: !zoomSlider.pressed
+                    }
+                    ToolTip.visible: hovered || pressed
+                    ToolTip.delay: 400
+                    ToolTip.text: qsTr("Horizontal zoom (Alt+wheel, Ctrl+wheel, or pinch)")
+                }
+                ToolbarButton {
+                    implicitWidth: 20
+                    implicitHeight: 18
+                    text: "+"
+                    enabled: root.pxPerSec < root.maxZoomPxPerSec - 0.5
+                    toolTipText: qsTr("Zoom in horizontally (Alt+wheel up)")
+                    onClicked: root.zoomStep(1.3333)
+                }
+                Text {
+                    id: zoomLabel
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 36
+                    horizontalAlignment: Text.AlignRight
+                    text: root.zoom <= 0 ? qsTr("Fit") : (Math.round(root.pxPerSec / root.fitPxPerSec * 100) + "%")
+                    color: zoomLabelMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
+                    font.family: Theme.monoFamily
+                    font.pixelSize: Theme.fontSizeXs
+                    MouseArea {
+                        id: zoomLabelMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            root.zoom = 0
+                            root.scrollX = 0
+                        }
+                        ToolTip.visible: containsMouse
+                        ToolTip.delay: 400
+                        ToolTip.text: qsTr("Click to fit the full composition width")
+                    }
+                }
+            }
+
+            Rectangle {
+                x: Theme.timelineNameWidth
+                width: 1
+                height: parent.height
+                color: Theme.divider
+            }
+
+            ScrollBar {
+                id: hScroll
+                anchors.left: parent.left
+                anchors.leftMargin: Theme.timelineNameWidth + 1
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                orientation: Qt.Horizontal
+                visible: root.contentWidth > lane.width + 1
+                size: lane.width / root.contentWidth
+                position: root.scrollX / root.contentWidth
+                onPositionChanged: if (pressed) {
+                    root.scrollX = position * root.contentWidth
+                    root.clampScroll()
+                }
             }
         }
     }

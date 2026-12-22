@@ -44,6 +44,9 @@ struct CommandLineOptions
     // With smokeTest and a composition: show the textured view, with these
     // model files imported side by side.
     QStringList smokeModels;
+    // With smokeTest and a composition: log how long common interactions
+    // block the UI thread.
+    bool smokeProfile = false;
 };
 
 struct CommandLineResult

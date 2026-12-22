@@ -58,6 +58,9 @@ struct ParserOptions
                                   QStringLiteral("With --smoke-test and --ae-comp: show the textured view with this model "
                                                  "file (repeat for more)."),
                                   QStringLiteral("file")};
+    QCommandLineOption smokeProfile{QStringList{QStringLiteral("smoke-profile")},
+                                    QStringLiteral("With --smoke-test and --ae-comp: log how long selecting, scrubbing and "
+                                                   "keyframe drags take in this window.")};
 };
 
 void configure(QCommandLineParser &parser, const ParserOptions &o)
@@ -65,7 +68,7 @@ void configure(QCommandLineParser &parser, const ParserOptions &o)
     parser.setApplicationDescription(
         QStringLiteral("RAF 3D - native 3D editor for After Effects workflows"));
     parser.addOptions({o.verbose, o.logStderr, o.smokeTest, o.logDir, o.noAeLink, o.aeLinkTest, o.aeLinkSoak,
-                       o.aeWriteTest, o.aeCepTest, o.aeComp, o.saveAeComp, o.smokeScreenshot, o.smokeLayer, o.smokeModel,
+                       o.aeWriteTest, o.aeCepTest, o.aeComp, o.saveAeComp, o.smokeScreenshot, o.smokeLayer, o.smokeModel, o.smokeProfile,
                        o.dataDir});
 }
 
@@ -104,6 +107,7 @@ CommandLineResult parseCommandLine(const QStringList &arguments)
     result.options.dataDirectory = parser.value(o.dataDir);
     result.options.smokeScreenshot = parser.value(o.smokeScreenshot);
     result.options.smokeModels = parser.values(o.smokeModel);
+    result.options.smokeProfile = parser.isSet(o.smokeProfile);
     if (parser.isSet(o.smokeLayer)) {
         bool ok = false;
         result.options.smokeLayerId = parser.value(o.smokeLayer).toLongLong(&ok);

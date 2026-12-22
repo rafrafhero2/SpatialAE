@@ -120,8 +120,80 @@ KeyframeEditor::KeyframeEditor(SceneViewModel &scene, CameraRigs &rigs, QObject 
 
 void KeyframeEditor::bump()
 {
+    if (m_suppressBump)
+        return;
     ++m_revision;
     emit changed();
+    if (!m_rowsQueued) {
+        // One edit announces itself several times (scene, edits, rigs): the
+        // Timeline's rows are rebuilt once, before the next frame.
+        m_rowsQueued = true;
+        QMetaObject::invokeMethod(this, &KeyframeEditor::refreshRows, Qt::QueuedConnection);
+    }
+}
+
+void KeyframeEditor::setExpandedTracks(const QStringList &tracks)
+{
+    if (tracks == m_expandedTracks)
+        return;
+    m_expandedTracks = tracks;
+    emit expandedTracksChanged();
+    refreshRows();
+}
+
+void KeyframeEditor::refreshRows()
+{
+    m_rowsQueued = false;
+    const QSet<QString> open(m_expandedTracks.cbegin(), m_expandedTracks.cend());
+    QVariantList out;
+    const auto properties = [&](const QString &track) {
+        for (const Channel &c : trackChannels(track)) {
+            QVariantList keys;
+            for (int i = 0; i < c.keys.size(); ++i) {
+                const bool edited = !c.rig && i < c.ae.size()
+                                    && m_scene.m_edits.isKeyEdited({c.layerId, c.property, c.dimension}, c.ae[i].t);
+                keys << QVariantMap{{QStringLiteral("id"), keyId(c.id, c.keys[i].time)},
+                                    {QStringLiteral("time"), c.keys[i].time},
+                                    {QStringLiteral("interpolation"), keyLook(c.keys[i])},
+                                    {QStringLiteral("edited"), edited}};
+            }
+            out << QVariantMap{{QStringLiteral("type"), QStringLiteral("prop")},
+                               {QStringLiteral("track"), track},
+                               {QStringLiteral("data"), QVariantMap{{QStringLiteral("channel"), c.id},
+                                                                    {QStringLiteral("label"), c.label},
+                                                                    {QStringLiteral("unit"), c.unit},
+                                                                    {QStringLiteral("keys"), keys},
+                                                                    {QStringLiteral("editable"), c.why.isEmpty()},
+                                                                    {QStringLiteral("why"), c.why}}}};
+        }
+    };
+    for (const QVariant &v : m_scene.timeline().value(QStringLiteral("tracks")).toList()) {
+        const QString track = QStringLiteral("L|%1").arg(v.toMap().value(QStringLiteral("layerId")).toLongLong());
+        out << QVariantMap{{QStringLiteral("type"), QStringLiteral("layer")},
+                           {QStringLiteral("track"), track},
+                           {QStringLiteral("data"), v},
+                           {QStringLiteral("open"), open.contains(track)}};
+        if (open.contains(track))
+            properties(track);
+    }
+    for (const QVariant &v : rigTracks()) {
+        const QString track = v.toMap().value(QStringLiteral("track")).toString();
+        QVariantList keys;
+        for (const QVariant &k : trackKeys(track))
+            keys << QVariantMap{{QStringLiteral("time"), k.toMap().value(QStringLiteral("time"))},
+                                {QStringLiteral("interpolation"), k.toMap().value(QStringLiteral("interpolation"))}};
+        out << QVariantMap{{QStringLiteral("type"), QStringLiteral("rig")},
+                           {QStringLiteral("track"), track},
+                           {QStringLiteral("data"), v},
+                           {QStringLiteral("open"), open.contains(track)},
+                           {QStringLiteral("keys"), keys}};
+        if (open.contains(track))
+            properties(track);
+    }
+    if (out == m_timelineRows)
+        return; // what is shown keeps its items (and a key being pressed)
+    m_timelineRows = out;
+    emit timelineRowsChanged();
 }
 
 void KeyframeEditor::setMessage(const QString &message)
@@ -167,6 +239,23 @@ std::optional<KeyframeEditor::Channel> KeyframeEditor::channel(const QString &id
     c.id = id;
     if (parts.size() == 3 && parts[0] == QLatin1String("R")) {
         const camera::CameraRig *r = m_rigs.find(parts[1]);
+        if (r && parts[2] == QLatin1String("path")) {
+            // One key per point of the path, as the commit writes Position.
+            if (r->mode != camera::RigMode::Path || r->path.points.size() < 2)
+                return std::nullopt;
+            c.rig = true;
+            c.path = true;
+            c.rigId = parts[1];
+            c.param = parts[2];
+            c.label = tr("Motion Path");
+            c.unit = QStringLiteral("px");
+            c.kind = ChannelKind::Spatial;
+            c.dimensions = 3;
+            c.keys = m_rigs.keysOf(r->path).position;
+            for (Keyframe &k : c.keys)
+                k.value.dimensions = 3;
+            return c;
+        }
         const camera::RigParam *p = camera::rigParam(parts[2]);
         if (!r || !p)
             return std::nullopt;
@@ -228,6 +317,8 @@ QList<KeyframeEditor::Channel> KeyframeEditor::trackChannels(const QString &trac
         const camera::CameraRig *r = m_rigs.find(parts[1]);
         if (!r)
             return out;
+        if (auto c = channel(QStringLiteral("R|%1|path").arg(r->id)))
+            out << *c;
         for (const camera::RigParam &p : camera::rigParams()) {
             if (!camera::isRigParamAnimated(*r, p.id))
                 continue;
@@ -277,7 +368,7 @@ QVariantList KeyframeEditor::rows(const QString &track) const
             keys << QVariantMap{{QStringLiteral("id"), id},
                                 {QStringLiteral("time"), c.keys[i].time},
                                 {QStringLiteral("interpolation"), keyLook(c.keys[i])},
-                                {QStringLiteral("selected"), m_selection.contains(id)},
+                                {QStringLiteral("selected"), m_selected.contains(id)},
                                 {QStringLiteral("edited"), edited}};
         }
         out << QVariantMap{{QStringLiteral("channel"), c.id},
@@ -301,7 +392,7 @@ QVariantList KeyframeEditor::trackKeys(const QString &track) const
     for (const Channel &c : trackChannels(track)) {
         for (const Keyframe &k : c.keys) {
             Merged &m = byFrame[std::llround(k.time * 1e6)];
-            m.selected = m.selected || m_selection.contains(keyId(c.id, k.time));
+            m.selected = m.selected || m_selected.contains(keyId(c.id, k.time));
             const QString look = keyLook(k);
             m.look = m.look.isEmpty() || m.look == look ? look : QStringLiteral("mixed");
         }
@@ -316,20 +407,50 @@ QVariantList KeyframeEditor::trackKeys(const QString &track) const
 
 QVariantList KeyframeEditor::rigTracks() const
 {
+    const double compDur = m_scene.hasScene() ? m_scene.scene().settings().duration : 0.0;
     QVariantList out;
     for (const camera::CameraRig &r : m_rigs.setup().rigs) {
         if (m_rigs.isNative(r.id))
-            continue; // its layers have rows of their own
+            continue;
         int count = 0;
         for (const anim::Channel &c : r.animation.channels())
             count += static_cast<int>(c.keyframes.size());
+        if (r.mode == camera::RigMode::Path && r.path.points.size() >= 2)
+            count += static_cast<int>(r.path.points.size());
+        const auto [inP, outP] = camera::rigSpan(r, compDur);
         out << QVariantMap{{QStringLiteral("track"), QStringLiteral("R|") + r.id},
                            {QStringLiteral("rigId"), r.id},
                            {QStringLiteral("name"), r.name},
                            {QStringLiteral("mode"), camera::rigModeName(r.mode)},
-                           {QStringLiteral("keyCount"), count}};
+                           {QStringLiteral("keyCount"), count},
+                           {QStringLiteral("inPoint"), inP},
+                           {QStringLiteral("outPoint"), outP}};
     }
     return out;
+}
+
+QVariantMap KeyframeEditor::animatedTracksToggle(const QStringList &expanded) const
+{
+    const QStringList selected = m_scene.selectedItems();
+    QStringList tracks;
+    for (const sync::AeLayer &l : m_scene.m_unsampled.layers) {
+        const scene::ObjectId object = m_scene.objectForLayer(l.id);
+        if (m_scene.hiddenObjects().contains(object)
+            || (!selected.isEmpty() && !selected.contains(QStringLiteral("obj:%1").arg(object.value))))
+            continue;
+        const QString track = QStringLiteral("L|%1").arg(l.id);
+        if (!trackChannels(track).isEmpty())
+            tracks << track;
+    }
+    for (const camera::CameraRig &r : m_rigs.setup().rigs) {
+        if (m_rigs.isNative(r.id) || (!selected.isEmpty() && !selected.contains(QStringLiteral("rig:") + r.id)))
+            continue;
+        const QString track = QStringLiteral("R|") + r.id;
+        if (!trackChannels(track).isEmpty())
+            tracks << track;
+    }
+    const bool allOpen = std::all_of(tracks.cbegin(), tracks.cend(), [&](const QString &t) { return expanded.contains(t); });
+    return {{QStringLiteral("tracks"), tracks}, {QStringLiteral("open"), !allOpen}};
 }
 
 // --- Selection ------------------------------------------------------------------------
@@ -338,18 +459,57 @@ void KeyframeEditor::select(const QStringList &keyIds, const QString &mode)
 {
     if (mode == QLatin1String("replace"))
         m_selection.clear();
-    for (const QString &id : keyIds) {
-        if (mode == QLatin1String("toggle") && m_selection.contains(id))
-            m_selection.removeAll(id);
-        else if (!m_selection.contains(id))
-            m_selection << id;
+    if (mode == QLatin1String("toggle")) {
+        for (const QString &id : keyIds) {
+            if (m_selection.contains(id))
+                m_selection.removeAll(id);
+            else
+                m_selection << id;
+        }
+    } else {
+        addSelected(keyIds);
     }
     if (!keyIds.isEmpty()) {
         const QStringList parts = keyIds.back().section(QLatin1Char('@'), 0, 0).split(QLatin1Char('|'));
         if (parts.size() >= 2)
             m_focusTrack = parts[0] + QLatin1Char('|') + parts[1];
+        // A path's key is its point: the rig panel and the viewport show it.
+        if (parts.size() == 3 && parts[2] == QLatin1String("path") && m_rigs.editedPath() == parts[1])
+            if (const std::optional<Channel> c = channel(parts.join(QLatin1Char('|'))))
+                for (int i = 0; i < c->keys.size(); ++i)
+                    if (keyId(c->id, c->keys[i].time) == keyIds.back())
+                        m_rigs.setEditedPoint(i);
     }
-    bump();
+    selectionWasChanged();
+}
+
+void KeyframeEditor::selectionWasChanged()
+{
+    m_selected = QSet<QString>(m_selection.cbegin(), m_selection.cend());
+    // For the Timeline's marks: by track and by channel, times in ms.
+    QHash<QString, QVariantMap> times;
+    for (const QString &id : std::as_const(m_selection)) {
+        const qsizetype at = id.lastIndexOf(QLatin1Char('@'));
+        const QString ms = QString::number(std::llround(id.mid(at + 1).toDouble() * 1000.0));
+        const QString channelId = id.left(at);
+        times[channelId].insert(ms, true);
+        times[channelId.section(QLatin1Char('|'), 0, 1)].insert(ms, true);
+    }
+    m_selectedTimes.clear();
+    for (auto it = times.cbegin(); it != times.cend(); ++it)
+        m_selectedTimes.insert(it.key(), it.value());
+    emit selectionChanged();
+}
+
+void KeyframeEditor::addSelected(const QStringList &ids)
+{
+    QSet<QString> have(m_selection.cbegin(), m_selection.cend());
+    for (const QString &id : ids) {
+        if (have.contains(id))
+            continue;
+        have.insert(id);
+        m_selection << id;
+    }
 }
 
 void KeyframeEditor::selectAt(const QString &trackOrChannel, double time, const QString &mode)
@@ -380,7 +540,7 @@ void KeyframeEditor::selectAt(const QString &trackOrChannel, double time, const 
             else if (!m_selection.contains(id))
                 m_selection << id;
         }
-        bump();
+        selectionWasChanged();
         return;
     }
     select(ids, mode);
@@ -414,7 +574,7 @@ void KeyframeEditor::clearSelection()
     if (m_selection.isEmpty())
         return;
     m_selection.clear();
-    bump();
+    selectionWasChanged();
 }
 
 void KeyframeEditor::setGraphChannels(const QStringList &channels)
@@ -422,7 +582,7 @@ void KeyframeEditor::setGraphChannels(const QStringList &channels)
     if (channels == m_graphChannels)
         return;
     m_graphChannels = channels;
-    bump();
+    selectionWasChanged();
 }
 
 void KeyframeEditor::pruneSelection()
@@ -441,7 +601,7 @@ void KeyframeEditor::pruneSelection()
                             [&](const Keyframe &k) { return std::abs(k.time - t) < kSameTime; });
     });
     if (m_selection.size() != before)
-        bump();
+        selectionWasChanged();
 }
 
 QList<QPair<KeyframeEditor::Channel, QList<int>>> KeyframeEditor::selectedByChannel() const
@@ -501,6 +661,8 @@ QString KeyframeEditor::write(const Channel &before, const Edit &after, const QS
 {
     if (!before.why.isEmpty())
         return QStringLiteral("%1: %2").arg(before.label, before.why);
+    if (before.path)
+        return m_rigs.setPathKeys(before.rigId, before.keys, after.keys, after.origin, mergeKey);
     if (before.rig)
         return m_rigs.setRigKeys(before.rigId, before.param, after.keys, mergeKey);
 
@@ -616,8 +778,10 @@ QString KeyframeEditor::run(const QList<Channel> &channels,
         if (!why.isEmpty())
             break;
     }
+    bool aeWritten = false;
     if (anyAe) {
         const bool changedAe = m_scene.m_edits.groupChanged();
+        aeWritten = changedAe;
         m_scene.m_edits.endGroup();
         if (!why.isEmpty() && changedAe)
             m_scene.m_edits.undo(); // nothing half done
@@ -632,10 +796,43 @@ QString KeyframeEditor::run(const QList<Channel> &channels,
         setMessage(why);
         return why;
     }
+    if (anyAe && rigWritten && aeWritten)
+        m_scene.linkUndoSteps(m_rigs.lastUndoSerial(), m_scene.m_edits.lastUndoSerial());
     setMessage({});
     pruneSelection();
     bump();
     return {};
+}
+
+QString KeyframeEditor::replaceKeys(const QString &channelId,
+                                    const std::function<QString(QList<Keyframe> &)> &edit, const QString &what)
+{
+    const std::optional<Channel> c = channel(channelId);
+    if (!c)
+        return tr("That property is not there.");
+    return run({*c}, [&](const Channel &before, Edit &e) -> QString {
+        if (const QString why = edit(e.keys); !why.isEmpty())
+            return why;
+        e.origin.clear();
+        e.aeTimes.clear();
+        for (Keyframe &k : e.keys) {
+            int origin = -1;
+            for (int i = 0; i < before.keys.size() && origin < 0; ++i)
+                if (std::abs(before.keys[i].time - k.time) < kSameTime)
+                    origin = i;
+            AeTime at;
+            if (!before.rig) {
+                const auto exact = origin >= 0 ? std::optional(before.ae[origin].t) : aeTimeAt(k.time);
+                if (!exact)
+                    return tr("After Effects keys need the comp's exact frame timing: read the comp again.");
+                at = *exact;
+                k.time = at.seconds();
+            }
+            e.origin << origin;
+            e.aeTimes << at;
+        }
+        return {};
+    }, what);
 }
 
 QString KeyframeEditor::moveSelected(double seconds)
@@ -691,6 +888,7 @@ QString KeyframeEditor::moveSelected(double seconds)
     }, QStringLiteral("move keys"));
     if (why.isEmpty()) {
         m_selection = moved;
+        selectionWasChanged();
         bump();
     }
     return why;
@@ -820,6 +1018,7 @@ QString KeyframeEditor::paste()
     }, QStringLiteral("paste keys"));
     if (why.isEmpty()) {
         m_selection = pasted;
+        selectionWasChanged();
         if (!missing.isEmpty())
             setMessage(tr("Not pasted (not on this layer): %1").arg(missing.join(QStringLiteral(", "))));
         bump();
@@ -868,7 +1067,11 @@ QString KeyframeEditor::copyEase()
     }
     const auto &[c, list] = selected.front();
     m_easeClipboard = anim::easeShapeOf(c.keys, list.front(), c.kind);
-    setMessage(tr("Ease copied from %1.").arg(c.label));
+    const anim::EaseShape &s = *m_easeClipboard;
+    setMessage(tr("Ease copied from %1 (in %2%, out %3%).")
+                   .arg(c.label)
+                   .arg(s.inInfluence, 0, 'f', 1)
+                   .arg(s.outInfluence, 0, 'f', 1));
     bump();
     return {};
 }
@@ -887,13 +1090,19 @@ QString KeyframeEditor::pasteEase()
         channels << c;
         indices.insert(c.id, list);
     }
-    return run(channels, [&](const Channel &c, Edit &e) -> QString {
+    int count = 0;
+    for (const auto &[c, list] : selected)
+        count += static_cast<int>(list.size());
+    const QString why = run(channels, [&](const Channel &c, Edit &e) -> QString {
         for (const int i : indices[c.id])
-            if (const QString why = anim::applyEaseShape(e.keys, i, c.kind, c.dimensions, shape, KeySide::Both);
-                !why.isEmpty())
-                return tr("%1: %2").arg(c.label, why);
+            if (const QString w = anim::applyEaseShape(e.keys, i, c.kind, c.dimensions, shape, KeySide::Both);
+                !w.isEmpty())
+                return tr("%1: %2").arg(c.label, w);
         return {};
     }, QStringLiteral("paste ease"));
+    if (why.isEmpty())
+        setMessage(tr("Ease pasted onto %n keyframe(s).", "", count));
+    return why;
 }
 
 // --- Graph ------------------------------------------------------------------------------
@@ -956,7 +1165,7 @@ QVariantMap KeyframeEditor::graph(const QString &modeName, double t0, double t1,
                                     {QStringLiteral("t"), k.t},
                                     {QStringLiteral("v"), k.v},
                                     {QStringLiteral("interpolation"), keyLook(c->keys[i])},
-                                    {QStringLiteral("selected"), m_selection.contains(kid)},
+                                    {QStringLiteral("selected"), m_selected.contains(kid)},
                                     {QStringLiteral("in"), handles[0]},
                                     {QStringLiteral("out"), handles[1]}};
             }
@@ -1011,12 +1220,223 @@ bool KeyframeEditor::beginHandleDrag(const QString &keyId)
         return false;
     }
     m_handleDrag = true;
+    m_handleMulti = false;
     m_handleChanged = false;
     m_handleAe = !c->rig;
+    m_handleRig = c->rig;
     m_handleMerge = QStringLiteral("graph:%1").arg(++m_opCount);
+    m_dragHandles.clear();
+    m_dragChannels.clear();
     if (m_handleAe)
         m_scene.m_edits.beginGroup();
     return true;
+}
+
+bool KeyframeEditor::beginMultiHandleDrag(const QVariantList &handles, const QString &anchorKeyId,
+                                          const QString &anchorSide, int anchorDimension, const QString &modeName)
+{
+    if (m_handleDrag)
+        endHandleDrag();
+    const GraphMode mode = modeName == QLatin1String("speed") ? GraphMode::Speed : GraphMode::Value;
+    const KeySide aSide = anchorSide == QLatin1String("in") ? KeySide::In : KeySide::Out;
+
+    QHash<QString, DragChannelSnapshot> snapshots;
+    QList<DragHandleRef> refs;
+    bool anyAe = false;
+    bool anyRig = false;
+    bool foundAnchor = false;
+
+    const auto addRef = [&](const QString &kId, KeySide side, int dim) {
+        const QString chId = kId.section(QLatin1Char('@'), 0, 0);
+        if (!snapshots.contains(chId)) {
+            const std::optional<Channel> c = channel(chId);
+            if (!c || !c->why.isEmpty())
+                return;
+            DragChannelSnapshot snap;
+            snap.channel = *c;
+            snap.baseEdit.keys = c->keys;
+            for (int i = 0; i < c->keys.size(); ++i) {
+                snap.baseEdit.origin << i;
+                snap.baseEdit.aeTimes << (c->rig ? AeTime{} : c->ae.value(i).t);
+            }
+            snapshots.insert(chId, std::move(snap));
+        }
+        const DragChannelSnapshot &snap = snapshots[chId];
+        const double at = kId.section(QLatin1Char('@'), 1).toDouble();
+        int idx = -1;
+        for (int i = 0; i < snap.channel.keys.size(); ++i)
+            if (std::abs(snap.channel.keys[i].time - at) < kSameTime)
+                idx = i;
+        if (idx < 0)
+            return;
+        const int clampedDim = std::clamp(dim, 0, std::max(0, snap.channel.dimensions - 1));
+        const anim::GraphHandle h = anim::graphHandle(snap.channel.keys, idx, side, snap.channel.kind,
+                                                      snap.channel.dimensions, clampedDim, mode);
+        if (!h.valid)
+            return;
+        for (const DragHandleRef &existing : std::as_const(refs)) {
+            if (existing.channelId == chId && existing.keyIndex == idx && existing.side == side &&
+                existing.dimension == clampedDim)
+                return;
+        }
+        DragHandleRef r;
+        r.channelId = chId;
+        r.keyId = kId;
+        r.keyIndex = idx;
+        r.side = side;
+        r.dimension = clampedDim;
+        r.startInfluence = h.influence;
+        r.startSpeed = h.speed;
+        r.valid = true;
+        refs << r;
+        anyAe = anyAe || !snap.channel.rig;
+        anyRig = anyRig || snap.channel.rig;
+        if (kId == anchorKeyId && side == aSide && clampedDim == anchorDimension)
+            foundAnchor = true;
+    };
+
+    for (const QVariant &item : handles) {
+        const QVariantMap m = item.toMap();
+        const QString kId = m.value(QStringLiteral("keyId")).toString();
+        const KeySide s = m.value(QStringLiteral("side")).toString() == QLatin1String("in") ? KeySide::In : KeySide::Out;
+        const int dim = m.value(QStringLiteral("dimension")).toInt();
+        addRef(kId, s, dim);
+    }
+    if (!foundAnchor)
+        addRef(anchorKeyId, aSide, anchorDimension);
+    if (refs.isEmpty()) {
+        setMessage(tr("No editable ease handle selected."));
+        return false;
+    }
+
+    m_handleDrag = true;
+    m_handleMulti = true;
+    m_handleChanged = false;
+    m_handleAe = anyAe;
+    m_handleRig = anyRig;
+    m_handleMerge = QStringLiteral("graph:%1").arg(++m_opCount);
+    m_handleAnchorKeyId = anchorKeyId;
+    m_handleAnchorSide = aSide;
+    m_handleAnchorDim = anchorDimension;
+    m_dragHandles = std::move(refs);
+    m_dragChannels = std::move(snapshots);
+    if (m_handleAe)
+        m_scene.m_edits.beginGroup();
+    return true;
+}
+
+QVariantMap KeyframeEditor::dragHandles(const QString &anchorKeyId, const QString &anchorSide, int anchorDimension,
+                                        const QString &modeName, double t, double v, const QString &lock, bool smooth,
+                                        double snap)
+{
+    const auto fail = [&](const QString &why) {
+        return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("why"), why}};
+    };
+    if (!m_handleDrag || !m_handleMulti)
+        return dragHandle(anchorKeyId, anchorSide, anchorDimension, modeName, t, v, lock, smooth, snap);
+
+    const GraphMode mode = modeName == QLatin1String("speed") ? GraphMode::Speed : GraphMode::Value;
+    const KeySide aSide = anchorSide == QLatin1String("in") ? KeySide::In : KeySide::Out;
+    const anim::HandleLock l = lock == QLatin1String("influence") ? anim::HandleLock::Influence
+                               : lock == QLatin1String("speed")   ? anim::HandleLock::Speed
+                                                                  : anim::HandleLock::None;
+
+    const DragHandleRef *anchor = nullptr;
+    for (const DragHandleRef &r : std::as_const(m_dragHandles)) {
+        if (r.keyId == anchorKeyId && r.side == aSide && r.dimension == anchorDimension) {
+            anchor = &r;
+            break;
+        }
+    }
+    if (!anchor && !m_dragHandles.isEmpty())
+        anchor = &m_dragHandles.first();
+    if (!anchor)
+        return fail(tr("No handle is being dragged."));
+
+    // Compute anchor's new handle from its drag-start snapshot (zero drift).
+    const DragChannelSnapshot &anchorSnap = m_dragChannels[anchor->channelId];
+    QList<Keyframe> anchorKeys = anchorSnap.baseEdit.keys;
+    const anim::GraphHandle anchorAfter =
+        anim::dragGraphHandle(anchorKeys, anchor->keyIndex, anchor->side, anchorSnap.channel.kind,
+                              anchorSnap.channel.dimensions, anchor->dimension, mode, {t, v}, l, smooth, snap);
+    if (!anchorAfter.valid)
+        return fail(tr("This side of the key has no ease to drag."));
+
+    const double dInfluence = anchorAfter.influence - anchor->startInfluence;
+    const double dSpeed = anchorAfter.speed - anchor->startSpeed;
+
+    // Build updated Edit per touched channel from its clean start snapshot.
+    QHash<QString, Edit> edits;
+    for (auto it = m_dragChannels.cbegin(); it != m_dragChannels.cend(); ++it)
+        edits.insert(it.key(), it.value().baseEdit);
+
+    for (const DragHandleRef &r : std::as_const(m_dragHandles)) {
+        const DragChannelSnapshot &cs = m_dragChannels[r.channelId];
+        Edit &e = edits[r.channelId];
+        if (r.keyIndex < 0 || r.keyIndex >= e.keys.size())
+            continue;
+        if (&r == anchor) {
+            // Apply exact anchor move.
+            anim::dragGraphHandle(e.keys, r.keyIndex, r.side, cs.channel.kind, cs.channel.dimensions, r.dimension,
+                                  mode, {t, v}, l, smooth, snap);
+            continue;
+        }
+        const double nextInf = (l == anim::HandleLock::Speed)
+                                   ? r.startInfluence
+                                   : std::clamp(r.startInfluence + dInfluence, 0.1, 100.0);
+        double nextSpd = (l == anim::HandleLock::Influence)
+                             ? r.startSpeed
+                             : (anchorAfter.snapped ? 0.0 : r.startSpeed + dSpeed);
+        if (cs.channel.kind != ChannelKind::Generic)
+            nextSpd = std::max(0.0, nextSpd);
+        Keyframe &k = e.keys[r.keyIndex];
+        const int n = anim::easeCount(cs.channel.kind, cs.channel.dimensions);
+        const int d = cs.channel.kind == ChannelKind::Generic ? std::clamp(r.dimension, 0, n - 1) : 0;
+        while (k.inEase.size() < n)
+            k.inEase.append({0.0, 100.0 / 6.0});
+        while (k.outEase.size() < n)
+            k.outEase.append({0.0, 100.0 / 6.0});
+        QList<anim::TemporalEase> &list = r.side == KeySide::In ? k.inEase : k.outEase;
+        (r.side == KeySide::In ? k.inInterpolation : k.outInterpolation) = Interpolation::Bezier;
+        list[d] = {nextSpd, nextInf};
+        k.temporalAutoBezier = false;
+        if (smooth) {
+            const bool otherHasSegment = r.side == KeySide::In ? r.keyIndex + 1 < e.keys.size() : r.keyIndex > 0;
+            QList<anim::TemporalEase> &other = r.side == KeySide::In ? k.outEase : k.inEase;
+            Interpolation &otherInterp = r.side == KeySide::In ? k.outInterpolation : k.inInterpolation;
+            if (otherHasSegment && otherInterp != Interpolation::Hold) {
+                otherInterp = Interpolation::Bezier;
+                other[d].speed = nextSpd;
+            }
+            k.temporalContinuous = true;
+        } else {
+            k.temporalContinuous = false;
+        }
+    }
+
+    // Write every channel in ONE pass and emit ONE bump() (no per-channel spam).
+    m_suppressBump = true;
+    QString writeErr;
+    for (auto it = edits.cbegin(); it != edits.cend(); ++it) {
+        const Channel &c = m_dragChannels[it.key()].channel;
+        if (const QString why = write(c, it.value(), m_handleMerge); !why.isEmpty()) {
+            writeErr = why;
+            break;
+        }
+    }
+    m_suppressBump = false;
+    if (!writeErr.isEmpty()) {
+        setMessage(writeErr);
+        return fail(writeErr);
+    }
+    m_handleChanged = true;
+    bump();
+    return {{QStringLiteral("ok"), true},
+            {QStringLiteral("influence"), anchorAfter.influence},
+            {QStringLiteral("speed"), anchorAfter.speed},
+            {QStringLiteral("snapped"), anchorAfter.snapped},
+            {QStringLiteral("count"), static_cast<int>(m_dragHandles.size())},
+            {QStringLiteral("unit"), anchorSnap.channel.unit + QStringLiteral("/s")}};
 }
 
 QVariantMap KeyframeEditor::dragHandle(const QString &keyId, const QString &side, int dimension,
@@ -1073,10 +1493,18 @@ void KeyframeEditor::endHandleDrag()
     if (!m_handleDrag)
         return;
     m_handleDrag = false;
+    m_handleMulti = false;
+    m_dragHandles.clear();
+    m_dragChannels.clear();
     if (m_handleAe) {
+        const bool changedAe = m_scene.m_edits.groupChanged();
         m_scene.m_edits.endGroup();
+        if (changedAe && m_handleRig && m_handleChanged)
+            m_scene.linkUndoSteps(m_rigs.lastUndoSerial(), m_scene.m_edits.lastUndoSerial());
         m_scene.edited(QString());
     }
+    m_handleAe = false;
+    m_handleRig = false;
 }
 
 void KeyframeEditor::cancelHandleDrag()
@@ -1084,15 +1512,21 @@ void KeyframeEditor::cancelHandleDrag()
     if (!m_handleDrag)
         return;
     m_handleDrag = false;
+    m_handleMulti = false;
+    m_dragHandles.clear();
+    m_dragChannels.clear();
     if (m_handleAe) {
         const bool changedAe = m_scene.m_edits.groupChanged();
         m_scene.m_edits.endGroup();
         if (changedAe)
             m_scene.m_edits.undo();
         m_scene.edited(QString());
-    } else if (m_handleChanged && m_rigs.canUndo()) {
+    }
+    if (m_handleRig && m_handleChanged && m_rigs.canUndo()) {
         m_rigs.undo(); // the drag's one step (merged)
     }
+    m_handleAe = false;
+    m_handleRig = false;
     m_handleChanged = false;
     bump();
 }

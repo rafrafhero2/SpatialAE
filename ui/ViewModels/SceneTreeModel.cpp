@@ -9,13 +9,16 @@ using namespace raf3d::scene;
 
 SceneTreeModel::SceneTreeModel(QObject *parent) : QAbstractItemModel(parent) {}
 
-bool SceneTreeModel::reset(const SceneData *scene, QSet<ObjectId> warnings, QSet<ObjectId> edited)
+bool SceneTreeModel::reset(const SceneData *scene, QSet<ObjectId> warnings, QSet<ObjectId> edited,
+                           QSet<ObjectId> hidden)
 {
     QList<quint64> shape;
     if (scene) {
         const QList<ObjectId> order = scene->depthFirstOrder();
         shape.reserve(order.size() * 2);
         for (const ObjectId id : order) {
+            if (hidden.contains(id))
+                continue;
             const SceneObject *o = scene->object(id);
             shape << id.value << (o ? o->parent.value : 0);
         }
@@ -26,6 +29,7 @@ bool SceneTreeModel::reset(const SceneData *scene, QSet<ObjectId> warnings, QSet
     m_scene = scene;
     m_warnings = std::move(warnings);
     m_edited = std::move(edited);
+    m_hidden = std::move(hidden);
     m_shape = std::move(shape);
     if (!sameShape) {
         endResetModel();
@@ -61,10 +65,17 @@ QList<ObjectId> SceneTreeModel::childrenOf(ObjectId parent) const
 {
     if (!m_scene)
         return {};
-    if (!parent.isValid())
-        return m_scene->rootObjects();
-    const SceneObject *o = m_scene->object(parent);
-    return o ? o->children : QList<ObjectId>{};
+    const QList<ObjectId> raw = !parent.isValid() ? m_scene->rootObjects()
+                                                  : (m_scene->object(parent) ? m_scene->object(parent)->children : QList<ObjectId>{});
+    if (m_hidden.isEmpty())
+        return raw;
+    QList<ObjectId> out;
+    out.reserve(raw.size());
+    for (const ObjectId id : raw) {
+        if (!m_hidden.contains(id))
+            out.append(id);
+    }
+    return out;
 }
 
 QModelIndex SceneTreeModel::indexOf(ObjectId id) const

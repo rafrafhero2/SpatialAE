@@ -35,9 +35,45 @@ Item {
     property real vLo: 0
     property real vHi: 1
     property bool autoFit: true
+    // Exposed so global Escape shortcut does not clear selection while dragging an ease handle.
+    property bool handleDragging: false
     // Live readout while a handle is dragged.
     property string readout
     property point readoutAt
+    // Marquee-selected ease handles: array of "keyId|side|dimension" strings.
+    property var selectedHandles: []
+    function handleToken(keyId, side, dim) { return keyId + "|" + side + "|" + dim }
+    function isHandleSelected(keyId, side, dim) {
+        return root.selectedHandles.indexOf(handleToken(keyId, side, dim)) >= 0
+    }
+    // Throttled handle drag state (~30 Hz updates during drag; exact final on release).
+    property var pendingHandleMove: null
+    Timer {
+        id: handleThrottle
+        interval: 33
+        onTriggered: {
+            if (root.pendingHandleMove) {
+                const m = root.pendingHandleMove
+                root.pendingHandleMove = null
+                root.applyHandleMove(m)
+            }
+        }
+    }
+    function applyHandleMove(m) {
+        const r = root.keys.dragHandles(m.keyId, m.side, m.dimension, root.mode, m.t, m.v, m.lock, m.smooth, m.snap)
+        if (r.ok) {
+            const count = r.count || 1
+            root.readout = (count > 1 ? qsTr("%1 handles  \u00b7  ").arg(count) : "")
+                + qsTr("Influence %1%  \u00b7  Speed %2 %3%4%5").arg(r.influence.toFixed(1))
+                      .arg(root.format(r.speed)).arg(r.unit || "")
+                      .arg(m.lock === "influence" ? qsTr("  \u00b7  influence only")
+                           : m.lock === "speed" ? qsTr("  \u00b7  speed only") : "")
+                      .arg(r.snapped ? qsTr("  \u00b7  zero speed (Alt: no snap)") : "")
+        } else {
+            root.readout = r.why || ""
+        }
+        root.readoutAt = Qt.point(m.mx + 14, m.my + 14)
+    }
 
     function xOf(t) { return root.pad + t * root.pxPerSec - root.scrollX }
     function timeOf(x) { return (x - root.pad + root.scrollX) / root.pxPerSec }
@@ -112,17 +148,31 @@ Item {
         return a >= 1000 ? v.toFixed(0) : a >= 10 ? v.toFixed(1) : v.toFixed(2)
     }
 
+    // Coalesce rapid zoom/scroll/resize refreshes so Canvas only re-samples and repaints once per frame.
+    Timer {
+        id: refreshTimer
+        interval: 16
+        onTriggered: root.refresh()
+    }
+    function scheduleRefresh() {
+        if (!root.visible)
+            return
+        if (!refreshTimer.running)
+            refreshTimer.start()
+    }
+
     onModeChanged: { root.autoFit = true; refresh() }
-    onPxPerSecChanged: refresh()
-    onScrollXChanged: refresh()
+    onPxPerSecChanged: scheduleRefresh()
+    onScrollXChanged: scheduleRefresh()
     onVisibleChanged: if (visible) { root.autoFit = true; refresh() }
     Connections {
         target: root.keys
-        function onChanged() { root.refresh() }
+        function onChanged() { root.scheduleRefresh() }
+        function onSelectionChanged() { root.scheduleRefresh() }
     }
     Connections {
         target: root.sceneModel
-        function onSceneChanged() { root.refresh() }
+        function onSceneChanged() { root.scheduleRefresh() }
     }
 
     // --- Left column: graph type, the curves, notes ----------------------------
@@ -284,14 +334,14 @@ Item {
                     implicitHeight: 24
                     text: qsTr("Copy Ease")
                     enabled: root.keys.selectionCount > 0
-                    toolTipText: qsTr("Copy the first selected key's ease (influence and speed of each side)")
+                    toolTipText: qsTr("Copy the first selected key's ease (Shift+C): influence and speed of each side")
                     onClicked: window_keyEdit(root.keys.copyEase())
                 }
                 ToolbarButton {
                     implicitHeight: 24
                     text: qsTr("Paste Ease")
                     enabled: root.keys.selectionCount > 0 && root.keys.canPasteEase
-                    toolTipText: qsTr("Give the selected keys the copied ease")
+                    toolTipText: qsTr("Give the selected keys the copied ease (Shift+V)")
                     onClicked: window_keyEdit(root.keys.pasteEase())
                 }
             }
@@ -319,7 +369,7 @@ Item {
         anchors.top: strip.bottom
         anchors.bottom: parent.bottom
         renderTarget: Canvas.FramebufferObject
-        onWidthChanged: root.refresh()
+        onWidthChanged: root.scheduleRefresh()
         onHeightChanged: canvas.requestPaint()
 
         onPaint: {
@@ -368,20 +418,27 @@ Item {
                 for (const k of (c.keys || [])) {
                     const x = root.xOf(k.t), y = root.yOf(k.v)
                     if (k.selected) {
-                        for (const h of [k["in"], k.out]) {
+                        for (const sideName of ["in", "out"]) {
+                            const h = k[sideName]
                             if (!h || !h.valid)
                                 continue
                             const hx = root.xOf(h.t), hy = root.yOf(h.v)
-                            ctx.strokeStyle = Theme.graphHandle
-                            ctx.lineWidth = 1
+                            const hSel = root.isHandleSelected(k.id, sideName, c.dimension)
+                            ctx.strokeStyle = hSel ? Theme.keyframeSelected : Theme.graphHandle
+                            ctx.lineWidth = hSel ? 1.5 : 1
                             ctx.beginPath()
                             ctx.moveTo(x, y)
                             ctx.lineTo(hx, hy)
                             ctx.stroke()
-                            ctx.fillStyle = Theme.graphHandle
+                            ctx.fillStyle = hSel ? Theme.keyframeSelected : Theme.graphHandle
                             ctx.beginPath()
-                            ctx.arc(hx, hy, 4, 0, Math.PI * 2)
+                            ctx.arc(hx, hy, hSel ? 5 : 4, 0, Math.PI * 2)
                             ctx.fill()
+                            if (hSel) {
+                                ctx.strokeStyle = Theme.textOnAccent
+                                ctx.lineWidth = 1
+                                ctx.stroke()
+                            }
                         }
                     }
                     ctx.fillStyle = k.selected ? Theme.keyframeSelected : Theme.keyframe
@@ -452,6 +509,7 @@ Item {
         QtObject {
             id: handleDrag
             property bool active: false
+            onActiveChanged: root.handleDragging = active
             property var target: null // {key, side, curve}
             property point pressAt
             property string lock: "none"
@@ -492,7 +550,33 @@ Item {
                 const additive = mouse.modifiers & Qt.ShiftModifier
                 const toggle = mouse.modifiers & Qt.ControlModifier
                 if (h && h.kind === "handle") {
-                    if (!root.keys.beginHandleDrag(h.key.id)) {
+                    const tok = root.handleToken(h.key.id, h.side, h.curve.dimension)
+                    const dragList = []
+                    if (root.selectedHandles.indexOf(tok) >= 0 && root.selectedHandles.length > 0) {
+                        // Move all marquee-selected handles together across properties/keyframes.
+                        for (const c of (root.graphData.curves || [])) {
+                            for (const k of (c.keys || [])) {
+                                for (const s of ["in", "out"]) {
+                                    const hk = k[s]
+                                    if (hk && hk.valid && root.isHandleSelected(k.id, s, c.dimension))
+                                        dragList.push({ keyId: k.id, side: s, dimension: c.dimension })
+                                }
+                            }
+                        }
+                    } else if (root.keys.selectionCount > 1) {
+                        // Multiple keyframes selected: drag the same side across all of them together.
+                        for (const c of (root.graphData.curves || [])) {
+                            for (const k of (c.keys || [])) {
+                                const hk = k[h.side]
+                                if (k.selected && hk && hk.valid)
+                                    dragList.push({ keyId: k.id, side: h.side, dimension: c.dimension })
+                            }
+                        }
+                    } else {
+                        dragList.push({ keyId: h.key.id, side: h.side, dimension: h.curve.dimension })
+                        root.selectedHandles = [tok]
+                    }
+                    if (!root.keys.beginMultiHandleDrag(dragList, h.key.id, h.side, h.curve.dimension, root.mode)) {
                         root.window_keyEdit(root.keys.message)
                         return
                     }
@@ -539,17 +623,20 @@ Item {
                     // Soft snap to zero speed within a few pixels (Alt: off).
                     const snap = (mouse.modifiers & Qt.AltModifier) ? 0
                         : Math.abs(root.valueOf(mouse.y) - root.valueOf(mouse.y + Theme.graphSnapPx))
-                    const r = root.keys.dragHandle(t.key.id, t.side, t.curve.dimension, root.mode,
-                                                   root.timeOf(mouse.x), root.valueOf(mouse.y), lock,
-                                                   (mouse.modifiers & Qt.ControlModifier) !== 0, snap)
-                    root.readout = r.ok
-                        ? qsTr("Influence %1%  \u00b7  Speed %2 %3%4%5").arg(r.influence.toFixed(1))
-                              .arg(root.format(r.speed)).arg(r.unit || "")
-                              .arg(lock === "influence" ? qsTr("  \u00b7  influence only")
-                                   : lock === "speed" ? qsTr("  \u00b7  speed only") : "")
-                              .arg(r.snapped ? qsTr("  \u00b7  zero speed (Alt: no snap)") : "")
-                        : (r.why || "")
-                    root.readoutAt = Qt.point(mouse.x + 14, mouse.y + 14)
+                    root.pendingHandleMove = {
+                        keyId: t.key.id,
+                        side: t.side,
+                        dimension: t.curve.dimension,
+                        t: root.timeOf(mouse.x),
+                        v: root.valueOf(mouse.y),
+                        lock: lock,
+                        smooth: (mouse.modifiers & Qt.ControlModifier) !== 0,
+                        snap: snap,
+                        mx: mouse.x,
+                        my: mouse.y
+                    }
+                    if (!handleThrottle.running)
+                        handleThrottle.start()
                     return
                 }
                 if (keyDrag.active && pressed) {
@@ -569,6 +656,12 @@ Item {
             }
             onReleased: mouse => {
                 if (handleDrag.active) {
+                    handleThrottle.stop()
+                    if (root.pendingHandleMove) {
+                        const m = root.pendingHandleMove
+                        root.pendingHandleMove = null
+                        root.applyHandleMove(m)
+                    }
                     handleDrag.active = false
                     root.keys.endHandleDrag()
                     root.readout = ""
@@ -587,12 +680,43 @@ Item {
                     marquee.active = false
                     const r = marquee.rect()
                     const ids = []
-                    for (const c of (root.graphData.curves || []))
+                    const hToks = []
+                    for (const c of (root.graphData.curves || [])) {
                         for (const k of (c.keys || [])) {
                             const x = root.xOf(k.t), y = root.yOf(k.v)
                             if (x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height && ids.indexOf(k.id) < 0)
                                 ids.push(k.id)
+                            for (const s of ["in", "out"]) {
+                                const hk = k[s]
+                                if (k.selected && hk && hk.valid) {
+                                    const hx = root.xOf(hk.t), hy = root.yOf(hk.v)
+                                    if (hx >= r.x && hx <= r.x + r.width && hy >= r.y && hy <= r.y + r.height) {
+                                        const tok = root.handleToken(k.id, s, c.dimension)
+                                        if (hToks.indexOf(tok) < 0)
+                                            hToks.push(tok)
+                                        if (ids.indexOf(k.id) < 0)
+                                            ids.push(k.id)
+                                    }
+                                }
+                            }
                         }
+                    }
+                    if (marquee.selectMode === "replace") {
+                        root.selectedHandles = hToks
+                    } else if (marquee.selectMode === "add") {
+                        const next = root.selectedHandles.slice()
+                        for (const tok of hToks)
+                            if (next.indexOf(tok) < 0) next.push(tok)
+                        root.selectedHandles = next
+                    } else if (marquee.selectMode === "toggle") {
+                        const next = root.selectedHandles.slice()
+                        for (const tok of hToks) {
+                            const at = next.indexOf(tok)
+                            if (at >= 0) next.splice(at, 1)
+                            else next.push(tok)
+                        }
+                        root.selectedHandles = next
+                    }
                     root.keys.graphChannels = root.graphData.channels
                     if (ids.length > 0 || marquee.selectMode === "replace")
                         root.keys.select(ids, marquee.selectMode)
@@ -601,6 +725,8 @@ Item {
             }
             Keys.onEscapePressed: {
                 if (handleDrag.active) {
+                    handleThrottle.stop()
+                    root.pendingHandleMove = null
                     handleDrag.active = false
                     root.keys.cancelHandleDrag()
                     root.readout = ""
@@ -613,6 +739,8 @@ Item {
                     root.sceneModel.setTime(h.key.t)
             }
             onCanceled: {
+                handleThrottle.stop()
+                root.pendingHandleMove = null
                 if (handleDrag.active) {
                     handleDrag.active = false
                     root.keys.cancelHandleDrag()
@@ -627,6 +755,20 @@ Item {
             id: graphWheel
             acceptedModifiers: Qt.ControlModifier
             onWheel: e => root.zoomRequested(e.angleDelta.y > 0 ? 1.25 : 0.8, graphWheel.point.position.x)
+        }
+        WheelHandler {
+            id: graphAltWheel
+            acceptedModifiers: Qt.AltModifier
+            orientation: Qt.Horizontal // Windows: Alt turns the wheel sideways
+            onWheel: e => root.zoomRequested((e.angleDelta.x || e.angleDelta.y) > 0 ? 1.25 : 0.8, graphAltWheel.point.position.x)
+        }
+        PinchHandler {
+            id: graphPinch
+            target: null
+            onScaleChanged: delta => {
+                if (delta > 0 && Math.abs(delta - 1.0) > 1e-4)
+                    root.zoomRequested(delta, graphPinch.centroid.position.x)
+            }
         }
         WheelHandler {
             acceptedModifiers: Qt.NoModifier

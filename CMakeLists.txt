@@ -43,7 +43,7 @@ set(RAF3D_QT_MIN_VERSION 6.8)
 if(DEFINED ENV{RAF3D_QT_ROOT})
     list(APPEND CMAKE_PREFIX_PATH "$ENV{RAF3D_QT_ROOT}")
 endif()
-find_package(Qt6 ${RAF3D_QT_MIN_VERSION} QUIET COMPONENTS Core Gui Qml Quick QuickControls2 Quick3D)
+find_package(Qt6 ${RAF3D_QT_MIN_VERSION} QUIET COMPONENTS Core Gui Network Qml Quick QuickControls2 Quick3D)
 if(NOT Qt6_FOUND)
     message(FATAL_ERROR
         "Qt ${RAF3D_QT_MIN_VERSION}+ (MSVC 2022 x64) was not found.\n"

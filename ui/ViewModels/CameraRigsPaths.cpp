@@ -97,19 +97,39 @@ void CameraRigs::setEditedPath(const QString &id)
 void CameraRigs::setSelectedRig(const QString &id)
 {
     const QString next = m_setup.rig(id) ? id : QString();
-    if (next != m_selectedRig) {
-        m_selectedRig = next;
+    setSelectedRigs(next.isEmpty() ? QStringList{} : QStringList{next});
+    if (!next.isEmpty())
+        m_scene.rigSelected();
+}
+
+void CameraRigs::setSelectedRigs(const QStringList &ids)
+{
+    QStringList next;
+    for (const QString &id : ids)
+        if (m_setup.rig(id) && !next.contains(id))
+            next << id;
+    if (next != m_selectedRigs) {
+        m_selectedRigs = next;
+        m_selectedRig = next.isEmpty() ? QString() : next.last();
         emit selectedRigChanged();
     }
     followSelectedRig();
 }
 
+void CameraRigs::pruneSelectedRigs()
+{
+    QStringList next = m_selectedRigs;
+    next.removeIf([this](const QString &id) { return !m_setup.rig(id); });
+    if (next == m_selectedRigs)
+        return;
+    m_selectedRigs = next;
+    m_selectedRig = next.isEmpty() ? QString() : next.last();
+    emit selectedRigChanged();
+}
+
 void CameraRigs::followSelectedRig()
 {
-    if (!m_selectedRig.isEmpty() && !m_setup.rig(m_selectedRig)) {
-        m_selectedRig.clear();
-        emit selectedRigChanged();
-    }
+    pruneSelectedRigs();
     setEditedPath(m_setup.path(m_selectedRig) ? m_selectedRig : QString());
 }
 
@@ -362,6 +382,93 @@ QString CameraRigs::setPointValue(const QString &id, int index, const QString &f
     return {};
 }
 
+QString CameraRigs::movePathPoint(const QString &id, int index, double absoluteTime, const QString &mergeKey)
+{
+    QString why;
+    CameraPath *found = editablePath(id, &why);
+    if (!found)
+        return why;
+    if (index < 0 || index >= found->points.size())
+        return tr("That point no longer exists.");
+    if (!std::isfinite(absoluteTime))
+        return tr("Invalid keyframe time.");
+    CameraPath p = *found;
+    if (p.timing != PathTiming::Manual) {
+        freezeTimes(p, m_scene.frameDuration());
+        p.timing = PathTiming::Manual;
+    }
+    const double compDur = m_scene.hasScene() ? m_scene.scene().settings().duration : 0.0;
+    const double fd = std::max(m_scene.frameDuration(), 1e-3);
+    const double targetT = compDur > 0.0 ? std::clamp(absoluteTime, 0.0, compDur) : std::max(0.0, absoluteTime);
+    if (index == 0) {
+        // First point moves freely; other points keep their absolute times.
+        const double maxFirst = p.points.size() > 1 ? p.start + p.points[1].time - fd : targetT;
+        const double clamped = std::min(targetT, maxFirst);
+        const double delta = clamped - p.start;
+        p.start = clamped;
+        for (int i = 1; i < p.points.size(); ++i)
+            p.points[i].time = std::max(fd, p.points[i].time - delta);
+    } else {
+        const double before = p.points[index - 1].time + fd;
+        const double after = index + 1 < p.points.size() ? p.points[index + 1].time - fd : (compDur > 0.0 ? compDur - p.start : 1e6);
+        if (before > after)
+            return tr("There is no frame free between the neighbouring points.");
+        p.points[index].time = std::clamp(targetT - p.start, before, after);
+    }
+    if (p == *found)
+        return {};
+    remember(mergeKey.isEmpty() ? QStringLiteral("pathPoint:%1:%2").arg(id).arg(index) : mergeKey);
+    *m_setup.path(id) = p;
+    pathEdited(id, true);
+    return {};
+}
+
+QString CameraRigs::setPathKeys(const QString &id, const QList<anim::Keyframe> &before,
+                                const QList<anim::Keyframe> &keys, const QList<int> &origin, const QString &mergeKey)
+{
+    QString why;
+    CameraPath *found = editablePath(id, &why);
+    if (!found)
+        return why;
+    if (keys.size() != origin.size() || before.size() != found->points.size())
+        return tr("The path changed: try again.");
+    if (keys.size() < 2)
+        return tr("A path needs at least two points: delete the rig instead.");
+    CameraPath p = *found;
+    if (p.timing != PathTiming::Manual) {
+        freezeTimes(p, m_scene.frameDuration());
+        p.timing = PathTiming::Manual;
+    }
+    QList<PathPoint> points;
+    for (qsizetype i = 0; i < keys.size(); ++i) {
+        const int o = origin[i];
+        if (o < 0 || o >= p.points.size())
+            return tr("Points are added to a path in the viewport or the rig panel, not by pasting keyframes.");
+        PathPoint pt = p.points[o];
+        pt.time = keys[i].time - keys.front().time;
+        const anim::Keyframe &was = before[o];
+        const anim::Keyframe &now = keys[i];
+        if (was.inInterpolation != now.inInterpolation || was.outInterpolation != now.outInterpolation
+            || !(was.inEase == now.inEase) || !(was.outEase == now.outEase))
+            pt.ease = anim::easeShapeOf(keys, static_cast<int>(i), anim::ChannelKind::Spatial);
+        points << pt;
+    }
+    p.start = keys.front().time;
+    const bool counted = points.size() != p.points.size();
+    p.points = points;
+    p.duration = p.points.back().time;
+    if (p == *found)
+        return {};
+    remember(mergeKey);
+    *m_setup.path(id) = p;
+    if (counted && id == m_editedPath) {
+        m_editedPoint = -1;
+        emit editedPathChanged();
+    }
+    pathEdited(id, true);
+    return {};
+}
+
 QString CameraRigs::insertPoint(const QString &id, int index)
 {
     QString why;
@@ -406,6 +513,7 @@ QString CameraRigs::insertPoint(const QString &id, int index)
     }
     if (pt.tangents == PathTangents::Manual)
         pt.tangents = PathTangents::Auto;
+    pt.ease.reset();
     p.points.insert(index, pt);
     remember();
     *m_setup.path(id) = p;
@@ -497,6 +605,10 @@ QString CameraRigs::addPath(CameraPath path)
                  ? camera::nextFreeName(names, path.name.trimmed().isEmpty() ? QStringLiteral("Path") : path.name)
                  : path.name;
     r.mode = camera::RigMode::Path;
+    if (path.timing != camera::PathTiming::Manual && path.points.size() >= 2) {
+        freezeTimes(path, m_scene.frameDuration());
+        path.timing = camera::PathTiming::Manual;
+    }
     path.id = r.id;
     path.name = r.name;
     r.path = path;
@@ -555,6 +667,10 @@ QString CameraRigs::applyRigPreset(const QString &id, const QString &preset, dou
                                                 : tr("Unknown preset \"%1\".").arg(preset);
     CameraRig next = *r;
     next.mode = camera::RigMode::Path;
+    if (made->timing != camera::PathTiming::Manual && made->points.size() >= 2) {
+        freezeTimes(*made, m_scene.frameDuration());
+        made->timing = camera::PathTiming::Manual;
+    }
     made->id = next.id;
     made->name = next.name;
     next.path = *made;

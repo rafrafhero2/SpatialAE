@@ -80,7 +80,7 @@ SPDX expressions are copied from Qt's SBOM. "LGPL" below means
 | Qt6ShaderTools | runtime shader generation for Qt Quick 3D materials | LGPL |
 | Qt6QmlMeta, QmlModels, QmlWorkerScript, QuickLayouts, QuickShapes, QuickEffects, QuickTemplates2, QuickControls2 styles and impl libraries | Qt Quick / Controls dependencies | LGPL |
 | Qt6Network, Qt6OpenGL, Qt6Svg | transitive dependencies, image and icon plugins | LGPL |
-| `platforms/qwindows.dll`, `imageformats/*`, `iconengines/qsvgicon.dll`, `generic/qtuiotouchplugin.dll`, `networkinformation/*`, `tls/*` | platform and format plugins | LGPL |
+| `platforms/qwindows.dll`, `imageformats/*`, `iconengines/qsvgicon.dll`, `generic/qtuiotouchplugin.dll`, `networkinformation/*`, `tls/qschannelbackend.dll` (HTTPS for Help > Send Feedback, through Windows' own TLS) | platform and format plugins | LGPL |
 | `qmltooling/qmldbg_*` | QML debugger/profiler plugins | LGPL. **Should not ship** in a release (attack surface, no user value) |
 | Qt translations (if shipped) | `qttranslations` | Commercial or BSD-3-Clause |
 
@@ -245,9 +245,10 @@ distribution.** This is a recommendation for review, not a decision.
 Implemented (December 2026):
 
 1. **Deployment pruning.** `cmake/QtDeployment.cmake` (`raf3d_deploy_qt_runtime`) runs windeployqt
-   with `--no-system-dxc-compiler --skip-plugin-types qmltooling,generic,tls,networkinformation`.
+   with `--no-system-dxc-compiler --skip-plugin-types qmltooling,generic,networkinformation`.
    It then runs `cmake/PruneQtDeployment.cmake`, which removes:
    - `icuuc.dll` and the DXC DLLs;
+   - the OpenSSL and certificate-only TLS plugins (only `qschannelbackend` ships);
    - unused Controls styles;
    - unused QML imports, including the GPL-only `QtQuick/Timeline` and unused `QtQuick3D/*`
      imports;

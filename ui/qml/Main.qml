@@ -14,6 +14,7 @@ ApplicationWindow {
     required property SceneViewModel sceneModel
     required property AppSettings settings
     required property ShortcutRegistry shortcuts
+    required property Feedback feedback
 
     // A refused menu edit (Layer menu) is shown as a warning toast.
     function report(error) {
@@ -27,19 +28,20 @@ ApplicationWindow {
             errorToast.show("warning", qsTr("Keyframes"), error)
     }
     // The Delete key, as in After Effects: selected keyframes first, else
-    // the camera rig shown in the Inspector (selecting a layer clears it, so
-    // it was selected last), else the selected layers (a rig's layer takes
-    // its rig). A text field being edited keeps the key for itself (the
+    // every selected layer and camera rig (one undo step). A text field being edited keeps the key for itself (the
     // shortcut does not fire there).
+    // Ignore keyboard shortcuts that type characters when a text or number field is active.
+    readonly property bool textInputFocused: {
+        const item = window.activeFocusItem
+        return !!item && item.readOnly === false && item.selectByMouse !== undefined
+    }
     readonly property bool canDelete: sceneModel.hasScene && !sceneModel.committing
-                                      && (sceneModel.keys.selectionCount > 0 || sceneModel.selectionCount > 0
-                                          || sceneModel.view.rigs.selectedRig.length > 0)
+                                      && anySelected
+    readonly property bool anySelected: sceneModel.selectedItems.length > 0 || sceneModel.keys.selectionCount > 0
     function deleteSelection() {
         if (window.sceneModel.keys.selectionCount > 0) {
             window.keyEdit(window.sceneModel.keys.deleteSelected())
-        } else if (window.sceneModel.view.rigs.selectedRig.length > 0) {
-            window.sceneModel.view.rigs.deleteRig(window.sceneModel.view.rigs.selectedRig)
-        } else if (window.sceneModel.selectionCount > 0) {
+        } else if (window.anySelected) {
             const why = window.sceneModel.deleteSelected()
             if (why.length > 0)
                 errorToast.show("warning", qsTr("Delete"), why)
@@ -140,8 +142,8 @@ ApplicationWindow {
             Action {
                 text: qsTr("Deselect All")
                 shortcut: window.shortcuts.keys["edit.deselectAll"] || ""
-                enabled: window.sceneModel.selectionCount > 0
-                onTriggered: window.sceneModel.select(0)
+                enabled: window.anySelected
+                onTriggered: window.sceneModel.clearSelection()
             }
             Action {
                 text: qsTr("&Delete")
@@ -471,13 +473,14 @@ ApplicationWindow {
             Action {
                 text: qsTr("Copy E&ase")
                 shortcut: window.shortcuts.keys["keys.copyEase"] || ""
-                enabled: window.sceneModel.keys.selectionCount > 0
+                enabled: !window.textInputFocused && window.sceneModel.keys.selectionCount > 0
                 onTriggered: window.keyEdit(window.sceneModel.keys.copyEase())
             }
             Action {
                 text: qsTr("Paste Ea&se")
                 shortcut: window.shortcuts.keys["keys.pasteEase"] || ""
-                enabled: window.sceneModel.keys.selectionCount > 0 && window.sceneModel.keys.canPasteEase
+                enabled: !window.textInputFocused && window.sceneModel.keys.selectionCount > 0
+                         && window.sceneModel.keys.canPasteEase
                 onTriggered: window.keyEdit(window.sceneModel.keys.pasteEase())
             }
             Action {
@@ -586,6 +589,43 @@ ApplicationWindow {
             }
             MenuSeparator {}
             Action {
+                text: qsTr("Focus Pane&l")
+                shortcut: window.shortcuts.keys["camera.focusPanel"] || ""
+                enabled: window.sceneModel.hasScene
+                checkable: true
+                checked: viewportPanel.focusOpen
+                onTriggered: viewportPanel.toggleFocusPanel()
+            }
+            Action {
+                text: qsTr("Click &to Focus")
+                shortcut: window.shortcuts.keys["camera.clickToFocus"] || ""
+                enabled: window.sceneModel.hasScene
+                checkable: true
+                checked: window.sceneModel.focus.pickMode === "focus"
+                onTriggered: viewportPanel.toggleClickToFocus()
+            }
+            Action {
+                text: qsTr("Focus on Selection")
+                shortcut: window.shortcuts.keys["camera.focusSelection"] || ""
+                enabled: window.sceneModel.hasScene && window.sceneModel.selectionCount > 0
+                onTriggered: viewportPanel.focusOnSelection()
+            }
+            Action {
+                text: qsTr("Focus Plane (viewport)")
+                shortcut: window.shortcuts.keys["camera.focusPlane"] || ""
+                checkable: true
+                checked: window.settings.focusPlane
+                onTriggered: window.settings.focusPlane = !window.settings.focusPlane
+            }
+            Action {
+                text: qsTr("Focus Peaking (viewport)")
+                shortcut: window.shortcuts.keys["camera.focusPeaking"] || ""
+                checkable: true
+                checked: window.settings.focusPeaking
+                onTriggered: window.settings.focusPeaking = !window.settings.focusPeaking
+            }
+            MenuSeparator {}
+            Action {
                 text: qsTr("Add &Bookmark")
                 shortcut: window.shortcuts.keys["camera.addBookmark"] || ""
                 enabled: window.sceneModel.hasScene
@@ -625,6 +665,12 @@ ApplicationWindow {
             title: qsTr("&Help")
             delegate: ShortcutMenuItem {}
             Action {
+                text: qsTr("Send &Feedback...")
+                shortcut: window.shortcuts.keys["help.feedback"] || ""
+                onTriggered: feedbackDialog.open()
+            }
+            MenuSeparator {}
+            Action {
                 text: qsTr("Open &Log Folder")
                 shortcut: window.shortcuts.keys["help.logFolder"] || ""
                 onTriggered: window.appModel.openLogFolder()
@@ -654,6 +700,7 @@ ApplicationWindow {
     footer: StatusBar {
         appModel: window.appModel
         sceneModel: window.sceneModel
+        onFeedbackRequested: feedbackDialog.open()
     }
 
     // A thin divider between panels that highlights when it can be dragged.
@@ -743,6 +790,11 @@ ApplicationWindow {
         appModel: window.appModel
     }
 
+    FeedbackDialog {
+        id: feedbackDialog
+        feedback: window.feedback
+    }
+
     PreferencesDialog {
         id: preferencesDialog
         settings: window.settings
@@ -756,6 +808,30 @@ ApplicationWindow {
             window.closeDecided = true
             window.close()
         }
+    }
+
+    Shortcut {
+        sequences: ["F2"]
+        enabled: !window.textInputFocused && window.sceneModel.hasScene
+                 && window.anySelected
+        onActivated: timelinePanel.clearSelection()
+    }
+    Shortcut {
+        sequences: ["Escape"]
+        enabled: !window.textInputFocused && window.sceneModel.hasScene
+                 && window.sceneModel.focus.pickMode.length === 0
+                 && !window.sceneModel.view.gizmoDragging
+                 && !window.sceneModel.view.pathDragging
+                 && !timelinePanel.graphHandleDragging
+                 && window.anySelected
+        onActivated: timelinePanel.clearSelection()
+    }
+
+    // Escape first leaves click to focus, wherever the keyboard is.
+    Shortcut {
+        sequences: ["Escape"]
+        enabled: !window.textInputFocused && window.sceneModel.focus.pickMode.length > 0
+        onActivated: window.sceneModel.focus.pickMode = ""
     }
 
     Connections {

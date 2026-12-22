@@ -47,6 +47,8 @@ private slots:
         }
         QCOMPARE(r.sequence(QStringLiteral("file.read")), QStringLiteral("Ctrl+R"));
         QCOMPARE(r.sequence(QStringLiteral("edit.commit")), QStringLiteral("Ctrl+Return"));
+        QCOMPARE(r.sequence(QStringLiteral("keys.copyEase")), QStringLiteral("Shift+C"));
+        QCOMPARE(r.sequence(QStringLiteral("keys.pasteEase")), QStringLiteral("Shift+V"));
         QCOMPARE(r.keys().value(QStringLiteral("transform.move")).toString(), QStringLiteral("V"));
         QCOMPARE(r.customCount(), 0);
         for (const QVariant &a : r.actions())

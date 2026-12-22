@@ -40,7 +40,8 @@ public:
     // common case for a live-sync update) the rows are updated in place, so
     // the view keeps its expanded rows and scroll position.
     // Returns true when the rows were updated in place.
-    bool reset(const scene::SceneData *scene, QSet<scene::ObjectId> warnings, QSet<scene::ObjectId> edited = {});
+    bool reset(const scene::SceneData *scene, QSet<scene::ObjectId> warnings, QSet<scene::ObjectId> edited = {},
+               QSet<scene::ObjectId> hidden = {});
     // Updates SelectedRole after the scene's selection changed.
     void selectionChanged(const QSet<scene::ObjectId> &before, const QSet<scene::ObjectId> &after);
 
@@ -60,6 +61,7 @@ private:
     const scene::SceneData *m_scene = nullptr;
     QSet<scene::ObjectId> m_warnings;
     QSet<scene::ObjectId> m_edited;
+    QSet<scene::ObjectId> m_hidden;
     QList<quint64> m_shape; // depth-first (id, parent) pairs of the scene shown
 };
 

@@ -96,11 +96,10 @@ PanelFrame {
         property bool selected
         property bool hovered
         color: selected ? (hovered ? Theme.selectionHover : Theme.selection)
-             : hovered ? Theme.surfaceHover : "transparent"
-        Behavior on color { ColorAnimation { duration: Theme.durationFast } }
+             : hovered ? Theme.rowHover : "transparent"
         Rectangle {
             visible: parent.selected
-            width: 2
+            width: 3
             height: parent.height
             color: Theme.selectionMark
         }
@@ -118,7 +117,7 @@ PanelFrame {
 
         RowBackground {
             anchors.fill: parent
-            selected: root.sceneModel.selectedId === 0
+            selected: root.sceneModel.selectedId === 0 && root.rigs.selectedRigs.length === 0
             hovered: compMouse.containsMouse
         }
         // Dropping here removes the parent.
@@ -154,7 +153,7 @@ PanelFrame {
             id: compMouse
             anchors.fill: parent
             hoverEnabled: true
-            onClicked: root.sceneModel.select(0)
+            onClicked: root.sceneModel.clearSelection()
             ToolTip.visible: containsMouse
             ToolTip.delay: 700
             ToolTip.text: root.sceneModel.compSummary
@@ -162,15 +161,25 @@ PanelFrame {
     }
 
     // The objects as the tree shows them, top to bottom (collapsed
-    // children left out): the order of a Shift+click range.
+    // children left out), then the camera rigs: the order of a Shift+click
+    // range. Items are named as SceneViewModel.clickItem takes them.
     function visibleOrder() {
         const out = []
         for (let r = 0; r < tree.rows; ++r) {
             const id = tree.model.data(tree.index(r, 0), SceneTreeModel.ObjectIdRole)
             if (id !== undefined && id !== null)
-                out.push(id)
+                out.push("obj:" + id)
         }
+        if (root.rigsExpanded)
+            for (const rig of root.rigs.rigs)
+                out.push("rig:" + rig.id)
         return out
+    }
+    function clickItem(item, modifiers) {
+        const shift = modifiers & Qt.ShiftModifier
+        const ctrl = modifiers & Qt.ControlModifier
+        root.sceneModel.clickItem(item, shift ? (ctrl ? "rangeAdd" : "range") : ctrl ? "toggle" : "replace",
+                                  shift ? root.visibleOrder() : [])
     }
 
     TreeView {
@@ -239,13 +248,7 @@ PanelFrame {
                     }
                     // Selecting layers deselects keyframes (After Effects):
                     // Delete then deletes the layers.
-                    root.sceneModel.keys.clearSelection()
-                    if (mouse.modifiers & Qt.ShiftModifier)
-                        root.sceneModel.selectRange(rowItem.objectId, root.visibleOrder(),
-                                                    (mouse.modifiers & Qt.ControlModifier) !== 0)
-                    else
-                        root.sceneModel.selectObject(rowItem.objectId, (mouse.modifiers & Qt.ControlModifier)
-                                                     ? SceneViewModel.Toggle : SceneViewModel.Replace)
+                    root.clickItem("obj:" + rowItem.objectId, mouse.modifiers)
                 }
                 // A camera rig's layer: open the rig. Otherwise on the name:
                 // rename; elsewhere: frame the object in the viewport.
@@ -623,7 +626,7 @@ PanelFrame {
 
                 RowBackground {
                     anchors.fill: parent
-                    selected: root.rigs.selectedRig === rigRow.modelData.id
+                    selected: root.rigs.selectedRigs.indexOf(rigRow.modelData.id) >= 0
                     hovered: rigMouse.containsMouse
                 }
                 MouseArea {
@@ -633,9 +636,13 @@ PanelFrame {
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: mouse => {
                         root.currentRigId = rigRow.modelData.id
-                        root.rigs.selectedRig = rigRow.modelData.id
-                        if (mouse.button === Qt.RightButton)
+                        if (mouse.button === Qt.RightButton) {
+                            if (root.rigs.selectedRigs.indexOf(rigRow.modelData.id) < 0)
+                                root.clickItem("rig:" + rigRow.modelData.id, 0)
                             rigMenu.popup()
+                            return
+                        }
+                        root.clickItem("rig:" + rigRow.modelData.id, mouse.modifiers)
                     }
                     onDoubleClicked: mouse => {
                         if (mouse.button !== Qt.LeftButton)
@@ -781,7 +788,7 @@ PanelFrame {
         }
         MenuItem {
             text: qsTr("Delete")
-            onTriggered: root.rigs.deleteRig(root.currentRigId)
+            onTriggered: root.report(root.sceneModel.deleteSelected()) // the rig is part of the selection
         }
     }
 

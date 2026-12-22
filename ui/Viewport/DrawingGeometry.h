@@ -29,6 +29,8 @@ public:
         Grid,
         Links, // parent links and the selected camera's view
         CameraRigs, // RAF 3D camera rigs (not the one looked through)
+        FocusLines, // FocusTools: the focus plane and sharp range
+        FocusFill,
     };
     Q_ENUM(Part)
 
@@ -46,13 +48,15 @@ signals:
     void emptyChanged();
 
 private:
+    void reconnect();
     void rebuild();
 
     QPointer<SceneViewModel> m_model;
     QMetaObject::Connection m_connection;
-    QMetaObject::Connection m_rigConnection;
     Part m_part = Part::ObjectLines;
     bool m_empty = true;
+    QByteArray m_lastBytes;
+    bool m_initialized = false;
 };
 
 } // namespace raf3d::ui

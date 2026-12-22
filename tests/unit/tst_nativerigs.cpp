@@ -224,6 +224,7 @@ private slots:
     void commitMakesRigLayersAeLayers();
     void deleteLayersIsPendingAndSafe();
     void deleteKeepsChildrenAndTargets();
+    void expandUnifiedRigForCommit();
 };
 
 void TestNativeRigs::rigRoundTrip_data()
@@ -846,6 +847,71 @@ void TestNativeRigs::deleteKeepsChildrenAndTargets()
     QCOMPARE(deleted.size(), layersOfB);
     QVERIFY(!f.rig(QStringLiteral("rig-2")));
     QVERIFY(f.rig());
+}
+
+void TestNativeRigs::expandUnifiedRigForCommit()
+{
+    // Orbit rig with multi-revolution Azimuth expands to AE null hierarchy + camera on commit.
+    {
+        Fixture f(1.0);
+        CameraRig rig = testRig(RigMode::Orbit, false);
+        rig.azimuth = 765.0; // 2x 45.0°
+        QVERIFY(camera::setRigKeys(rig, u"azimuth", {key(0.0, 0.0), key(2.0, 765.0)}).isEmpty());
+        camera::PathContext ctx;
+        ctx.frame = f.comp;
+        ctx.frameDuration = 0.04;
+        ctx.defaultZoom = 2666.7;
+        QString summary;
+        QVERIFY2(sync::expandRigForCommit(f.session, rig, rig.target.point, f.comp, f.write(), ctx, &summary).isEmpty(),
+                 qPrintable(summary));
+        QVERIFY(summary.contains(QStringLiteral("null hierarchy + camera")));
+        const sync::AeEditSession view = f.session.withNativeAsNew();
+        const QJsonArray ops = view.plan(QStringLiteral("commit unified rig")).params.value(QStringLiteral("ops")).toArray();
+        int createdNulls = 0, createdCams = 0;
+        for (const QJsonValue &v : ops) {
+            const QJsonObject o = v.toObject();
+            if (o.value(QStringLiteral("op")).toString() == QStringLiteral("createLayer")) {
+                if (o.value(QStringLiteral("kind")).toString() == QStringLiteral("camera"))
+                    ++createdCams;
+                else
+                    ++createdNulls;
+            }
+        }
+        QCOMPARE(createdCams, 1);
+        QCOMPARE(createdNulls, 3); // Root, Azimuth, Elevation
+        QHash<qint64, qint64> created;
+        const sync::AeCompSnapshot after = simulatedAe(view, &created);
+        const sync::AeVerification ver = view.verify(after, created);
+        QVERIFY2(ver.ok, qPrintable((ver.notApplied + ver.unexpected).join(QStringLiteral("; "))));
+    }
+
+    // Path / preset rig expands into a two-node AE camera with path keys on commit.
+    {
+        Fixture f(1.0);
+        CameraRig rig;
+        rig.id = QStringLiteral("path-1");
+        rig.name = QStringLiteral("Preset Orbit");
+        rig.mode = RigMode::Path;
+        camera::PresetStart from;
+        from.camera = {960, 540, -1500};
+        from.target = {960, 540, 0};
+        from.zoom = 2666.7;
+        from.start = 0.0;
+        from.duration = 2.0;
+        rig.path = camera::makePresetPath(camera::PathPreset::Orbit, from, 90.0);
+        rig.path.timing = camera::PathTiming::Manual;
+        camera::PathContext ctx;
+        ctx.frame = f.comp;
+        ctx.frameDuration = 0.04;
+        ctx.defaultZoom = 2666.7;
+        QString summary;
+        const QString why = sync::expandRigForCommit(f.session, rig, {}, f.comp, f.write(), ctx, &summary);
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        QVERIFY(summary.contains(QStringLiteral("two-node AE camera")));
+        const QJsonArray ops = f.session.plan(QStringLiteral("commit preset rig")).params.value(QStringLiteral("ops")).toArray();
+        QVERIFY(!ops.isEmpty());
+        QCOMPARE(ops.first().toObject().value(QStringLiteral("op")).toString(), QStringLiteral("createLayer"));
+    }
 }
 
 #include "tst_nativerigs.moc"

@@ -115,6 +115,8 @@ private:
                 const QString &error);
     void finishRun();
 
+    void logAeModelSize(const QString &file) const;
+
     SceneViewModel &m_scene;
     QPointer<ae::AeRouter> m_router;
     assets::TextureCache m_cache;

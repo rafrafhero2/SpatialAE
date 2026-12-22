@@ -211,35 +211,10 @@ CameraRig rigAtTime(const CameraRig &rig, double seconds)
     return out;
 }
 
-namespace {
-
-bool isAngle(QStringView id)
-{
-    return id == u"pan" || id == u"tilt" || id == u"roll" || id == u"azimuth" || id == u"elevation"
-           || id == u"headPan" || id == u"headTilt";
-}
-
-double turn(double from, double to)
-{
-    double d = std::fmod(to - from, 360.0);
-    if (d > 180.0)
-        d -= 360.0;
-    else if (d <= -180.0)
-        d += 360.0;
-    return d;
-}
-
-} // namespace
-
 CameraRig rigWithEdit(const CameraRig &stored, const CameraRig &edited, double seconds)
 {
     CameraRig out = edited;
     out.animation = stored.animation;
-    // The values as keyed (not wrapped) and as shown.
-    CameraRig raw = stored;
-    for (const anim::Channel &c : stored.animation.channels())
-        if (!c.keyframes.isEmpty())
-            setRigParamValue(raw, c.property, anim::sampleKeyframes(c.keyframes, c.kind, c.dimensions, seconds));
     const CameraRig shown = rigAtTime(stored, seconds);
     for (const RigParam &p : rigParams()) {
         if (!isRigParamAnimated(stored, p.id)) {
@@ -254,10 +229,8 @@ CameraRig rigWithEdit(const CameraRig &stored, const CameraRig &edited, double s
         setRigParamValue(out, p.id, rigParamValue(stored, p.id));
         if (same)
             continue;
-        Value key = now;
-        if (p.dimensions == 1 && isAngle(p.id))
-            key = Value::scalar(rigParamValue(raw, p.id).v[0] + turn(was.v[0], now.v[0]));
-        setRigKey(out, p.id, seconds, key);
+        // Preserve multi-revolution angles directly (no wrapping to (-180, 180]).
+        setRigKey(out, p.id, seconds, now);
     }
     return out;
 }

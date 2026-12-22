@@ -68,7 +68,7 @@ ViewportController::ViewportController(SceneViewModel &scene, QObject *parent) :
             setActiveRig({}); // deleted: the view stays where it was
             emit viewChanged();
         }
-        emit cameraChoicesChanged();
+        updateCameraChoices();
         emit gizmoChanged();
     });
 }
@@ -181,6 +181,8 @@ QVariantList ViewportController::labels() const
     const QList<scene::ObjectId> &sel = s.selection();
     const scene::ObjectId active = sel.isEmpty() ? scene::ObjectId{} : sel.last();
     for (const scene::ObjectId id : s.depthFirstOrder()) {
+        if (m_scene.hiddenObjects().contains(id))
+            continue;
         const scene::SceneObject *o = s.object(id);
         if (!o || !viewport::isDrawn(s, *o))
             continue;
@@ -361,7 +363,17 @@ QString ViewportController::cameraName() const
     return m_lookingThrough;
 }
 
-QVariantList ViewportController::cameraChoices() const
+void ViewportController::updateCameraChoices()
+{
+    // Menus are made from it: announced only when it changed.
+    QVariantList now = listCameraChoices();
+    if (now == m_cameraChoices)
+        return;
+    m_cameraChoices = std::move(now);
+    emit cameraChoicesChanged();
+}
+
+QVariantList ViewportController::listCameraChoices() const
 {
     QVariantList list{QVariantMap{{QStringLiteral("key"), QStringLiteral("free")},
                                   {QStringLiteral("name"), tr("Free View")},
@@ -369,6 +381,8 @@ QVariantList ViewportController::cameraChoices() const
     if (m_scene.hasScene()) {
         const scene::SceneData &s = m_scene.scene();
         for (const scene::ObjectId id : s.depthFirstOrder()) {
+            if (m_scene.hiddenObjects().contains(id))
+                continue;
             const scene::SceneObject *o = s.object(id);
             if (!o || o->type != scene::ObjectType::Camera)
                 continue;
@@ -717,106 +731,6 @@ QVariantMap ViewportController::applyRigToAeCamera(const QString &rigId, qint64 
                                   .arg(camName, rigName));
 }
 
-QVariantMap ViewportController::applyPathToAeCamera(const QString &pathId, qint64 layerId,
-                                                    const QString &newCameraName, bool replaceInRange)
-{
-    return writeRigToAeCamera(pathId, layerId, newCameraName, replaceInRange, false);
-}
-
-QVariantMap ViewportController::rigWriteInfo(const QString &rigId) const
-{
-    const CameraRig *rig = m_rigs->find(rigId);
-    if (!rig)
-        return {};
-    const bool pathOnly = rig->mode == camera::RigMode::Path && !camera::isRigParamAnimated(*rig, u"progress");
-    double first = 0.0, last = 0.0;
-    if (pathOnly) {
-        const camera::PathKeys keys = m_rigs->keysOf(rig->path);
-        return {{QStringLiteral("kind"), QStringLiteral("path")},
-                {QStringLiteral("first"), keys.start()},
-                {QStringLiteral("last"), keys.end()},
-                {QStringLiteral("frames"), keys.position.size()}};
-    }
-    if (rig->mode == camera::RigMode::Path) {
-        const camera::PathKeys keys = m_rigs->keysOf(rig->path);
-        double a = 0.0, b = 0.0;
-        camera::rigKeyRange(*rig, &a, &b);
-        first = std::min(a, keys.start());
-        last = std::max(b, keys.end());
-    } else if (!camera::rigKeyRange(*rig, &first, &last) || !(last > first)) {
-        return {{QStringLiteral("kind"), QStringLiteral("static")}};
-    }
-    const double fd = m_scene.frameDuration();
-    const int frames = fd > 0.0 ? static_cast<int>(std::floor(last / fd + 1e-6) - std::ceil(first / fd - 1e-6)) + 1 : 0;
-    return {{QStringLiteral("kind"), QStringLiteral("bake")},
-            {QStringLiteral("first"), first},
-            {QStringLiteral("last"), last},
-            {QStringLiteral("frames"), frames}};
-}
-
-QVariantMap ViewportController::writeRigToAeCamera(const QString &rigId, qint64 layerId,
-                                                   const QString &newCameraName, bool replaceInRange, bool bake)
-{
-    const auto result = [](bool ok, const QString &message, qint64 id = 0, bool needsBake = false) {
-        return QVariantMap{{QStringLiteral("ok"), ok},
-                           {QStringLiteral("message"), message},
-                           {QStringLiteral("cameraId"), id},
-                           {QStringLiteral("needsBake"), needsBake}};
-    };
-    const CameraRig *rig = m_rigs->find(rigId);
-    if (!rig)
-        return result(false, tr("There is no such camera rig."));
-    const QVariantMap info = rigWriteInfo(rigId);
-    const QString kind = info.value(QStringLiteral("kind")).toString();
-    if (kind == QLatin1String("static"))
-        return result(false, tr("\"%1\" has no keyframes: use Apply to set a camera to where it is.").arg(rig->name));
-    if (kind == QLatin1String("path") && rig->path.points.size() < 2)
-        return result(false, tr("A camera path needs at least two points."));
-    if (kind == QLatin1String("bake") && !bake)
-        return result(false,
-                      tr("\"%1\" is written as one linear key per frame (%2 frames): its eases become those "
-                         "keys. Confirm to write it.").arg(rig->name).arg(info.value(QStringLiteral("frames")).toInt()),
-                      0, true);
-    QString camName = newCameraName.trimmed();
-    if (layerId != 0) {
-        const scene::SceneObject *cam =
-            m_scene.hasScene() ? m_scene.scene().object(aeCameraForLayer(layerId)) : nullptr;
-        if (!cam)
-            return result(false, tr("Choose an After Effects camera of this comp."));
-        camName = cam->name;
-    } else if (camName.isEmpty()) {
-        camName = rig->name;
-    }
-    const QString rigName = rig->name;
-    camera::PathKeys keys;
-    if (kind == QLatin1String("path"))
-        keys = m_rigs->keysOf(rig->path);
-    else
-        keys = m_rigs->bakeKeys(*rig, info.value(QStringLiteral("first")).toDouble(),
-                                info.value(QStringLiteral("last")).toDouble());
-    if (keys.position.size() < 2)
-        return result(false, tr("\"%1\" has nothing to write: its keys are less than a frame apart.").arg(rigName));
-    qint64 cameraId = 0;
-    QStringList notes;
-    const QString why = m_scene.applyCameraPath(layerId, camName, keys, replaceInRange, &cameraId, &notes);
-    if (!why.isEmpty())
-        return result(false, tr("\"%1\" was not written: %2").arg(rigName, why));
-    const QString what = kind == QLatin1String("path") ? tr("%n point(s)", "", static_cast<int>(keys.position.size()))
-                                                      : tr("%n frame(s)", "", static_cast<int>(keys.position.size()));
-    QString message = layerId == 0
-                          ? tr("New camera \"%1\" follows \"%2\" (%3). Pending: Commit creates it in After "
-                               "Effects; Ctrl+Z undoes it.")
-                                .arg(camName, rigName, what)
-                          : tr("\"%1\" follows \"%2\" (%3). Pending: Commit writes the keys to After Effects; "
-                               "Ctrl+Z undoes it.")
-                                .arg(camName, rigName, what);
-    if (kind != QLatin1String("path") && rig->target.layerId != 0)
-        message += QLatin1Char(' ') + tr("It aims at its target layer where that is at the playhead.");
-    if (!notes.isEmpty())
-        message += QLatin1Char(' ') + notes.join(QLatin1Char(' '));
-    return result(true, message, cameraId);
-}
-
 QString ViewportController::addBookmark()
 {
     camera::CameraBookmark b;
@@ -872,7 +786,16 @@ void ViewportController::onSceneChanged()
         applyRig(); // a target on a layer, or the playhead, may have moved
     else
         followAeCamera();
-    emit cameraChoicesChanged();
+    updateCameraChoices();
+}
+
+void ViewportController::refreshForTime()
+{
+    if (!m_activeRig.isEmpty())
+        applyRig();
+    else
+        followAeCamera();
+    emit gizmoChanged();
 }
 
 void ViewportController::followAeCamera()
