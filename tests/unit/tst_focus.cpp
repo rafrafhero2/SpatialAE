@@ -345,6 +345,99 @@ private slots:
         f.setPlaneShown(false);
         QVERIFY(f.lines().isEmpty());
     }
+
+    // Nothing shows until asked for: on no camera, no new rig of any kind.
+    void aidsStartOffOnEveryCamera()
+    {
+        SceneViewModel m(nullptr);
+        QVERIFY(m.loadAeComp(capture()));
+        FocusTools &f = *m.focus();
+        const auto clean = [&] {
+            return !f.planeShown() && !f.peakingShown() && !f.blurMapShown() && f.lines().isEmpty() && f.fills().isEmpty()
+                   && !f.label().value(QStringLiteral("visible")).toBool();
+        };
+        QVERIFY(clean());
+        // Depth of Field was already on in After Effects: no reason to show.
+        m.select(objectOf(m, kTwoNode));
+        QVERIFY(f.state().value(QStringLiteral("depthOfField")).toBool());
+        QVERIFY(clean());
+
+        // Everything on for one camera; the others and new rigs stay clean.
+        f.setPlaneShown(true);
+        f.setPeakingShown(true);
+        f.setBlurMapShown(true);
+        QVERIFY(!f.lines().isEmpty());
+        m.select(objectOf(m, kOneNode));
+        QVERIFY(clean());
+        QStringList rigs;
+        for (const QString mode : {QStringLiteral("free"), QStringLiteral("orbit"), QStringLiteral("advanced")}) {
+            m.select(objectOf(m, kTwoNode));
+            QVERIFY(f.planeShown() && f.peakingShown() && f.blurMapShown());
+            rigs << m.view()->newRig(mode);
+            QVERIFY(!rigs.last().isEmpty());
+            QCOMPARE(f.state().value(QStringLiteral("kind")).toString(), QStringLiteral("rig"));
+            QVERIFY2(clean(), qPrintable(mode));
+            QVERIFY(m.view()->switchTo(QStringLiteral("free")));
+            m.view()->rigs()->setSelectedRig({});
+        }
+        m.select(objectOf(m, kTwoNode));
+        f.setPeakingShown(false); // each switch on its own
+        QVERIFY(f.planeShown() && !f.peakingShown() && f.blurMapShown());
+
+        const QString path = m.view()->newPath(QStringLiteral("dollyIn"), qQNaN(), 2.0);
+        QVERIFY(!path.isEmpty());
+        QVERIFY(clean());
+    }
+
+    // Switching Depth of Field on shows the plane, and only the plane; it can
+    // be hidden again. Undo and redo switch nothing on.
+    void depthOfFieldShowsThePlane()
+    {
+        SceneViewModel m(nullptr);
+        QVERIFY(m.loadAeComp(capture()));
+        FocusTools &f = *m.focus();
+        const QString rig = m.view()->newRig(QStringLiteral("orbit"));
+        QCOMPARE(m.view()->rigs()->setRigValue(rig, QStringLiteral("depthOfField"), true), QString());
+        QVERIFY(f.planeShown() && !f.lines().isEmpty());
+        QVERIFY(!f.peakingShown() && !f.blurMapShown());
+        f.setPlaneShown(false);
+        QVERIFY(f.lines().isEmpty() && f.state().value(QStringLiteral("depthOfField")).toBool());
+        m.view()->rigs()->undo();
+        m.view()->rigs()->redo();
+        QVERIFY(f.state().value(QStringLiteral("depthOfField")).toBool());
+        QVERIFY(!f.planeShown());
+    }
+
+    void depthOfFieldOnAnAfterEffectsCamera()
+    {
+        SceneViewModel m(nullptr);
+        QVERIFY(m.loadAeComp(capture()));
+        FocusTools &f = *m.focus();
+        const qint64 camera = objectOf(m, kOneNode);
+        m.select(camera);
+        QCOMPARE(f.setValue(QStringLiteral("depthOfField"), false), QString());
+        QVERIFY(!f.planeShown());
+        QCOMPARE(f.setValue(QStringLiteral("depthOfField"), true), QString());
+        QVERIFY(f.planeShown() && !f.peakingShown());
+        f.setPlaneShown(false);
+        QCOMPARE(m.setComponents({camera}, QStringLiteral("depthOfField"), -1, 0, 0.0), QString());
+        QCOMPARE(m.setComponents({camera}, QStringLiteral("depthOfField"), -1, 0, 1.0), QString()); // the Inspector
+        QVERIFY(f.planeShown());
+    }
+
+    // Click to focus shows where the focus is while it is on, and leaves
+    // nothing behind.
+    void clickToFocusShowsThePlaneWhileActive()
+    {
+        SceneViewModel m(nullptr);
+        QVERIFY(m.loadAeComp(capture()));
+        FocusTools &f = *m.focus();
+        m.select(objectOf(m, kOneNode));
+        f.setPickMode(QStringLiteral("focus"));
+        QVERIFY(!f.lines().isEmpty());
+        f.setPickMode({});
+        QVERIFY(f.lines().isEmpty() && !f.planeShown());
+    }
 };
 
 QTEST_GUILESS_MAIN(TestFocus)

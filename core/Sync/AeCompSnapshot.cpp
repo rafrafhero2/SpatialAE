@@ -432,8 +432,14 @@ AeLayer readLayer(Reader &r, const QJsonObject &o, const QString &path, bool nat
 
 } // namespace
 
-AeParseResult parseAeComp(const QJsonObject &json)
+AeParseResult parseAeComp(const QJsonObject &json, const AeCompSnapshot *previous)
 {
+    QHash<qint64, const AeLayer *> known;
+    if (previous) {
+        known.reserve(previous->layers.size());
+        for (const AeLayer &l : previous->layers)
+            known.insert(l.id, &l);
+    }
     Reader r;
     AeCompSnapshot snap;
     const QJsonObject c = r.object(json, QStringLiteral("comp"), {}, true);
@@ -475,7 +481,11 @@ AeParseResult parseAeComp(const QJsonObject &json)
             r.fail(lp, QStringLiteral("must be an object"));
             break;
         }
-        AeLayer layer = readLayer(r, layers[i].toObject(), lp);
+        const QJsonObject record = layers[i].toObject();
+        // Records are shared, not copied, between reads: comparing one that
+        // did not change is a pointer comparison.
+        const AeLayer *same = known.value(static_cast<qint64>(record.value(QStringLiteral("id")).toDouble()));
+        AeLayer layer = same && same->record == record ? *same : readLayer(r, record, lp);
         if (r.failed())
             break;
         if (layer.index != i)

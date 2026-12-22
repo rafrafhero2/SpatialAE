@@ -987,6 +987,64 @@ private slots:
         QVERIFY(!model.setComponents({light}, QStringLiteral("zoom"), -1, 0, 900.0).isEmpty());
     }
 
+    // A damaged rig file is kept, not replaced by the next save, and saves
+    // that fail are reported until they work again.
+    void damagedAndUnwritableFilesAreReported()
+    {
+        QTemporaryDir dir;
+        const auto write = [](const QString &path, const QByteArray &bytes) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size();
+        };
+        const auto damagedIn = [&](const QString &name) {
+            return QDir(dir.path()).entryList({name + QStringLiteral(".damaged-*")}, QDir::Files);
+        };
+        const QByteArray half = "{\"version\": 1, \"comps\": {\"other project";
+        const QString cameras = dir.filePath(QStringLiteral("cameras.json"));
+        const QString pending = dir.filePath(QStringLiteral("pending.json"));
+        QVERIFY(write(cameras, half));
+        QVERIFY(write(pending, half));
+
+        SceneViewModel model(nullptr);
+        raf3d::ui::ViewportController &view = *model.view();
+        model.setNativeStore(dir.filePath(QStringLiteral("native")));
+        view.setCameraStorage(cameras);
+        model.setRecoveryFile(pending);
+        QVERIFY(!model.recoveryProblem().isEmpty());
+        QCOMPARE(damagedIn(QStringLiteral("pending.json")).size(), 1);
+        QVERIFY(model.loadAeComp(withKeyframes()));
+        QVERIFY(!view.rigs()->storageProblem().isEmpty());
+
+        QVERIFY(!view.newRig(QStringLiteral("orbit")).isEmpty());
+        QTRY_COMPARE(damagedIn(QStringLiteral("cameras.json")).size(), 1);
+        QFile kept(dir.filePath(damagedIn(QStringLiteral("cameras.json")).first()));
+        QVERIFY(kept.open(QIODevice::ReadOnly));
+        QCOMPARE(kept.readAll(), half);
+        QTRY_VERIFY(QFile::exists(cameras));
+
+        // A folder that is not there cannot be written to; later it can.
+        const QString gone = dir.filePath(QStringLiteral("gone"));
+        view.setCameraStorage(gone + QStringLiteral("/cameras.json"));
+        QVERIFY(view.rigs()->storageProblem().isEmpty());
+        const QString rig = view.newRig(QStringLiteral("orbit"));
+        QVERIFY(!rig.isEmpty());
+        QTRY_VERIFY(!view.rigs()->storageProblem().isEmpty());
+        QVERIFY(QDir().mkpath(gone));
+        QTRY_VERIFY_WITH_TIMEOUT(view.rigs()->storageProblem().isEmpty(), 8000); // it tries again by itself
+        QVERIFY(QFile::exists(gone + QStringLiteral("/cameras.json")));
+
+        // Pending edits: the same, with a folder where the file should be.
+        const QString blocked = dir.filePath(QStringLiteral("blocked"));
+        model.setRecoveryFile(blocked);
+        QVERIFY(QDir().mkpath(blocked + QStringLiteral("/x")));
+        const qint64 light = objectOf(model, kKeyLight);
+        QCOMPARE(model.setComponents({light}, QStringLiteral("intensity"), -1, 0, 150.0), QString());
+        QTRY_VERIFY(!model.recoveryProblem().isEmpty());
+        QVERIFY(QDir(blocked).removeRecursively());
+        QTRY_VERIFY_WITH_TIMEOUT(model.recoveryProblem().isEmpty(), 8000);
+        QVERIFY(QFileInfo(blocked).isFile());
+    }
+
     // Camera rigs, switching cameras and bookmarks move only the view: no
     // pending AE edit, no scene object changed. A rig aimed at a layer
     // follows it; rigs and bookmarks are kept per comp.

@@ -4,6 +4,8 @@
 # scene, math and integration logic stays testable without a UI.
 
 qt_add_library(raf3d_core STATIC
+    Diagnostics/CrashReports.cpp
+    Diagnostics/CrashReports.h
     Diagnostics/ErrorReporter.cpp
     Diagnostics/ErrorReporter.h
     Diagnostics/Logging.cpp
@@ -46,6 +48,8 @@ qt_add_library(raf3d_core STATIC
     Scene/ChangeSet.h
     Scene/SceneData.cpp
     Scene/SceneData.h
+    Serialization/DamagedFile.cpp
+    Serialization/DamagedFile.h
     Serialization/SceneSerializer.cpp
     Serialization/SceneSerializer.h
     Sync/AeCompSnapshot.cpp

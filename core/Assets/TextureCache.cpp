@@ -10,7 +10,9 @@
 #include <QtCore/QJsonObject>
 #include <QtCore/QSaveFile>
 
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace raf3d::assets {
 
@@ -220,6 +222,45 @@ void TextureCache::clearAll()
     }
     m_comps.clear();
     ++m_revision;
+}
+
+int TextureCache::trim(qint64 maxBytes, const QString &keepComp)
+{
+    struct Comp
+    {
+        QString key;
+        QDateTime newest;
+        qint64 bytes = 0;
+    };
+    if (m_dir.isEmpty())
+        return 0;
+    std::vector<Comp> comps;
+    qint64 total = 0;
+    const QStringList keys = QDir(m_dir).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QString &k : keys) {
+        if (!validKey(k))
+            continue;
+        Comp c{k, {}, 0};
+        const QFileInfoList files = QDir(QDir(m_dir).filePath(k)).entryInfoList(QDir::Files);
+        for (const QFileInfo &f : files) {
+            c.bytes += f.size();
+            if (!c.newest.isValid() || f.lastModified() > c.newest)
+                c.newest = f.lastModified();
+        }
+        total += c.bytes;
+        if (k != keepComp)
+            comps.push_back(std::move(c));
+    }
+    std::sort(comps.begin(), comps.end(), [](const Comp &a, const Comp &b) { return a.newest < b.newest; });
+    int deleted = 0;
+    for (const Comp &c : comps) {
+        if (total <= maxBytes)
+            break;
+        clearComp(c.key);
+        total -= c.bytes;
+        ++deleted;
+    }
+    return deleted;
 }
 
 bool TextureCache::save(QString *why) const

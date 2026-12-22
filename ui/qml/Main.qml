@@ -614,15 +614,17 @@ ApplicationWindow {
                 text: qsTr("Focus Plane (viewport)")
                 shortcut: window.shortcuts.keys["camera.focusPlane"] || ""
                 checkable: true
-                checked: window.settings.focusPlane
-                onTriggered: window.settings.focusPlane = !window.settings.focusPlane
+                enabled: window.sceneModel.focus.state.available === true
+                checked: window.sceneModel.focus.planeShown
+                onTriggered: window.sceneModel.focus.planeShown = !window.sceneModel.focus.planeShown
             }
             Action {
                 text: qsTr("Focus Peaking (viewport)")
                 shortcut: window.shortcuts.keys["camera.focusPeaking"] || ""
                 checkable: true
-                checked: window.settings.focusPeaking
-                onTriggered: window.settings.focusPeaking = !window.settings.focusPeaking
+                enabled: window.sceneModel.focus.state.available === true
+                checked: window.sceneModel.focus.peakingShown
+                onTriggered: window.sceneModel.focus.peakingShown = !window.sceneModel.focus.peakingShown
             }
             MenuSeparator {}
             Action {
@@ -783,6 +785,15 @@ ApplicationWindow {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: Theme.spacingLg
+    }
+
+    CrashNotice {
+        z: 99
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.margins: Theme.spacingLg
+        appModel: window.appModel
+        onReportRequested: feedbackDialog.open()
     }
 
     AboutDialog {

@@ -23,6 +23,9 @@ AppSettings::AppSettings(const QString &filePath, QObject *parent)
     if (!m_filePath.isEmpty()) {
         m_store = std::make_unique<QSettings>(m_filePath, QSettings::IniFormat);
         load();
+        // Once saved for every camera; now each camera's own (FocusTools).
+        for (const char *old : {"viewport/focusPlane", "viewport/focusPeaking", "viewport/blurMap"})
+            m_store->remove(QLatin1String(old));
     }
 }
 
@@ -43,9 +46,6 @@ void AppSettings::load()
     m_showGrid = flag("viewport/showGrid", true);
     m_showLabels = flag("viewport/showLabels", true);
     m_texturedView = flag("viewport/textured", false);
-    m_focusPlane = flag("viewport/focusPlane", false);
-    m_focusPeaking = flag("viewport/focusPeaking", false);
-    m_blurMap = flag("viewport/blurMap", false);
     m_showParentLinks = flag("viewport/showParentLinks", true);
     m_localAxes = flag("viewport/localAxes", false);
     m_snapMove = real("viewport/snapMove", 10.0, kSnapMoveMin, kSnapMoveMax);
@@ -76,9 +76,6 @@ void AppSettings::setOffsetNulls(bool on) { assign(m_offsetNulls, on, "animation
 void AppSettings::setShowGrid(bool on) { assign(m_showGrid, on, "viewport/showGrid"); }
 void AppSettings::setShowLabels(bool on) { assign(m_showLabels, on, "viewport/showLabels"); }
 void AppSettings::setTexturedView(bool on) { assign(m_texturedView, on, "viewport/textured"); }
-void AppSettings::setFocusPlane(bool on) { assign(m_focusPlane, on, "viewport/focusPlane"); }
-void AppSettings::setFocusPeaking(bool on) { assign(m_focusPeaking, on, "viewport/focusPeaking"); }
-void AppSettings::setBlurMap(bool on) { assign(m_blurMap, on, "viewport/blurMap"); }
 void AppSettings::setShowParentLinks(bool on) { assign(m_showParentLinks, on, "viewport/showParentLinks"); }
 void AppSettings::setLocalAxes(bool on) { assign(m_localAxes, on, "viewport/localAxes"); }
 
@@ -105,9 +102,6 @@ void AppSettings::resetAll()
     setShowGrid(true);
     setShowLabels(true);
     setTexturedView(false);
-    setFocusPlane(false);
-    setFocusPeaking(false);
-    setBlurMap(false);
     setShowParentLinks(true);
     setLocalAxes(false);
     setSnapMove(10.0);

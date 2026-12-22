@@ -306,7 +306,8 @@ and animation timings come from `Theme`.
   enables them.
 - Warnings and worse are flushed immediately; source file and line are
   appended to them.
-- The 10 most recent log files are kept.
+- The 10 most recent log files are kept; one session keeps 16 MB at most, and
+  repeated messages are counted instead of written.
 
 ### Error reporting (`core/Diagnostics/ErrorReporter`)
 
@@ -321,8 +322,10 @@ and animation timings come from `Theme`.
 
 - If the QML root object cannot be created, a native Win32 message box is
   shown (no dependency on QML) and the process exits with code 1.
-- `SetUnhandledExceptionFilter` and `std::set_terminate` write a minidump to
-  `%LOCALAPPDATA%\RAF3D\crashes` and log the event.
+- `CrashHandler` writes a report and a minidump of any crash to
+  `%LOCALAPPDATA%\RAF3D\crashes`; the next start offers to report it
+  (`CrashNotice`, `core/Diagnostics/CrashReports`). See
+  [reliability.md](reliability.md).
 
 ## Build configurations
 
@@ -336,6 +339,9 @@ and animation timings come from `Theme`.
 ## Tests
 
 - `tst_errorreporter`, `tst_logging`: Qt Test unit tests for `core`.
+- `tst_stability`, `tst_crashhandler`: large scenes, lost connections, shutdown,
+  long sessions and crashes (see [reliability.md](reliability.md)). Speed is measured
+  by `raf3d_bench`, by hand (see [performance.md](performance.md)).
 - `tst_transformmath`, `tst_scenedata`, `tst_sceneserializer`: transform math,
   the SceneData model and its serialization (see [scene-data.md](scene-data.md)).
 - `tst_aecoordinates`, `tst_cameramath`: Euler angles, AE ↔ RAF conversion

@@ -208,6 +208,8 @@ public:
     void setBase(AeCompSnapshot snapshot);
     [[nodiscard]] bool hasBase() const { return m_hasBase; }
     [[nodiscard]] const AeCompSnapshot &base() const { return m_base; }
+    // A layer as read, or a new layer of this session; null when unknown.
+    [[nodiscard]] const AeLayer *layer(qint64 id) const;
 
     // --- Edits. Each returns an empty string on success, else why it is
     // refused; a refused edit changes nothing.
@@ -445,7 +447,6 @@ private:
     [[nodiscard]] bool touchesNative(qint64 layerId) const { return m_state.native.contains(layerId); }
     using SettingKey = std::pair<qint64, AeLayerSetting>; // layer 0 for Order
 
-    [[nodiscard]] const AeLayer *layer(qint64 id) const;
     // New layers on top of `snap`'s stack, and back.
     void addCreatedTo(AeCompSnapshot &snap) const;
     static void stripCreated(AeCompSnapshot &snap);
@@ -460,6 +461,8 @@ private:
     [[nodiscard]] static QList<qint64> orderOf(const AeCompSnapshot &snap);
     [[nodiscard]] QString targetLabel(const AeTarget &target) const;
     [[nodiscard]] QString timeLabel(AeTime t) const;
+    // The state for an edit that ends in commit(); nothing may return between.
+    [[nodiscard]] State stateToChange();
     void commit(State next);
     // Drops conflicts whose edits no longer exist.
     void pruneConflicts();
@@ -468,7 +471,13 @@ private:
     // not given: exact target only).
     static void removeTarget(State &state, const AeTarget &target);
 
+    // Layers of m_base by id: every query about a layer starts here, and an
+    // inspector of many layers asks thousands of times.
+    void indexBase();
+    [[nodiscard]] const AeLayer *baseLayer(qint64 id) const;
+
     AeCompSnapshot m_base;
+    QHash<qint64, qsizetype> m_baseIndex;
     bool m_hasBase = false;
     State m_state;
     QList<State> m_undo;

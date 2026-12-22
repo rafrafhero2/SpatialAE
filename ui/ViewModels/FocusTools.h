@@ -4,6 +4,7 @@
 #include "Scene/SceneData.h"
 #include "Scene/SceneDrawing.h"
 
+#include <QtCore/QHash>
 #include <QtCore/QObject>
 #include <QtCore/QVariantMap>
 #include <QtGui/QVector3D>
@@ -46,8 +47,14 @@ class FocusTools final : public QObject
     // The ends of the next rack: {set, label, distance (now)}.
     Q_PROPERTY(QVariantMap rackFrom READ rackFrom NOTIFY changed)
     Q_PROPERTY(QVariantMap rackTo READ rackTo NOTIFY changed)
-    // Show the focus plane and sharp range.
-    Q_PROPERTY(bool planeShown READ planeShown WRITE setPlaneShown NOTIFY planeShownChanged)
+    // The viewport aids of the camera being focused: the focus plane and
+    // sharp range, peaking, and the blur map. Every camera and rig has its
+    // own, all off until the user switches them on; they are not saved.
+    // Switching Depth of Field on switches that camera's plane on, and click
+    // to focus shows the plane while it is active.
+    Q_PROPERTY(bool planeShown READ planeShown WRITE setPlaneShown NOTIFY aidsChanged)
+    Q_PROPERTY(bool peakingShown READ peakingShown WRITE setPeakingShown NOTIFY aidsChanged)
+    Q_PROPERTY(bool blurMapShown READ blurMapShown WRITE setBlurMapShown NOTIFY aidsChanged)
     // What the last action did, or why it was refused (`problem`).
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
     Q_PROPERTY(bool problem READ problem NOTIFY messageChanged)
@@ -66,8 +73,12 @@ public:
     void setPickMode(const QString &mode);
     [[nodiscard]] QVariantMap rackFrom() const { return m_rackFrom; }
     [[nodiscard]] QVariantMap rackTo() const { return m_rackTo; }
-    [[nodiscard]] bool planeShown() const { return m_planeShown; }
-    void setPlaneShown(bool on);
+    [[nodiscard]] bool planeShown() const { return m_shown.plane; }
+    void setPlaneShown(bool on) { setAid(&Aids::plane, on); }
+    [[nodiscard]] bool peakingShown() const { return m_shown.peaking; }
+    void setPeakingShown(bool on) { setAid(&Aids::peaking, on); }
+    [[nodiscard]] bool blurMapShown() const { return m_shown.blurMap; }
+    void setBlurMapShown(bool on) { setAid(&Aids::blurMap, on); }
     [[nodiscard]] QString message() const { return m_message; }
     [[nodiscard]] bool problem() const { return m_problem; }
     [[nodiscard]] QVariantMap effect() const { return m_effect; }
@@ -106,12 +117,17 @@ public:
 signals:
     void changed();
     void pickModeChanged();
-    void planeShownChanged();
+    void aidsChanged();
     void messageChanged();
     void effectChanged();
     void drawingChanged();
 
 private:
+    struct Aids
+    {
+        bool plane = false, peaking = false, blurMap = false;
+        bool operator==(const Aids &) const = default;
+    };
     struct Target // the camera being focused
     {
         QString rigId;          // a rig, or
@@ -131,6 +147,11 @@ private:
     };
 
     [[nodiscard]] std::optional<Target> findTarget() const;
+    void setAid(bool Aids::*aid, bool on);
+    // "<comp>/rig:<id>" or "<comp>/ae:<layer id>".
+    [[nodiscard]] QString aidsKey(const QString &camera) const;
+    [[nodiscard]] QString targetKey() const;
+    [[nodiscard]] bool planeVisible() const { return m_shown.plane || m_pickMode == QLatin1String("focus"); }
     [[nodiscard]] std::optional<Subject> selectedSubject(QString *why) const;
     // The subject's depth from the target camera at comp time `seconds`;
     // `asRead`: an expression RAF 3D does not evaluate is involved.
@@ -152,7 +173,8 @@ private:
     QVariantMap m_state, m_rackFrom, m_rackTo, m_effect, m_label;
     QString m_viewCamera; // ViewportController::camera() last seen
     QString m_pickMode;
-    bool m_planeShown = false;
+    QHash<QString, Aids> m_aids; // by targetKey()
+    Aids m_shown;                // of the current target
     QString m_message;
     bool m_problem = false;
     QString m_dragName; // a rig value being dragged

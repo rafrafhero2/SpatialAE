@@ -31,7 +31,7 @@ PanelFrame {
     readonly property bool textured: assets.textured
     // Focus tools and the viewport's focus aids (never AE's rendered blur).
     readonly property FocusTools focusTools: sceneModel.focus
-    readonly property bool focusAids: root.settings.focusPeaking || root.settings.blurMap
+    readonly property bool focusAids: root.focusTools.peakingShown || root.focusTools.blurMapShown
     property bool focusOpen: false
     readonly property bool focusPicking: root.focusTools.pickMode.length > 0
 
@@ -113,16 +113,12 @@ PanelFrame {
     }
     function toggleFocusPanel() {
         root.focusOpen = !root.focusOpen
-        if (root.focusOpen)
-            root.settings.focusPlane = true
-        else
+        if (!root.focusOpen)
             root.focusTools.pickMode = ""
     }
     function toggleClickToFocus() {
         root.focusTools.pickMode = root.focusTools.pickMode === "focus" ? "" : "focus"
-        if (root.focusTools.pickMode === "focus")
-            root.settings.focusPlane = true
-        else if (root.focusTools.problem)
+        if (root.focusTools.pickMode !== "focus" && root.focusTools.problem)
             hint.flash(root.focusTools.message)
     }
     function focusOnSelection() {
@@ -176,8 +172,8 @@ PanelFrame {
             id: focusAssist
             values: root.focusTools.effect
             upSign: root.GraphicsInfo.api === GraphicsInfo.OpenGL ? 1 : -1
-            peaking: root.settings.focusPeaking ? 1 : 0
-            blurMap: root.settings.blurMap ? 1 : 0
+            peaking: root.focusTools.peakingShown ? 1 : 0
+            blurMap: root.focusTools.blurMapShown ? 1 : 0
         }
 
         // Both cameras take the ViewportController's values, which also
@@ -349,11 +345,6 @@ PanelFrame {
         target: root.assets
         property: "textured"
         value: root.settings.texturedView
-    }
-    Binding {
-        target: root.focusTools
-        property: "planeShown"
-        value: root.settings.focusPlane
     }
     function setTextured(on) {
         root.settings.texturedView = on
@@ -1039,9 +1030,9 @@ PanelFrame {
                     font.pixelSize: Theme.fontSizeSm
                 }
             }
-            Key { visible: root.settings.focusPeaking; tint: Theme.focusPeaking; name: qsTr("in focus") }
-            Key { visible: root.settings.blurMap; tint: Theme.blurInFront; name: qsTr("blurred, in front") }
-            Key { visible: root.settings.blurMap; tint: Theme.blurBehind; name: qsTr("blurred, behind") }
+            Key { visible: root.focusTools.peakingShown; tint: Theme.focusPeaking; name: qsTr("in focus") }
+            Key { visible: root.focusTools.blurMapShown; tint: Theme.blurInFront; name: qsTr("blurred, in front") }
+            Key { visible: root.focusTools.blurMapShown; tint: Theme.blurBehind; name: qsTr("blurred, behind") }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.focusTools.state.depthOfField
@@ -1062,7 +1053,6 @@ PanelFrame {
         anchors.margins: Theme.spacingSm
         maximumHeight: root.height - y - Theme.spacingMd
         focusTools: root.focusTools
-        settings: root.settings
         hasSelection: root.sceneModel.selectionCount > 0
         onClosed: root.toggleFocusPanel()
     }

@@ -240,6 +240,33 @@ void AppViewModel::reportUiError(const QString &message, const QString &details)
         m_errorReporter->report(Severity::Error, QStringLiteral("UI"), message, details);
 }
 
+QString AppViewModel::crashNotice() const
+{
+    if (!m_crash || m_crashSeen)
+        return {};
+    return tr("RAF 3D closed unexpectedly in the last session (%1). Reporting it helps to fix it: you see what is "
+              "sent, and nothing is sent by itself.")
+        .arg(m_crash->time);
+}
+
+void AppViewModel::checkForCrash(const QString &directory)
+{
+    m_crashDirectory = directory;
+    m_crash = diagnostics::CrashReports(directory).unseen();
+    if (m_crash)
+        qCWarning(lcApp).noquote() << "The last session crashed:" << m_crash->summary();
+    emit crashNoticeChanged();
+}
+
+void AppViewModel::dismissCrashNotice()
+{
+    if (!m_crash || m_crashSeen)
+        return;
+    m_crashSeen = true;
+    diagnostics::CrashReports(m_crashDirectory).markSeen(*m_crash);
+    emit crashNoticeChanged();
+}
+
 bool AppViewModel::openLogFolder()
 {
     if (m_logFilePath.isEmpty()) {

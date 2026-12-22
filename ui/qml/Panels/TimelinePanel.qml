@@ -20,7 +20,6 @@ PanelFrame {
     property ShortcutRegistry shortcuts
     function shortcutText(id) { return shortcuts ? (shortcuts.keys[id] || "") : "" }
     readonly property var timeline: sceneModel.timeline
-    readonly property var tracks: timeline.tracks || []
     readonly property real duration: Math.max(timeline.duration || 0, 1e-3)
     readonly property real frameRate: timeline.frameRate || 0
     readonly property real readTime: sceneModel.readTime
@@ -328,7 +327,7 @@ PanelFrame {
     }
 
     title: qsTr("Timeline")
-    count: root.sceneModel.hasScene ? root.tracks.length : -1
+    count: root.sceneModel.hasScene ? (root.timeline.trackCount || 0) : -1
 
     headerTools: [
         Row {

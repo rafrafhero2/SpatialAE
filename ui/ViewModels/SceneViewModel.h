@@ -28,6 +28,7 @@
 
 #include <functional>
 #include <memory>
+#include <span>
 
 namespace raf3d::ae {
 class AeRouter;
@@ -83,13 +84,16 @@ class SceneViewModel final : public QObject
     Q_PROPERTY(QString projectName READ projectName NOTIFY sceneChanged)
     Q_PROPERTY(QString projectPath READ projectPath NOTIFY sceneChanged)
     // The comp as read, for the timeline (read only): {duration, frameRate,
-    // start, time (AE's time when read), tracks: [{objectId, layerId, index,
+    // start, time (AE's time when read), trackCount. The tracks themselves
+    // stay in C++ (timeline(), for KeyframeEditor::timelineRows): handing
+    // every keyframe of a big comp to QML took longer than the edit itself.
+    // tracks: [{objectId, layerId, index,
     // name, kind, inPoint, outPoint, shown, locked, edited, expression,
     // keysUnlisted, keys: [{time, props: [string], interpolation, edited}]}]},
     // tracks in AE's layer order. Times in comp seconds. keysUnlisted counts
     // keys AE reported without their times (older reads, truncated lists).
     // A key is `edited` when the base read has no identical key there.
-    Q_PROPERTY(QVariantMap timeline READ timeline NOTIFY sceneChanged)
+    Q_PROPERTY(QVariantMap timeline READ timelineInfo NOTIFY sceneChanged)
     // --- RAF 3D's playhead (After Effects' current time is not changed).
     // The scene, viewport and inspector show the comp at `time`, sampled
     // from its keyframes (sync::aeSnapshotAtTime); value edits of keyed
@@ -164,6 +168,8 @@ class SceneViewModel final : public QObject
     // they can be restored now (the right comp is shown, no edits pending).
     Q_PROPERTY(QString recoveryOffer READ recoveryOffer NOTIFY syncChanged)
     Q_PROPERTY(bool canRestoreRecovery READ canRestoreRecovery NOTIFY syncChanged)
+    // Why pending edits would not survive a crash, or could not be restored.
+    Q_PROPERTY(QString recoveryProblem READ recoveryProblem NOTIFY syncChanged)
 
 public:
     using StatusSink = std::function<void(const QString &)>;
@@ -225,6 +231,7 @@ public:
     [[nodiscard]] QString projectName() const;
     [[nodiscard]] QString projectPath() const;
     [[nodiscard]] QVariantMap timeline() const { return m_timeline; }
+    [[nodiscard]] QVariantMap timelineInfo() const;
     // AE-style timecode (H:MM:SS:FF) of comp seconds at the comp's frame rate.
     Q_INVOKABLE QString timecodeAt(double seconds) const;
 
@@ -262,6 +269,7 @@ public:
     [[nodiscard]] QString staleReason() const { return m_stale; }
     [[nodiscard]] QString recoveryOffer() const;
     [[nodiscard]] bool canRestoreRecovery() const;
+    [[nodiscard]] QString recoveryProblem() const { return m_recoveryProblem; }
 
     // Reads the comp that is active in After Effects.
     Q_INVOKABLE void readActiveComp();
@@ -463,6 +471,8 @@ public:
     [[nodiscard]] bool transforming() const { return m_transforming; }
 
 signals:
+    // The user switched a camera's Depth of Field on (not undo or a sync).
+    void depthOfFieldSwitchedOn(qint64 layerId);
     void sceneChanged();
     void readingChanged();
     void canReadChanged();
@@ -511,6 +521,22 @@ private:
     // Editable rows of one property ("values", "toggle" or "color"; one per
     // separated dimension).
     [[nodiscard]] QVariantList propertyRows(const sync::AeLayer &l, qint64 objectId, sync::AeEditProperty prop) const;
+    // What such a row shows, before it is formatted for QML.
+    struct PropertyState
+    {
+        int dimension = -1;
+        QList<double> values;
+        int keys = 0; // listed ones
+        bool keyHere = false;
+        QString why, whyNoKeys; // not editable; no keyframe edits
+        bool edited = false, conflict = false;
+    };
+    [[nodiscard]] QList<PropertyState> propertyStates(const sync::AeLayer &l, sync::AeEditProperty prop) const;
+    // The rows of `props` that every one of `layers` has, with the first
+    // layer's text; numbers that differ are NaN and `mixed` is set.
+    [[nodiscard]] QVariantList mergedPropertyRows(const QList<const sync::AeLayer *> &layers,
+                                                  const QList<const scene::SceneObject *> &objects,
+                                                  std::span<const sync::AeEditProperty> props) const;
     // Every editable property row of a layer (transform, opacity, camera, light).
     [[nodiscard]] QVariantList editableRows(const sync::AeLayer &l, qint64 objectId) const;
     [[nodiscard]] QVariantMap switchRow(const sync::AeLayer &l, qint64 objectId, sync::AeLayerSwitch which) const;
@@ -541,6 +567,8 @@ private:
     QString m_stale;
     QString m_lastSyncChange; // what AE changed last, for the status
     QString m_recoveryPath;
+    QString m_recoveryProblem;
+    bool m_recoverySaveFailed = false;
     QJsonObject m_recovery; // offered edits from an earlier session
     QTimer *m_recoveryTimer = nullptr;
     qint64 m_aeActiveCameraLayer = -1; // from the CEP panel; -1: not known

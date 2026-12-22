@@ -11,7 +11,6 @@ Rectangle {
     id: root
 
     required property FocusTools focusTools
-    required property AppSettings settings
     property bool hasSelection: false
     property real maximumHeight: 600
     readonly property var cam: root.focusTools.state
@@ -303,19 +302,22 @@ Rectangle {
             Section { text: qsTr("Viewport aids (not rendered)") }
             Toggle {
                 text: qsTr("Focus plane and sharp range")
-                checked: root.settings.focusPlane
-                onToggled: root.settings.focusPlane = checked
+                enabled: root.available
+                checked: root.focusTools.planeShown
+                onToggled: root.focusTools.planeShown = checked
             }
             Toggle {
                 text: qsTr("Focus peaking")
-                checked: root.settings.focusPeaking
-                onToggled: root.settings.focusPeaking = checked
+                enabled: root.available
+                checked: root.focusTools.peakingShown
+                onToggled: root.focusTools.peakingShown = checked
                 ToolTip.text: qsTr("Colours edges estimated to be in focus. Most useful in the Textured view (Shift+P)")
             }
             Toggle {
                 text: qsTr("Blur map")
-                checked: root.settings.blurMap
-                onToggled: root.settings.blurMap = checked
+                enabled: root.available
+                checked: root.focusTools.blurMapShown
+                onToggled: root.focusTools.blurMapShown = checked
                 ToolTip.text: qsTr("Tints what is estimated to blur, stronger with more blur: in front of the sharp range, and behind it")
             }
             Note {

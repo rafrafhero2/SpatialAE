@@ -228,7 +228,10 @@ struct AeParseResult
 
 // Parses {"comp": {...}, "layers": [...]}: the comp record of an ae.readComp
 // response with the layers of all its pages in order.
-AeParseResult parseAeComp(const QJsonObject &json);
+// `previous` is an earlier read of the comp: a layer whose record did not
+// change keeps its parsed form, so a sync that brings one new layer does not
+// parse the whole comp again. The result is the same with or without it.
+AeParseResult parseAeComp(const QJsonObject &json, const AeCompSnapshot *previous = nullptr);
 
 // RAF 3D native layers (docs/decisions/0002): ids at most kAeNativeIdMax.
 inline constexpr qint64 kAeNativeIdMax = -1'000'000'000;

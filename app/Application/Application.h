@@ -2,6 +2,8 @@
 
 #include "Application/CommandLine.h"
 
+#include <QtCore/QJsonObject>
+
 #include <memory>
 
 class QGuiApplication;
@@ -53,6 +55,7 @@ private:
     void profileInteractions(QQuickWindow *window);
 
     CommandLineResult m_commandLine;
+    QString m_crashDirectory;
     std::unique_ptr<QGuiApplication> m_qtApp;
     std::unique_ptr<diagnostics::ErrorReporter> m_errorReporter;
     std::unique_ptr<ae::AeLink> m_aeLink;  // the native AEGP Bridge (primary)
@@ -64,6 +67,7 @@ private:
     std::unique_ptr<ui::AppSettings> m_settings;
     std::unique_ptr<ui::ShortcutRegistry> m_shortcuts;
     std::unique_ptr<QQmlApplicationEngine> m_engine;
+    QJsonObject m_profileComp; // --smoke-profile: the comp read again to time a sync
     int m_qmlWarningCount = 0;
 };
 

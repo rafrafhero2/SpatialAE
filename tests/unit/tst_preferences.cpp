@@ -17,6 +17,27 @@ class TestPreferences : public QObject
     Q_OBJECT
 
 private slots:
+    // Older versions saved the focus aids for every camera: a file with them
+    // switched on must not bring them back.
+    void oldFocusAidSettingsAreDropped()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("settings.ini"));
+        {
+            QSettings s(path, QSettings::IniFormat);
+            s.setValue(QStringLiteral("viewport/focusPlane"), true);
+            s.setValue(QStringLiteral("viewport/blurMap"), true);
+            s.setValue(QStringLiteral("viewport/textured"), true);
+        }
+        {
+            const AppSettings settings(path);
+            QVERIFY(settings.texturedView()); // the rest is kept
+        }
+        QSettings s(path, QSettings::IniFormat);
+        QVERIFY(!s.contains(QStringLiteral("viewport/focusPlane")) && !s.contains(QStringLiteral("viewport/blurMap")));
+        QVERIFY(s.contains(QStringLiteral("viewport/textured")));
+    }
+
     // Shortcuts follow the key's place: the US key for a virtual-key code.
     void latinKeysByPlace()
     {

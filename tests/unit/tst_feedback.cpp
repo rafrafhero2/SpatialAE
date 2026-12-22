@@ -182,6 +182,12 @@ private slots:
         Feedback f(environment(path));
         f.refreshDiagnostics(kIdea);
         QVERIFY(!f.diagnostics().contains(QStringLiteral("line 2999")));
+        f.setLastCrash(QStringLiteral("access violation at Qt6Core.dll+0x10"), path);
+        f.refreshDiagnostics(kIdea);
+        QVERIFY(!f.diagnostics().contains(QStringLiteral("crashed")));
+        f.refreshDiagnostics(QStringLiteral("bug"));
+        QVERIFY(f.diagnostics().contains(QStringLiteral("The last session crashed: access violation at Qt6Core.dll+0x10")));
+        f.setLastCrash({}, {});
         f.refreshDiagnostics(QStringLiteral("bug"));
         QVERIFY(f.diagnostics().contains(QStringLiteral("line 2999")));
         f.refreshDiagnostics(QStringLiteral("question"));

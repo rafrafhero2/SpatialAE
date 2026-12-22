@@ -50,6 +50,10 @@ public:
     // Deletes every snapshot of a comp, or of every comp.
     void clearComp(const QString &compKey);
     void clearAll();
+    // Deletes whole comps, the longest not refreshed first, until the files
+    // take at most `maxBytes`; `keepComp` always stays. Snapshots can be made
+    // again from After Effects. Returns how many comps were deleted.
+    int trim(qint64 maxBytes, const QString &keepComp);
     // Writes index.json atomically.
     bool save(QString *why = nullptr) const;
 

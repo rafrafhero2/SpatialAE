@@ -58,11 +58,33 @@ target_include_directories(tst_rigcommit PRIVATE "${PROJECT_SOURCE_DIR}/ui/ViewM
 target_compile_definitions(tst_rigcommit PRIVATE
     RAF3D_AE_COMPS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-comps")
 
+# Load, reconnection, After Effects going away, closing, long sessions.
+raf3d_add_unit_test(tst_stability integration/tst_stability.cpp)
+target_link_libraries(tst_stability PRIVATE raf3d_ui raf3d::pipe raf3d::ae_link psapi)
+target_include_directories(tst_stability PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/support" "${PROJECT_SOURCE_DIR}/ui/ViewModels")
+target_compile_definitions(tst_stability PRIVATE
+    RAF3D_AE_COMPS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-comps")
+set_tests_properties(tst_stability PROPERTIES TIMEOUT 180)
+
+# Crash reports: this suite crashes copies of itself.
+raf3d_add_unit_test(tst_crashhandler integration/tst_crashhandler.cpp
+    "${PROJECT_SOURCE_DIR}/app/Application/CrashHandler.cpp")
+target_include_directories(tst_crashhandler PRIVATE "${PROJECT_SOURCE_DIR}/app")
+target_link_libraries(tst_crashhandler PRIVATE dbghelp)
+
 # Focus: blur estimate, focus plane, focus keys and the focus tools.
 raf3d_add_unit_test(tst_focus unit/tst_focus.cpp)
 target_link_libraries(tst_focus PRIVATE raf3d_ui raf3d::viewport)
 target_include_directories(tst_focus PRIVATE "${PROJECT_SOURCE_DIR}/ui/ViewModels")
 target_compile_definitions(tst_focus PRIVATE
+    RAF3D_AE_COMPS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-comps")
+
+# Performance benchmark (docs/performance.md): run by hand for numbers.
+qt_add_executable(raf3d_bench benchmark/raf3d_bench.cpp)
+set_target_properties(raf3d_bench PROPERTIES FOLDER "tests")
+target_link_libraries(raf3d_bench PRIVATE raf3d_ui raf3d::viewport raf3d::compile_options)
+target_include_directories(raf3d_bench PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/support" "${PROJECT_SOURCE_DIR}/ui/ViewModels")
+target_compile_definitions(raf3d_bench PRIVATE
     RAF3D_AE_COMPS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-comps")
 
 # Feedback: sending to a local HTTP server, failures, diagnostics.

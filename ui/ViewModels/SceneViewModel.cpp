@@ -16,6 +16,9 @@
 #include "Selection/ScenePicking.h"
 #include "ViewportController.h"
 
+#include "Serialization/DamagedFile.h"
+
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
@@ -27,12 +30,18 @@
 #include <QtCore/QLoggingCategory>
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <cmath>
 
 Q_LOGGING_CATEGORY(lcScene, "raf3d.scene")
 
 namespace raf3d::ui {
+
+namespace {
+constexpr int kRecoverySaveMs = 500;   // after the last change
+constexpr int kRecoveryRetryMs = 5000; // after a failed save
+} // namespace
 
 using math::Vec3;
 using namespace raf3d::scene;
@@ -241,9 +250,8 @@ SceneViewModel::SceneViewModel(ae::AeRouter *router, StatusSink status, QObject 
     }
     m_recoveryTimer = new QTimer(this);
     m_recoveryTimer->setSingleShot(true);
-    m_recoveryTimer->setInterval(500);
     connect(m_recoveryTimer, &QTimer::timeout, this, &SceneViewModel::saveRecovery);
-    connect(this, &SceneViewModel::editsChanged, m_recoveryTimer, qOverload<>(&QTimer::start));
+    connect(this, &SceneViewModel::editsChanged, m_recoveryTimer, [this] { m_recoveryTimer->start(kRecoverySaveMs); });
     rebuildInspector();
 }
 
@@ -446,7 +454,7 @@ bool SceneViewModel::loadAeComp(const QJsonObject &data)
     // far, as one step, before the edits are rebased.
     if (m_scrub.active)
         endScrub(m_scrub.pending);
-    sync::AeParseResult parsed = sync::parseAeComp(data);
+    sync::AeParseResult parsed = sync::parseAeComp(data, m_edits.hasBase() ? &m_edits.base() : nullptr);
     if (!parsed.snapshot) {
         qCWarning(lcScene, "comp data rejected: %s", qUtf8Printable(parsed.error));
         setReadStatus(QStringLiteral("After Effects sent composition data RAF 3D cannot use: %1").arg(parsed.error),
@@ -760,6 +768,14 @@ QString SceneViewModel::timecodeAt(double seconds) const
     return timecode(seconds, m_hasScene ? m_scene.settings().frameRate : 0.0);
 }
 
+QVariantMap SceneViewModel::timelineInfo() const
+{
+    QVariantMap info = m_timeline;
+    const QVariant tracks = info.take(QStringLiteral("tracks"));
+    info.insert(QStringLiteral("trackCount"), tracks.toList().size());
+    return info;
+}
+
 void SceneViewModel::rebuildTimeline()
 {
     m_timeline.clear();
@@ -943,7 +959,12 @@ QString SceneViewModel::setComponent(qint64 objectId, const QString &property, i
         m_edits.endGroup();
         return edited(why);
     }
-    return edited(m_edits.setValue(*t, v));
+    const bool depthOn = t->property == AeEditProperty::DepthOfField && value != 0.0 && p.value.value(0) == 0.0;
+    const qint64 layer = l->id; // edited() reads the layers again
+    const QString why = edited(m_edits.setValue(*t, v));
+    if (depthOn && why.isEmpty())
+        emit depthOfFieldSwitchedOn(layer);
+    return why;
 }
 
 QString SceneViewModel::toggleKeyAtCurrentTime(qint64 objectId, const QString &property, int dimension)
@@ -1364,7 +1385,8 @@ QString SceneViewModel::setComponents(const QVariantList &objectIds, const QStri
     const auto prop = sync::aeEditPropertyFromName(property);
     if (!prop)
         return QStringLiteral("nothing to edit");
-    return forLayers(layersOf(objectIds), [&](qint64 layer) -> QString {
+    QList<qint64> depthOn;
+    const QString why = forLayers(layersOf(objectIds), [&](qint64 layer) -> QString {
         const AeLayer *l = nullptr;
         for (const AeLayer &x : m_snapshot.layers)
             if (x.id == layer)
@@ -1382,8 +1404,14 @@ QString SceneViewModel::setComponents(const QVariantList &objectIds, const QStri
                 return QStringLiteral("no such value");
             v[component] = value;
         }
+        if (*prop == AeEditProperty::DepthOfField && value != 0.0 && p.value.value(0) == 0.0)
+            depthOn << layer;
         return m_edits.setValue(t, v);
     });
+    if (why.isEmpty())
+        for (const qint64 layer : std::as_const(depthOn))
+            emit depthOfFieldSwitchedOn(layer);
+    return why;
 }
 
 QString SceneViewModel::setColor(const QVariantList &objectIds, const QString &property, const QString &hex)
@@ -2779,13 +2807,22 @@ QString rowKey(const QVariantMap &r)
            QString::number(r.value(QStringLiteral("dimension")).toInt());
 }
 
+QString rowKind(AeEditProperty prop)
+{
+    using P = AeEditProperty;
+    return prop == P::DepthOfField || prop == P::CastsShadows ? QStringLiteral("toggle")
+           : prop == P::Color                                 ? QStringLiteral("color")
+                                                              : QStringLiteral("values");
+}
+
 bool sameNumber(double a, double b)
 {
     return std::fabs(a - b) <= 1e-9 * std::max({1.0, std::fabs(a), std::fabs(b)});
 }
 
-// Rows shown for every selected layer: the first layer's rows that every
-// other layer has too, with values that differ shown as mixed.
+// Parent and switch rows shown for every selected layer: the first layer's
+// rows that every other layer has too, with values that differ shown as
+// mixed (properties: SceneViewModel::mergedPropertyRows).
 QVariantList mergeRows(const QList<QVariantList> &perLayer)
 {
     QVariantList out;
@@ -2809,7 +2846,7 @@ QVariantList mergeRows(const QList<QVariantList> &perLayer)
             everywhere = everywhere && h.contains(key);
         if (!everywhere)
             continue;
-        QVariantList ids, numbers = r.value(QStringLiteral("numbers")).toList();
+        QVariantList ids;
         bool editable = true, edited = false, conflict = false, mixed = false, checked = true, keyed = false;
         QString reason;
         for (const auto &h : byKey) {
@@ -2823,16 +2860,11 @@ QVariantList mergeRows(const QList<QVariantList> &perLayer)
             keyed = keyed || o.value(QStringLiteral("keyed")).toBool();
             checked = checked && o.value(QStringLiteral("checked")).toBool();
             mixed = mixed || o.value(QStringLiteral("checked")) != r.value(QStringLiteral("checked")) ||
-                    o.value(QStringLiteral("hex")) != r.value(QStringLiteral("hex")) ||
                     o.value(QStringLiteral("parentObjectId")) != r.value(QStringLiteral("parentObjectId"));
-            const QVariantList n = o.value(QStringLiteral("numbers")).toList();
-            for (qsizetype i = 0; i < numbers.size(); ++i)
-                if (i >= n.size() || !sameNumber(numbers[i].toDouble(), n[i].toDouble()))
-                    numbers[i] = qQNaN();
         }
         r.insert(QStringLiteral("objectIds"), ids);
         r.insert(QStringLiteral("objectId"), qint64(0));
-        r.insert(QStringLiteral("numbers"), numbers);
+        r.insert(QStringLiteral("numbers"), QVariantList{});
         r.insert(QStringLiteral("editable"), editable);
         r.insert(QStringLiteral("reason"), reason);
         r.insert(QStringLiteral("edited"), edited);
@@ -2889,30 +2921,99 @@ void SceneViewModel::rebuildMultiInspector()
     m_inspectorSubtitle = kinds.join(QStringLiteral(", ")) +
                           QStringLiteral(" · editing changes all of them; mixed values show —");
 
-    QList<QVariantList> settings, transform, cameraRows, lightRows;
+    QList<QVariantList> settings;
     for (qsizetype i = 0; i < layers.size(); ++i) {
         const AeLayer &l = *layers[i];
         const qint64 id = static_cast<qint64>(objects[i]->id.value);
         settings << QVariantList{parentRow(l, *objects[i]), switchRow(l, id, sync::AeLayerSwitch::Video),
                                  switchRow(l, id, sync::AeLayerSwitch::Locked)};
-        transform << (transformRows(l, id) << propertyRows(l, id, AeEditProperty::Opacity));
-        QVariantList c, li;
-        for (const AeEditProperty p : sync::kAeCameraProperties)
-            c << propertyRows(l, id, p);
-        for (const AeEditProperty p : sync::kAeLightProperties)
-            li << propertyRows(l, id, p);
-        cameraRows << c;
-        lightRows << li;
     }
     m_inspectorSections << section(QStringLiteral("Layers"), mergeRows(settings));
-    const QVariantList t = mergeRows(transform);
+    const QVariantList t = mergedPropertyRows(layers, objects, sync::kAeTransformProperties) +
+                           mergedPropertyRows(layers, objects, std::array{AeEditProperty::Opacity});
     if (!t.isEmpty())
         m_inspectorSections << section(QStringLiteral("Transform at %1").arg(timecode(m_sampleTime, m_scene.settings().frameRate)), t);
     if (cameras == n)
-        m_inspectorSections << section(QStringLiteral("Camera options"), mergeRows(cameraRows));
+        m_inspectorSections << section(QStringLiteral("Camera options"), mergedPropertyRows(layers, objects, sync::kAeCameraProperties));
     if (lights == n)
-        m_inspectorSections << section(QStringLiteral("Light options"), mergeRows(lightRows));
+        m_inspectorSections << section(QStringLiteral("Light options"), mergedPropertyRows(layers, objects, sync::kAeLightProperties));
     emit inspectorChanged();
+}
+
+QVariantList SceneViewModel::mergedPropertyRows(const QList<const AeLayer *> &layers,
+                                                const QList<const SceneObject *> &objects,
+                                                std::span<const AeEditProperty> props) const
+{
+    QVariantList out;
+    if (layers.isEmpty())
+        return out;
+    QVariantList ids;
+    ids.reserve(objects.size());
+    for (const SceneObject *o : objects)
+        ids << static_cast<qint64>(o->id.value);
+    for (const AeEditProperty prop : props) {
+        // Only the rows shown are formatted; the other layers are compared.
+        const QList<PropertyState> lead = propertyStates(*layers.front(), prop);
+        if (lead.isEmpty())
+            continue;
+        QList<PropertyState> merged = lead;
+        QList<bool> mixed(lead.size(), false), keyed;
+        for (const PropertyState &s : lead)
+            keyed << (s.keys > 0);
+        bool everywhere = true;
+        const QString kind = rowKind(prop);
+        const bool toggle = kind == QLatin1String("toggle"), color = kind == QLatin1String("color");
+        const auto on = [](const PropertyState &s) { return !s.values.isEmpty() && s.values[0] > 0.5; };
+        for (qsizetype n = 1; n < layers.size() && everywhere; ++n) {
+            const QList<PropertyState> other = propertyStates(*layers[n], prop);
+            // A separated Position has other rows than one that is not.
+            everywhere = other.size() == lead.size() && other.front().dimension == lead.front().dimension;
+            for (qsizetype i = 0; i < other.size() && everywhere; ++i) {
+                PropertyState &m = merged[i];
+                const PropertyState &s = other[i];
+                for (qsizetype k = 0; k < m.values.size(); ++k)
+                    if (k >= s.values.size() || !sameNumber(m.values[k], s.values[k]))
+                        m.values[k] = qQNaN();
+                mixed[i] = mixed[i] || (toggle  ? on(s) != on(lead[i])
+                                        : color ? colorHex(s.values) != colorHex(lead[i].values)
+                                                : std::any_of(m.values.cbegin(), m.values.cend(),
+                                                              [](double v) { return std::isnan(v); }));
+                if (m.why.isEmpty())
+                    m.why = s.why;
+                m.edited = m.edited || s.edited;
+                m.conflict = m.conflict || s.conflict;
+                keyed[i] = keyed[i] || s.keys > 0;
+            }
+        }
+        if (!everywhere)
+            continue;
+        const QVariantList rows = propertyRows(*layers.front(), ids.front().toLongLong(), prop);
+        for (qsizetype i = 0; i < rows.size(); ++i) {
+            QVariantMap r = rows[i].toMap();
+            const PropertyState &m = merged[i];
+            QVariantList numbers;
+            for (const double v : m.values)
+                numbers << v;
+            r.insert(QStringLiteral("objectIds"), ids);
+            r.insert(QStringLiteral("objectId"), qint64(0));
+            r.insert(QStringLiteral("numbers"), numbers);
+            r.insert(QStringLiteral("editable"), m.why.isEmpty() && !committing());
+            r.insert(QStringLiteral("reason"), m.why);
+            r.insert(QStringLiteral("edited"), m.edited);
+            r.insert(QStringLiteral("conflict"), m.conflict);
+            r.insert(QStringLiteral("mixed"), mixed[i]);
+            if (toggle && mixed[i])
+                r.insert(QStringLiteral("checked"), false);
+            r.insert(QStringLiteral("keyed"), keyed[i]);
+            r.insert(QStringLiteral("keyHere"), false);
+            r.insert(QStringLiteral("canKey"), false); // keyframes: one layer at a time
+            r.insert(QStringLiteral("badges"), keyed[i] ? QStringList{QStringLiteral("keyframes")} : QStringList{});
+            if (mixed[i])
+                r.insert(QStringLiteral("value"), QStringLiteral("Mixed"));
+            out << r;
+        }
+    }
+    return out;
 }
 
 // The properties RAF 3D edits, as AE shows them, one row per property (or
@@ -2936,7 +3037,7 @@ QVariantList SceneViewModel::editableRows(const AeLayer &l, qint64 objectId) con
     return rows;
 }
 
-QVariantList SceneViewModel::propertyRows(const AeLayer &l, qint64 objectId, AeEditProperty prop) const
+QList<SceneViewModel::PropertyState> SceneViewModel::propertyStates(const AeLayer &l, AeEditProperty prop) const
 {
     using P = AeEditProperty;
     const bool cameraOrLight = l.isCamera() || l.isLight();
@@ -2949,13 +3050,43 @@ QVariantList SceneViewModel::propertyRows(const AeLayer &l, qint64 objectId, AeE
     if (flat && (prop == P::Orientation || prop == P::RotationX || prop == P::RotationY))
         return {};
     const std::optional<sync::AeTime> now = m_snapshot.comp.currentTimeExact;
-    const bool angle = prop == P::Orientation || prop == P::RotationX || prop == P::RotationY ||
-                       prop == P::RotationZ || prop == P::ConeAngle;
     const bool spatial = prop == P::Position || prop == P::AnchorPoint || prop == P::Scale;
     const int shown = prop == P::Orientation ? 3 : spatial ? (flat ? 2 : 3) : sync::aeEditValueCount(prop, -1);
-    const QString kind = prop == P::DepthOfField || prop == P::CastsShadows ? QStringLiteral("toggle")
-                       : prop == P::Color                                   ? QStringLiteral("color")
-                                                                            : QStringLiteral("values");
+    QList<PropertyState> states;
+    const int dims = p.separated && prop == P::Position ? std::min<int>(shown, 3) : 0;
+    for (int d = dims > 0 ? 0 : -1; d < std::max(dims, 0); ++d) {
+        const AeTarget target{l.id, prop, d};
+        PropertyState s;
+        s.dimension = d;
+        if (d >= 0)
+            s.values = {d < p.value.size() ? p.value[d] : qQNaN()};
+        else
+            s.values = p.value.mid(0, shown);
+        const QList<sync::AeKeyframe> keys = m_edits.keyframes(target);
+        s.keys = static_cast<int>(keys.size());
+        if (now)
+            for (const sync::AeKeyframe &k : keys)
+                s.keyHere = s.keyHere || k.t == *now;
+        s.why = m_edits.whyNotEditable(target);
+        s.whyNoKeys = s.why.isEmpty() ? m_edits.whyNoKeyEdits(target) : s.why;
+        if (s.why.isEmpty() && !keys.isEmpty() && !s.whyNoKeys.isEmpty())
+            s.why = s.whyNoKeys; // a keyed property is edited through keyframes
+        if (s.why.isEmpty() && keys.isEmpty() && p.keys > 0 && !s.whyNoKeys.isEmpty())
+            s.why = s.whyNoKeys; // keyed in AE, but the read listed no keys
+        s.edited = m_edits.isEdited(target);
+        s.conflict = m_edits.isConflicted(target);
+        states << s;
+    }
+    return states;
+}
+
+QVariantList SceneViewModel::propertyRows(const AeLayer &l, qint64 objectId, AeEditProperty prop) const
+{
+    using P = AeEditProperty;
+    const AeProperty &p = sync::aeLayerProperty(l, prop);
+    const bool angle = prop == P::Orientation || prop == P::RotationX || prop == P::RotationY ||
+                       prop == P::RotationZ || prop == P::ConeAngle;
+    const QString kind = rowKind(prop);
     QString unit;
     switch (prop) {
     case P::Scale:
@@ -2971,32 +3102,17 @@ QVariantList SceneViewModel::propertyRows(const AeLayer &l, qint64 objectId, AeE
     default: unit = angle ? QStringLiteral("\u00b0") : QString(); break;
     }
     QVariantList rows;
-    const int dims = p.separated && prop == P::Position ? std::min<int>(shown, 3) : 0;
-    for (int d = dims > 0 ? 0 : -1; d < std::max(dims, 0); ++d) {
+    for (const PropertyState &s : propertyStates(l, prop)) {
+        const int d = s.dimension;
         const AeTarget target{l.id, prop, d};
-        QList<double> v;
-        if (d >= 0)
-            v = {d < p.value.size() ? p.value[d] : qQNaN()};
-        else
-            v = p.value.mid(0, shown);
+        const QList<double> &v = s.values;
         QVariantList numbers;
         for (const double x : v)
             numbers << x;
-        const QList<sync::AeKeyframe> keys = m_edits.keyframes(target);
-        bool keyHere = false;
-        if (now)
-            for (const sync::AeKeyframe &k : keys)
-                keyHere = keyHere || k.t == *now;
-        QString why = m_edits.whyNotEditable(target);
-        const QString whyNoKeys = m_edits.whyNoKeyEdits(target);
-        if (why.isEmpty() && !keys.isEmpty() && !whyNoKeys.isEmpty())
-            why = whyNoKeys; // a keyed property is edited through keyframes
-        if (why.isEmpty() && keys.isEmpty() && p.keys > 0 && !whyNoKeys.isEmpty())
-            why = whyNoKeys; // keyed in AE, but the read listed no keys
         QStringList badges;
         const int readKeys = d >= 0 ? (d < p.dimensions.size() ? p.dimensions[d].keys : 0) : p.keys;
-        if (!keys.isEmpty() || readKeys > 0) {
-            const int n = keys.isEmpty() ? readKeys : static_cast<int>(keys.size());
+        if (s.keys > 0 || readKeys > 0) {
+            const int n = s.keys == 0 ? readKeys : s.keys;
             badges << (n == 1 ? QStringLiteral("1 key") : QStringLiteral("%1 keys").arg(n));
         }
         const bool hasExpression = d >= 0 && d < p.dimensions.size() ? p.dimensions[d].hasExpression : p.hasExpression;
@@ -3010,7 +3126,7 @@ QVariantList SceneViewModel::propertyRows(const AeLayer &l, qint64 objectId, AeE
                            : kind == QLatin1String("toggle") ? onOff(!v.isEmpty() && v[0] > 0.5)
                                                              : values(v, static_cast<int>(v.size()));
         QVariantMap r = row(sync::aeEditPropertyLabel(prop, l, d), text, badges,
-                            (!keys.isEmpty() || p.animated()) ? QStringLiteral("muted") : QString());
+                            (s.keys > 0 || p.animated()) ? QStringLiteral("muted") : QString());
         r.insert(QStringLiteral("kind"), kind);
         r.insert(QStringLiteral("numbers"), numbers);
         r.insert(QStringLiteral("checked"), !v.isEmpty() && v[0] > 0.5);
@@ -3024,14 +3140,14 @@ QVariantList SceneViewModel::propertyRows(const AeLayer &l, qint64 objectId, AeE
         r.insert(QStringLiteral("property"), sync::aeEditPropertyName(prop));
         r.insert(QStringLiteral("action"), QStringLiteral("property"));
         r.insert(QStringLiteral("dimension"), d);
-        r.insert(QStringLiteral("editable"), why.isEmpty() && !committing());
-        r.insert(QStringLiteral("reason"), why);
-        r.insert(QStringLiteral("edited"), m_edits.isEdited(target));
-        r.insert(QStringLiteral("conflict"), m_edits.isConflicted(target));
-        r.insert(QStringLiteral("keyed"), !keys.isEmpty());
-        r.insert(QStringLiteral("keyHere"), keyHere);
-        r.insert(QStringLiteral("canKey"), m_edits.whyNotEditable(target).isEmpty() && whyNoKeys.isEmpty() &&
-                                               now.has_value() && !committing());
+        r.insert(QStringLiteral("editable"), s.why.isEmpty() && !committing());
+        r.insert(QStringLiteral("reason"), s.why);
+        r.insert(QStringLiteral("edited"), s.edited);
+        r.insert(QStringLiteral("conflict"), s.conflict);
+        r.insert(QStringLiteral("keyed"), s.keys > 0);
+        r.insert(QStringLiteral("keyHere"), s.keyHere);
+        r.insert(QStringLiteral("canKey"),
+                 s.whyNoKeys.isEmpty() && m_snapshot.comp.currentTimeExact.has_value() && !committing());
         rows << r;
     }
     return rows;
@@ -3060,10 +3176,8 @@ QVariantMap SceneViewModel::parentRow(const AeLayer &l, const SceneObject &o) co
 {
     QString parent = QStringLiteral("None");
     if (l.parentId != 0) {
-        for (const AeLayer &p : m_snapshot.layers) {
-            if (p.id == l.parentId)
-                parent = QStringLiteral("%1 (%2)").arg(p.displayName()).arg(p.index + 1);
-        }
+        if (const AeLayer *p = layerFor(m_objectForLayer.value(l.parentId)))
+            parent = QStringLiteral("%1 (%2)").arg(p->displayName()).arg(p->index + 1);
     }
     QVariantMap r = row(QStringLiteral("Parent"), parent);
     const QString why = m_edits.whyNotEditableLayer(l.id);
@@ -3080,11 +3194,9 @@ QVariantMap SceneViewModel::parentRow(const AeLayer &l, const SceneObject &o) co
     r.insert(QStringLiteral("edited"), m_edits.isParentEdited(l.id));
     r.insert(QStringLiteral("conflict"), m_edits.isParentConflicted(l.id));
     QString baseParent = QStringLiteral("None");
-    for (const AeLayer &b : m_edits.base().layers) {
-        if (b.id == l.id && b.parentId != 0)
-            for (const AeLayer &p : m_edits.base().layers)
-                if (p.id == b.parentId)
-                    baseParent = QStringLiteral("%1 (%2)").arg(p.displayName()).arg(p.index + 1);
+    if (const AeLayer *b = l.id > 0 ? m_edits.layer(l.id) : nullptr; b && b->parentId > 0) {
+        if (const AeLayer *p = m_edits.layer(b->parentId))
+            baseParent = QStringLiteral("%1 (%2)").arg(p->displayName()).arg(p->index + 1);
     }
     r.insert(QStringLiteral("baseParent"), baseParent);
     return r;
@@ -3756,6 +3868,8 @@ void SceneViewModel::setRecoveryFile(const QString &path)
 {
     m_recoveryPath = path;
     m_recovery = {};
+    m_recoveryProblem.clear();
+    m_recoverySaveFailed = false;
     if (path.isEmpty())
         return;
     QFile file(path);
@@ -3765,7 +3879,13 @@ void SceneViewModel::setRecoveryFile(const QString &path)
     const QJsonObject json = file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll(), &error).object()
                                                             : QJsonObject{};
     if (json.value(QStringLiteral("format")).toString() != QLatin1String("raf3d-ae-edits")) {
-        qCWarning(lcScene, "recovery file %s is unreadable; ignored", qUtf8Printable(path));
+        file.close();
+        const QString kept = setAsideDamagedFile(path);
+        m_recoveryProblem = kept.isEmpty() ? tr("The edits saved by the last session cannot be read.")
+                                           : tr("The edits saved by the last session are damaged and cannot be restored. "
+                                                "The file is kept as %1.")
+                                                 .arg(QFileInfo(kept).fileName());
+        emit syncChanged();
         return;
     }
     m_recovery = json;
@@ -3870,9 +3990,21 @@ void SceneViewModel::saveRecovery()
     QDir().mkpath(QFileInfo(m_recoveryPath).absolutePath());
     QSaveFile file(m_recoveryPath);
     if (!file.open(QIODevice::WriteOnly) || file.write(QJsonDocument(json).toJson(QJsonDocument::Compact)) < 0 ||
-        !file.commit())
+        !file.commit()) {
         qCWarning(lcScene, "could not write the recovery file %s: %s", qUtf8Printable(m_recoveryPath),
                   qUtf8Printable(file.errorString()));
+        m_recoveryProblem = tr("Pending edits are not being saved for recovery: %1. Commit them, or free the disk; "
+                               "RAF 3D keeps trying.")
+                                .arg(file.errorString());
+        m_recoverySaveFailed = true;
+        m_recoveryTimer->start(kRecoveryRetryMs);
+        emit syncChanged();
+        return;
+    }
+    if (std::exchange(m_recoverySaveFailed, false)) {
+        m_recoveryProblem.clear();
+        emit syncChanged();
+    }
 }
 
 void SceneViewModel::prepareToClose(bool keepEdits)

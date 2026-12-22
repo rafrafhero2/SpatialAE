@@ -223,7 +223,9 @@ After Effects panel (Window > Extensions > RAF 3D). With it open, RAF 3D
 shows AE's own active camera, and can read (not edit) the project even
 without the Bridge. The connection indicator's details show its state.
 
-Crash dumps: `%LOCALAPPDATA%\RAF3D\crashes`.
+Crash reports: `%LOCALAPPDATA%\RAF3D\crashes`. They stay on the computer; after a
+crash RAF 3D offers to report it ([docs/reliability.md](docs/reliability.md)). Speed:
+[docs/performance.md](docs/performance.md).
 *Help → Open Log Folder* opens the log folder from inside the app.
 
 Standard Qt logging rules also work, for example

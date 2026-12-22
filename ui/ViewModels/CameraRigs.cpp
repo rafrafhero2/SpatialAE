@@ -7,6 +7,8 @@
 #include "Undo/UndoSerial.h"
 #include "ViewModels/SceneViewModel.h"
 
+#include "Serialization/DamagedFile.h"
+
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
@@ -30,6 +32,7 @@ using math::Vec3;
 namespace {
 
 constexpr int kSaveDelayMs = 400;
+constexpr int kRetryDelayMs = 5000; // after a failed save
 constexpr int kUndoMergeMs = 1000; // changes of one value closer than this are one undo step
 constexpr int kUndoLimit = 200;
 constexpr double kFilmMm = 36.0; // AE's default film size, measured horizontally
@@ -345,8 +348,11 @@ QString CameraRigs::setRigValue(const QString &id, const QString &field, const Q
         }
     }
     camera::clampRig(next);
+    const bool depthOn = next.depthOfField && !r->depthOfField;
     if (next != *r)
         updateRig(next, id + QLatin1Char(':') + field);
+    if (depthOn)
+        emit depthOfFieldSwitchedOn(id);
     return {};
 }
 
@@ -438,7 +444,7 @@ void CameraRigs::committedChanged()
     emit rigsChanged();
     m_dirty = true;
     if (!m_storagePath.isEmpty())
-        m_saveTimer.start();
+        m_saveTimer.start(kSaveDelayMs);
 }
 
 void CameraRigs::markCommitted(const QList<CameraRig> &rigs)
@@ -946,7 +952,7 @@ void CameraRigs::changed(bool rigList, bool bookmarkList)
     rebuildDrawing();
     m_dirty = true;
     if (!m_storagePath.isEmpty())
-        m_saveTimer.start();
+        m_saveTimer.start(kSaveDelayMs);
 }
 
 void CameraRigs::rebuildDrawing()
@@ -1025,7 +1031,8 @@ void CameraRigs::load()
             QJsonParseError error;
             const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &error);
             if (error.error != QJsonParseError::NoError) {
-                m_loadProblem = tr("The saved camera rigs could not be read (%1); new ones replace them.")
+                m_loadProblem = tr("The saved camera rigs are damaged (%1). The file is kept; this composition "
+                                   "starts without them.")
                                     .arg(error.errorString());
                 qCWarning(lcRigs, "%s: %s", qUtf8Printable(m_storagePath), qUtf8Printable(error.errorString()));
             } else {
@@ -1049,6 +1056,7 @@ void CameraRigs::load()
     m_redo.clear();
     refreshNative();
     emit rigsChanged();
+    emit storageProblemChanged();
     emit bookmarksChanged();
     emit targetChoicesChanged();
     rebuildDrawing();
@@ -1059,12 +1067,27 @@ void CameraRigs::flush()
     m_saveTimer.stop();
     if (!m_dirty || m_storagePath.isEmpty() || m_comp.isEmpty())
         return;
-    m_dirty = false;
+    // The file holds the rigs of every comp: when it cannot be read now,
+    // saving would replace the other comps' rigs with nothing.
+    const auto notSaved = [&](const QString &why) {
+        qCWarning(lcRigs, "camera rigs not saved to %s: %s", qUtf8Printable(m_storagePath), qUtf8Printable(why));
+        const QString problem = tr("Camera rigs are not saved: %1. RAF 3D keeps trying.").arg(why);
+        if (problem != m_saveProblem) {
+            m_saveProblem = problem;
+            emit storageProblemChanged();
+        }
+        m_saveTimer.start(kRetryDelayMs);
+    };
     QJsonObject root;
-    {
-        QFile f(m_storagePath);
-        if (f.exists() && f.open(QIODevice::ReadOnly))
-            root = QJsonDocument::fromJson(f.readAll()).object();
+    if (QFile f(m_storagePath); f.exists()) {
+        if (!f.open(QIODevice::ReadOnly))
+            return notSaved(f.errorString());
+        QJsonParseError error;
+        const QByteArray bytes = f.readAll();
+        root = QJsonDocument::fromJson(bytes, &error).object();
+        f.close();
+        if (error.error != QJsonParseError::NoError && !bytes.isEmpty() && setAsideDamagedFile(m_storagePath).isEmpty())
+            return notSaved(tr("the damaged file cannot be moved"));
     }
     QJsonObject comps = root.value(QStringLiteral("comps")).toObject();
     // Rigs that are still layers are kept with their comp, not here.
@@ -1084,8 +1107,12 @@ void CameraRigs::flush()
     root.insert(QStringLiteral("comps"), comps);
     QSaveFile out(m_storagePath);
     if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(root).toJson()) < 0 || !out.commit())
-        qCWarning(lcRigs, "camera rigs not saved to %s: %s", qUtf8Printable(m_storagePath),
-                  qUtf8Printable(out.errorString()));
+        return notSaved(out.errorString());
+    m_dirty = false;
+    if (!m_saveProblem.isEmpty()) {
+        m_saveProblem.clear();
+        emit storageProblemChanged();
+    }
 }
 
 // --- Native rigs (docs/decisions/0002) ---------------------------------------------------

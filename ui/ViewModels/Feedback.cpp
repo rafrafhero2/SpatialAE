@@ -112,6 +112,12 @@ void Feedback::refreshDiagnostics(const QString &category)
         QStringLiteral("Qt: %1").arg(QString::fromLatin1(qVersion())),
         QStringLiteral("GPU: %1").arg(m_graphics.isEmpty() ? QStringLiteral("unknown") : m_graphics),
     };
+    if (category == QLatin1String("bug") && !m_crash.isEmpty()) {
+        lines << QString() << QStringLiteral("The last session crashed: %1").arg(m_crash);
+        const QString tail = logTail(m_crashLog, kLogLines, QDir::homePath());
+        if (!tail.isEmpty())
+            lines << QStringLiteral("Its last log lines:") << tail;
+    }
     if (category == QLatin1String("bug")) {
         const QString tail = logTail(m_environment.logFilePath, kLogLines, QDir::homePath());
         if (!tail.isEmpty())

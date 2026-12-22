@@ -40,11 +40,6 @@ class AppSettings final : public QObject
     Q_PROPERTY(bool showLabels READ showLabels WRITE setShowLabels NOTIFY changed)
     // Viewport shading: Cards (false, default) or Textured.
     Q_PROPERTY(bool texturedView READ texturedView WRITE setTexturedView NOTIFY changed)
-    // Focus aids of the viewport (never After Effects' rendered blur): the
-    // focus plane, peaking on sharp edges, and the blur map.
-    Q_PROPERTY(bool focusPlane READ focusPlane WRITE setFocusPlane NOTIFY changed)
-    Q_PROPERTY(bool focusPeaking READ focusPeaking WRITE setFocusPeaking NOTIFY changed)
-    Q_PROPERTY(bool blurMap READ blurMap WRITE setBlurMap NOTIFY changed)
     Q_PROPERTY(bool showParentLinks READ showParentLinks WRITE setShowParentLinks NOTIFY changed)
     Q_PROPERTY(bool localAxes READ localAxes WRITE setLocalAxes NOTIFY changed)
     // Gizmo snapping (Ctrl while dragging): px, degrees, percent.
@@ -70,12 +65,6 @@ public:
     [[nodiscard]] bool texturedView() const { return m_texturedView; }
     void setTexturedView(bool on);
     void setShowLabels(bool on);
-    [[nodiscard]] bool focusPlane() const { return m_focusPlane; }
-    void setFocusPlane(bool on);
-    [[nodiscard]] bool focusPeaking() const { return m_focusPeaking; }
-    void setFocusPeaking(bool on);
-    [[nodiscard]] bool blurMap() const { return m_blurMap; }
-    void setBlurMap(bool on);
     [[nodiscard]] bool showParentLinks() const { return m_showParentLinks; }
     void setShowParentLinks(bool on);
     [[nodiscard]] bool localAxes() const { return m_localAxes; }
@@ -112,9 +101,6 @@ private:
     bool m_showGrid = true;
     bool m_showLabels = true;
     bool m_texturedView = false;
-    bool m_focusPlane = false;
-    bool m_focusPeaking = false;
-    bool m_blurMap = false;
     bool m_showParentLinks = true;
     bool m_localAxes = false;
     double m_snapMove = 10.0;

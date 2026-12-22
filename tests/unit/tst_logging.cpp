@@ -83,6 +83,58 @@ private slots:
         QVERIFY(!remaining.contains(QStringLiteral("raf3d-20000100-000000-000.log")));
     }
 
+    // A long session cannot fill the disk: the file starts again at its limit
+    // and the part before it is kept once.
+    void longSessionsStayBounded()
+    {
+        QTemporaryDir dir;
+        LoggingOptions options;
+        options.logDirectory = dir.path();
+        options.echoToDebugger = false;
+        options.maxFileBytes = 20 * 1024;
+        QVERIFY(Logging::initialize(options));
+        const QString path = Logging::currentLogFilePath();
+        for (int i = 0; i < 2000; ++i)
+            qCInfo(lcCore) << "entry" << i;
+        QCOMPARE(Logging::currentLogFilePath(), path);
+        Logging::shutdown();
+
+        const QStringList files = QDir(dir.path()).entryList(QDir::Files);
+        QCOMPARE(files.size(), 2);
+        qint64 total = 0;
+        QByteArray all;
+        for (const QString &name : files) { // "-earlier" sorts before ".log"
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            total += f.size();
+            all += f.readAll();
+        }
+        QVERIFY2(total <= 2 * options.maxFileBytes, qPrintable(QString::number(total)));
+        QVERIFY(all.contains("entry 1999")); // nothing recent is missing
+        QVERIFY(all.contains("entry 1800"));
+        QVERIFY(!all.contains("entry 10\r") && !all.contains("entry 10\n"));
+    }
+
+    void repeatedMessagesAreCounted()
+    {
+        QTemporaryDir dir;
+        LoggingOptions options;
+        options.logDirectory = dir.path();
+        options.echoToDebugger = false;
+        QVERIFY(Logging::initialize(options));
+        const QString path = Logging::currentLogFilePath();
+        for (int i = 0; i < 100; ++i)
+            qCWarning(lcCore) << "same thing";
+        qCWarning(lcCore) << "another thing";
+        Logging::shutdown();
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray text = f.readAll();
+        QCOMPARE(text.count("same thing"), 3);
+        QVERIFY(text.contains("The last message came 97 more times"));
+        QVERIFY(text.contains("another thing"));
+    }
+
     void formatIncludesSourceLocationForWarnings()
     {
         const QMessageLogContext context("C:/src/Example.cpp", 42, "func", "raf3d.test");

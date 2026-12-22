@@ -20,6 +20,8 @@ under "Show what is sent":
   Windows version, Qt version, graphics device
 - for a Bug Report, the last 20 lines of the log. The home folder is replaced by
   `%USERPROFILE%`; file, project and layer names can remain, and the dialog says so
+- for a Bug Report after a crash, also how the last session ended (reason, place in
+  the program, version, time) and the last 20 lines of its log
 
 The service also sees the sender's IP address, as any web server does. Feedback
 text, names and addresses are never written to the log.

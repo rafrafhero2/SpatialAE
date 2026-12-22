@@ -57,6 +57,37 @@ FocusTools::FocusTools(SceneViewModel &scene, QObject *parent) : QObject(parent)
             refreshView();
     });
     connect(scene.view(), &ViewportController::aspectChanged, this, &FocusTools::refreshView);
+    connect(scene.view()->rigs(), &CameraRigs::depthOfFieldSwitchedOn, this, [this](const QString &id) {
+        m_aids[aidsKey(QStringLiteral("rig:") + id)].plane = true;
+        refresh();
+    });
+    connect(&scene, &SceneViewModel::depthOfFieldSwitchedOn, this, [this](qint64 layer) {
+        m_aids[aidsKey(QStringLiteral("ae:%1").arg(layer))].plane = true;
+        refresh();
+    });
+    refresh();
+}
+
+// --- Viewport aids -------------------------------------------------------------------
+
+QString FocusTools::aidsKey(const QString &camera) const
+{
+    return QStringLiteral("%1#%2/%3").arg(m_scene.projectPath()).arg(m_scene.scene().settings().hostCompId).arg(camera);
+}
+
+QString FocusTools::targetKey() const
+{
+    if (!m_target)
+        return {};
+    return aidsKey(m_target->rigId.isEmpty() ? QStringLiteral("ae:%1").arg(m_target->layerId)
+                                             : QStringLiteral("rig:") + m_target->rigId);
+}
+
+void FocusTools::setAid(bool Aids::*aid, bool on)
+{
+    if (!m_target || m_shown.*aid == on)
+        return; // without a camera there is nothing to show
+    m_aids[targetKey()].*aid = on;
     refresh();
 }
 
@@ -143,6 +174,8 @@ std::optional<FocusTools::Target> FocusTools::findTarget() const
 void FocusTools::refresh()
 {
     m_target = findTarget();
+    const Aids aids = m_aids.value(targetKey());
+    const bool aidsDiffer = std::exchange(m_shown, aids) != aids;
     QVariantMap s;
     const auto put = [&](const char *key, const QVariant &v) { s.insert(QLatin1String(key), v); };
     put("available", m_target.has_value());
@@ -193,7 +226,7 @@ void FocusTools::refresh()
     }
 
     viewport::VertexList lines, fills;
-    if (m_planeShown && m_target)
+    if (planeVisible() && m_target)
         viewport::drawFocus(lines, fills, m_target->pose, m_scene.scene().settings().compFrame(), m_target->lens,
                             m_target->depthOfField);
     if (lines.data != m_lines.data || fills.data != m_fills.data) {
@@ -202,6 +235,8 @@ void FocusTools::refresh()
         emit drawingChanged();
     }
     refreshView();
+    if (aidsDiffer)
+        emit aidsChanged();
 }
 
 void FocusTools::refreshView()
@@ -230,7 +265,7 @@ void FocusTools::refreshView()
         e.insert(QStringLiteral("clipNear"), view.clipNear());
         e.insert(QStringLiteral("clipFar"), view.clipFar());
 
-        if (m_planeShown) {
+        if (planeVisible()) {
             const auto plane = camera::frameAtDepth(m_target->pose, m_scene.scene().settings().compFrame(),
                                                     m_target->lens.focusDistance);
             if (const auto at = projection.project((plane[2] + plane[3]) * 0.5)) {
@@ -258,15 +293,6 @@ void FocusTools::refreshView()
     }
 }
 
-void FocusTools::setPlaneShown(bool on)
-{
-    if (on == m_planeShown)
-        return;
-    m_planeShown = on;
-    refresh();
-    emit planeShownChanged();
-}
-
 void FocusTools::setPickMode(const QString &mode)
 {
     const bool known = mode == QLatin1String("focus") || mode == QLatin1String("from") || mode == QLatin1String("to");
@@ -276,6 +302,7 @@ void FocusTools::setPickMode(const QString &mode)
     if (next == m_pickMode)
         return;
     m_pickMode = next;
+    refresh(); // click to focus shows the plane
     emit pickModeChanged();
 }
 

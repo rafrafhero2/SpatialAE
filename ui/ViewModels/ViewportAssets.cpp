@@ -33,6 +33,7 @@ namespace {
 // One layer can take a while in After Effects (a heavy precomp); AE shows
 // its own progress dialog after 2 s.
 constexpr int kRenderTimeoutMs = 60000;
+constexpr qint64 kMaxCacheBytes = 512LL * 1024 * 1024; // snapshots of all comps on disk
 
 // Where the Bridge writes snapshots: %TEMP%\RAF3D\snapshots. A reply naming
 // any other file is refused, so a bad reply cannot make RAF 3D read (or
@@ -356,6 +357,8 @@ void ViewportAssets::stored(quint64 generation, const QString &compKey, qint64 l
 void ViewportAssets::finishRun()
 {
     m_inFlight = 0;
+    if (const int gone = m_cache.trim(kMaxCacheBytes, m_runComp); gone > 0)
+        qCInfo(lcAssets, "texture cache over its limit: deleted the snapshots of %d older comps", gone);
     QString why;
     if (!m_cache.save(&why))
         qCWarning(lcAssets, "%s", qUtf8Printable(why));

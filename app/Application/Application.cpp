@@ -23,6 +23,7 @@
 #include <QtCore/QEventLoop>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
+#include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QSaveFile>
@@ -204,7 +205,15 @@ void Application::initializeDiagnostics()
     // Failure is logged by Logging itself; the app keeps running without a file.
     Logging::initialize(logging);
 
-    installCrashHandler(QDir(root).filePath(QStringLiteral("crashes")));
+    // Runs with a log folder of their own (tests) keep their crashes there,
+    // out of the user's crash notices.
+    m_crashDirectory = options.logDirectory.isEmpty() ? QDir(root).filePath(QStringLiteral("crashes"))
+                                                      : QDir(options.logDirectory).filePath(QStringLiteral("crashes"));
+    CrashHandlerOptions crash;
+    crash.directory = m_crashDirectory;
+    crash.logFile = Logging::currentLogFilePath();
+    crash.version = QStringLiteral("%1 (%2)").arg(QString::fromUtf8(build::kVersion), QString::fromUtf8(build::kConfiguration));
+    installCrashHandler(crash);
 
     qCInfo(lcApp).noquote() << QStringLiteral("%1 %2 (%3) starting")
                                    .arg(QString::fromUtf8(build::kProductName),
@@ -292,6 +301,9 @@ int Application::exec(int &argc, char **argv)
                        ? m_appViewModel->hostName()
                        : QStringLiteral("connected through the CEP panel (version not known)");
         }});
+    m_appViewModel->checkForCrash(m_crashDirectory);
+    if (const auto &crash = m_appViewModel->lastCrash())
+        m_feedback->setLastCrash(crash->summary(), crash->logFile);
     m_sceneViewModel = std::make_unique<ui::SceneViewModel>(
         m_aeRouter.get(), [this](const QString &status) { m_appViewModel->setStatusMessage(status); });
     // Preferences (Edit > Preferences). The smoke test and other test runs
@@ -456,6 +468,8 @@ bool Application::loadAeCompFile(const QString &path)
                                 QStringLiteral("%1 is not a saved composition").arg(path), error.errorString());
         return false;
     }
+    if (m_commandLine.options.smokeProfile)
+        m_profileComp = doc.object();
     if (!m_sceneViewModel->loadAeComp(doc.object())) {
         m_errorReporter->report(Severity::Error, QStringLiteral("Scene"),
                                 QStringLiteral("Could not show the composition in %1").arg(path),
@@ -494,6 +508,81 @@ void Application::profileInteractions(QQuickWindow *window)
                                        .arg(direct[direct.size() / 2], 0, 'f', 2);
     };
 
+    // Whole frames: the change, bindings, layout, scene graph sync and the
+    // present, one frame per step (vsync included, so 60 Hz shows 16.7 ms).
+    // "over budget" counts frames that took longer than 1.5 screen refreshes.
+    const auto frames = [&](const char *what, int count, const std::function<void(int)> &action) {
+        const double refresh = 1000.0 / std::max(30.0, window->screen() ? window->screen()->refreshRate() : 60.0);
+        QList<double> interval, blocked;
+        QEventLoop loop;
+        const auto connection = QObject::connect(window, &QQuickWindow::frameSwapped, &loop, &QEventLoop::quit,
+                                                 Qt::QueuedConnection);
+        QElapsedTimer clock;
+        clock.start();
+        for (int i = 0; i < count; ++i) {
+            QElapsedTimer direct;
+            direct.start();
+            action(i);
+            blocked << double(direct.nsecsElapsed()) / 1e6;
+            window->update();
+            QTimer::singleShot(2000, &loop, &QEventLoop::quit);
+            loop.exec();
+            interval << double(clock.nsecsElapsed()) / 1e6;
+            clock.restart();
+        }
+        QObject::disconnect(connection);
+        const qsizetype late = std::count_if(interval.cbegin(), interval.cend(), [&](double v) { return v > refresh * 1.5; });
+        std::sort(interval.begin(), interval.end());
+        std::sort(blocked.begin(), blocked.end());
+        qCInfo(lcApp).noquote() << QStringLiteral("profile: %1 frame median %2 ms, 95 % %3 ms, worst %4 ms, late %5 of %6 (change %7 ms)")
+                                       .arg(QLatin1String(what), -28)
+                                       .arg(interval[interval.size() / 2], 0, 'f', 1)
+                                       .arg(interval[interval.size() * 95 / 100], 0, 'f', 1)
+                                       .arg(interval.back(), 0, 'f', 1)
+                                       .arg(late)
+                                       .arg(count)
+                                       .arg(blocked[blocked.size() / 2], 0, 'f', 2);
+    };
+    frames("idle", 30, [](int) {});
+    frames("orbit", 90, [&](int) { scene.view()->orbit(4, 1); });
+    frames("pan and zoom", 60, [&](int i) {
+        scene.view()->pan(3, 2);
+        scene.view()->dolly(i % 20 < 10 ? 0.2 : -0.2);
+    });
+    frames("scrub", 60, [&](int i) { scene.setTime(scene.scene().settings().duration * i / 60.0); });
+    scene.goToReadTime();
+    if (const auto ids = scene.scene().depthFirstOrder(); !ids.isEmpty()) {
+        const qint64 last = static_cast<qint64>(ids.last().value);
+        const qint64 layer = scene.scene().object(ids.last())->sync.hostLayerId;
+        scene.select(last);
+        const auto object = [&] { return static_cast<qint64>(scene.objectForLayer(layer).value); };
+        measure("edit a value", 10, [&](int i) {
+            scene.setComponent(object(), QStringLiteral("opacity"), -1, 0, 20.0 + i);
+        });
+        measure("undo", 10, [&](int) { scene.undoEdit(); });
+        scene.beginScrub({object()}, QStringLiteral("position"), -1, 0);
+        frames("drag a value", 40, [&](int i) { scene.scrubBy(i * 3.0); });
+        scene.endScrub(0.0);
+        scene.discardEdits();
+    }
+    measure("select all", 5, [&](int) { scene.clearSelection(); scene.selectAll(); });
+    scene.clearSelection();
+    if (!m_profileComp.isEmpty()) {
+        // What a change in After Effects costs: one layer differs each time.
+        QList<QJsonObject> reads;
+        for (int i = 0; i < 6; ++i) {
+            QJsonObject read = m_profileComp;
+            QJsonArray layers = read.value(QStringLiteral("layers")).toArray();
+            QJsonObject l = layers.last().toObject();
+            l.insert(QStringLiteral("name"), QStringLiteral("Changed %1").arg(i));
+            layers.replace(layers.size() - 1, l);
+            read.insert(QStringLiteral("layers"), layers);
+            reads << read;
+        }
+        measure("sync: one layer changed", 6, [&](int i) { scene.loadAeComp(reads[i]); });
+        scene.loadAeComp(m_profileComp);
+    }
+
     const QString rig = scene.view()->newRig(QStringLiteral("orbit"));
     const QString other = scene.view()->newRig(QStringLiteral("free"));
     const double duration = scene.scene().settings().duration;
@@ -519,7 +608,7 @@ void Application::profileInteractions(QQuickWindow *window)
     measure("Ctrl+click", 20, [&](int i) { scene.clickItem(items[(i * 3) % n], QStringLiteral("toggle"), {}); });
     measure("Shift+click, half the comp", 10, [&](int i) {
         scene.clickItem(items[0], QStringLiteral("replace"), {});
-        scene.clickItem(items[n / 2 + i % 5], QStringLiteral("range"), items);
+        scene.clickItem(items[(n / 2 + i % 5) % n], QStringLiteral("range"), items);
     });
     measure("pick in the viewport", 20, [&](int i) {
         scene.view()->pickAt(300 + i * 20, 200 + i * 5, ui::SceneViewModel::Replace);
@@ -562,11 +651,12 @@ void Application::profileInteractions(QQuickWindow *window)
     measure("rig value drag", 40, [&](int i) {
         rigs.setRigValue(rig, QStringLiteral("distance"), 1500.0 + i * 5);
     });
-    measure("delete a rig and undo", 5, [&](int) {
-        rigs.setSelectedRig(other);
-        scene.deleteSelected();
-        scene.undoEdit();
-    });
+    for (int i = 0; i < 4; ++i) {
+        measure("open the rig panel", 1, [&](int) { rigs.setSelectedRig(i % 2 ? rig : other); });
+        measure("delete a rig", 1, [&](int) { scene.deleteSelected(); });
+        measure("undo deleting it", 1, [&](int) { scene.undoEdit(); });
+        measure("leave the rig", 1, [&](int) { scene.clearSelection(); });
+    }
 }
 
 // The textured view in the real renderer: nothing in Cards mode, then each

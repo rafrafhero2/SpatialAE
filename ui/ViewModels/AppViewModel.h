@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Diagnostics/CrashReports.h"
 #include "Diagnostics/ErrorReporter.h"
 
 #include <QtCore/QObject>
@@ -44,6 +45,9 @@ class AppViewModel final : public QObject
     Q_PROPERTY(QString cepDetail READ cepDetail NOTIFY cepChanged)
     Q_PROPERTY(bool hostTestRunning READ hostTestRunning NOTIFY hostTestRunningChanged)
     Q_PROPERTY(int errorCount READ errorCount NOTIFY errorCountChanged)
+    // The last session crashed and the user has not seen this yet: what to
+    // tell them. Empty otherwise.
+    Q_PROPERTY(QString crashNotice READ crashNotice NOTIFY crashNoticeChanged)
 
 public:
     // `aeLink` (the native Bridge) and `cepLink` (the CEP panel) may be null.
@@ -67,10 +71,17 @@ public:
     [[nodiscard]] bool hostTestRunning() const { return m_hostTestRunning; }
     [[nodiscard]] int errorCount() const { return m_errorCount; }
 
+    [[nodiscard]] QString crashNotice() const;
+    // Looks for a crash report of an earlier session in `directory`.
+    void checkForCrash(const QString &directory);
+    [[nodiscard]] const std::optional<diagnostics::CrashReport> &lastCrash() const { return m_crash; }
+
     void setStatusMessage(const QString &message);
 
     // Called from QML when presentation code hits a problem it cannot handle.
     Q_INVOKABLE void reportUiError(const QString &message, const QString &details = {});
+    // The user saw the crash notice: it does not come back.
+    Q_INVOKABLE void dismissCrashNotice();
     // Opens the folder containing the current log file in Explorer.
     Q_INVOKABLE bool openLogFolder();
     // Raises a deliberate error so the reporting path can be verified by hand.
@@ -89,6 +100,7 @@ signals:
     void hostTestRunningChanged();
     void cepChanged();
     void errorCountChanged();
+    void crashNoticeChanged();
     // Emitted for Warning and worse, for transient presentation (toasts).
     void errorRaised(int severity, const QString &source, const QString &message);
 
@@ -102,6 +114,9 @@ private:
     QString m_logFilePath;
     QString m_statusMessage;
     int m_errorCount = 0;
+    QString m_crashDirectory;
+    std::optional<diagnostics::CrashReport> m_crash;
+    bool m_crashSeen = false;
     bool m_diagnosticsEnabled = false;
 };
 

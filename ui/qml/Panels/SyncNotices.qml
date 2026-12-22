@@ -75,6 +75,19 @@ Column {
         }
     }
 
+    // RAF 3D's own files: what is not saved, or could not be read.
+    Repeater {
+        model: [root.sceneModel.recoveryProblem, root.sceneModel.nativeProblem,
+                root.sceneModel.view.rigs.storageProblem].filter(text => text.length > 0)
+        delegate: Notice {
+            id: storageNotice
+            required property string modelData
+            NoticeText {
+                text: storageNotice.modelData
+            }
+        }
+    }
+
     // The pending edits' comp cannot be reached.
     Notice {
         visible: root.sceneModel.staleReason.length > 0

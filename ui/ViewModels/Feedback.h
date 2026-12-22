@@ -60,6 +60,13 @@ public:
     // The graphics device, once the window has one.
     void setGraphics(const QString &name) { m_graphics = name; }
     void setTimeout(int ms) { m_timeoutMs = ms; }
+    // The last session crashed: a bug report says how, and has the end of
+    // that session's log as well.
+    void setLastCrash(const QString &summary, const QString &logFile)
+    {
+        m_crash = summary;
+        m_crashLog = logFile;
+    }
 
     // `category`: "bug" (adds the end of the log), "idea" or "question".
     Q_INVOKABLE void refreshDiagnostics(const QString &category);
@@ -86,6 +93,7 @@ private:
     Environment m_environment;
     QUrl m_endpoint;
     QString m_graphics;
+    QString m_crash, m_crashLog;
     QString m_diagnostics;
     QString m_status = QStringLiteral("idle");
     QString m_error;

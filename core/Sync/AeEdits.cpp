@@ -509,6 +509,7 @@ void AeEditSession::setBase(AeCompSnapshot snapshot)
     const QList<AeLayer> native = sameComp ? nativeLayers() : QList<AeLayer>();
     const QMap<qint64, QStringList> tags = sameComp ? m_state.tags : QMap<qint64, QStringList>();
     m_base = std::move(snapshot);
+    indexBase();
     m_hasBase = true;
     m_state = {};
     m_state.tags = tags;
@@ -535,7 +536,24 @@ const AeLayer *AeEditSession::layer(qint64 id) const
                 return &l;
         return nullptr;
     }
-    return findLayer(m_base, id);
+    return baseLayer(id);
+}
+
+void AeEditSession::indexBase()
+{
+    m_baseIndex.clear();
+    m_baseIndex.reserve(m_base.layers.size());
+    for (qsizetype i = 0; i < m_base.layers.size(); ++i)
+        m_baseIndex.insert(m_base.layers[i].id, i);
+}
+
+const AeLayer *AeEditSession::baseLayer(qint64 id) const
+{
+    const auto it = m_baseIndex.constFind(id);
+    if (it == m_baseIndex.cend())
+        return nullptr;
+    Q_ASSERT(*it < m_base.layers.size() && m_base.layers[*it].id == id); // indexBase() after every change
+    return *it < m_base.layers.size() && m_base.layers[*it].id == id ? &m_base.layers[*it] : findLayer(m_base, id);
 }
 
 namespace {
@@ -733,7 +751,7 @@ QString AeEditSession::setNativeTags(qint64 id, const QStringList &tags)
             return QStringLiteral("invalid native layer tag \"%1\"").arg(t);
     if (!m_state.native.contains(id)) {
         // An After Effects layer: RAF 3D's tags are kept beside it.
-        if (id <= 0 || !findLayer(m_base, id) || m_state.deleted.contains(id))
+        if (id <= 0 || !baseLayer(id) || m_state.deleted.contains(id))
             return QStringLiteral("layer %1 is not in this composition").arg(id);
         if (m_state.tags.value(id) == tags)
             return {};
@@ -1036,11 +1054,11 @@ QString AeEditSession::whyNotEditable(const AeTarget &t) const
         return why;
     const AeLayer &l = *layer(t.layerId);
     const AeProperty &p = aeLayerProperty(l, t.property);
-    const QString label = aeEditPropertyLabel(t.property, l, t.dimension);
+    const auto label = [&] { return aeEditPropertyLabel(t.property, l, t.dimension); };
     if (!p.present)
-        return QStringLiteral("\"%1\" has no %2").arg(l.displayName(), label);
+        return QStringLiteral("\"%1\" has no %2").arg(l.displayName(), label());
     if (!l.is3D && !l.isCamera() && !l.isLight() && !flatProperty(t.property))
-        return QStringLiteral("%1 has no effect on a 2D layer").arg(label);
+        return QStringLiteral("%1 has no effect on a 2D layer").arg(label());
     if ((l.isCamera() || l.isLight()) && t.property == AeEditProperty::Opacity)
         return QStringLiteral("cameras and lights have no Opacity");
     // AE reports these streams on cameras and lights but does not use them
@@ -1052,9 +1070,9 @@ QString AeEditSession::whyNotEditable(const AeTarget &t) const
     if (t.dimension < 0 && p.separated)
         return QStringLiteral("Position has separated dimensions: edit X, Y and Z Position");
     if (t.dimension >= 0 && (!p.separated || t.dimension >= p.dimensions.size()))
-        return QStringLiteral("%1 does not have separated dimensions").arg(label);
+        return QStringLiteral("%1 does not have separated dimensions").arg(label());
     if (expressionOn(p, t.dimension))
-        return QStringLiteral("%1 is driven by an enabled expression; RAF 3D does not write under it").arg(label);
+        return QStringLiteral("%1 is driven by an enabled expression; RAF 3D does not write under it").arg(label());
     return {};
 }
 
@@ -1206,6 +1224,13 @@ void AeEditSession::endGroup()
     m_groupPushed = false;
 }
 
+AeEditSession::State AeEditSession::stateToChange()
+{
+    // Inside a group whose undo step exists, nothing else needs the current
+    // state: handing it over keeps an edit of many layers linear.
+    return m_groupOpen && m_groupPushed ? std::move(m_state) : m_state;
+}
+
 void AeEditSession::commit(State next)
 {
     if (m_groupOpen && m_groupPushed) {
@@ -1237,13 +1262,15 @@ QString AeEditSession::setValue(const AeTarget &t, const QList<double> &value)
             return QStringLiteral("this read has no exact current time; read the composition again");
         return setKey(t, *at, value);
     }
-    State next = m_state;
-    if (sameValues(value, baseValue(t), wraps(t.property)))
+    const bool asRead = sameValues(value, baseValue(t), wraps(t.property));
+    const auto pending = m_state.values.constFind(t);
+    if (asRead ? pending == m_state.values.cend() : pending != m_state.values.cend() && *pending == value)
+        return {};
+    State next = stateToChange();
+    if (asRead)
         next.values.remove(t);
     else
         next.values.insert(t, value);
-    if (next.values.value(t) == m_state.values.value(t) && next.values.contains(t) == m_state.values.contains(t))
-        return {};
     commit(std::move(next));
     m_conflicts.remove(t); // a new value for it: the user has seen AE's
     return {};
@@ -1258,11 +1285,12 @@ QString AeEditSession::setKey(const AeTarget &t, AeTime time, const QList<double
         return why;
     if (time.scale <= 0 || time.seconds() < 0.0 || time.seconds() > m_base.comp.duration + 1e-9)
         return QStringLiteral("%1 is outside the composition").arg(timeLabel(time));
-    State next = m_state;
+    const QList<AeKeyframe> baseKeys = baseKeyframes(t);
+    State next = stateToChange();
     auto &edits = next.keys[t];
     AeKeyEdit e = edits.value(time);
     e.remove = false;
-    const AeKeyframe *base = keyAt(baseKeyframes(t), time);
+    const AeKeyframe *base = keyAt(baseKeys, time);
     if (base && sameValues(base->value, value, wraps(t.property)))
         e.value.reset();
     else
@@ -1783,6 +1811,7 @@ int AeEditSession::editCount() const
     if (!m_state.native.isEmpty()) {
         AeEditSession view;
         view.m_base = m_base;
+        view.m_baseIndex = m_baseIndex;
         view.m_hasBase = m_hasBase;
         view.m_state = withoutNative();
         return view.editCount();
@@ -1922,15 +1951,27 @@ AeCompSnapshot AeEditSession::preview() const
         for (qsizetype i = 0; i < snap.layers.size(); ++i)
             snap.layers[i].index = static_cast<int>(i);
     }
+    QHash<qint64, qsizetype> at;
+    const auto indexLayers = [&] {
+        at.clear();
+        at.reserve(snap.layers.size());
+        for (qsizetype i = 0; i < snap.layers.size(); ++i)
+            at.insert(snap.layers[i].id, i);
+    };
+    indexLayers();
+    const auto find = [&](qint64 id) -> AeLayer * {
+        const auto it = at.constFind(id);
+        return it == at.cend() ? nullptr : &snap.layers[*it];
+    };
     // RAF 3D's tags of After Effects layers (rigs committed to AE).
     for (auto it = m_state.tags.cbegin(); it != m_state.tags.cend(); ++it)
-        if (AeLayer *l = findLayer(snap, it.key())) {
+        if (AeLayer *l = find(it.key())) {
             l->flags.removeIf([](const QString &f) { return f.startsWith(QLatin1String(kNativeTagPrefix)); });
             l->flags << it.value();
         }
     QSet<qint64> changed;
     for (auto it = m_state.values.cbegin(); it != m_state.values.cend(); ++it) {
-        AeLayer *l = findLayer(snap, it.key().layerId);
+        AeLayer *l = find(it.key().layerId);
         if (!l)
             continue;
         AeProperty &p = aeLayerProperty(*l, it.key().property);
@@ -1952,7 +1993,7 @@ AeCompSnapshot AeEditSession::preview() const
             changed.insert(l->id);
     }
     for (auto it = m_state.keys.cbegin(); it != m_state.keys.cend(); ++it) {
-        AeLayer *l = findLayer(snap, it.key().layerId);
+        AeLayer *l = find(it.key().layerId);
         if (!l)
             continue;
         AeProperty &p = aeLayerProperty(*l, it.key().property);
@@ -2001,25 +2042,26 @@ AeCompSnapshot AeEditSession::preview() const
             changed.insert(l->id);
     }
     for (auto it = m_state.parents.cbegin(); it != m_state.parents.cend(); ++it)
-        if (AeLayer *l = findLayer(snap, it.key())) {
+        if (AeLayer *l = find(it.key())) {
             l->parentId = it.value();
             changed.insert(l->id);
         }
     // Layer settings: they do not move anything (the video switch only hides).
     for (auto it = m_state.names.cbegin(); it != m_state.names.cend(); ++it)
-        if (AeLayer *l = findLayer(snap, it.key()))
+        if (AeLayer *l = find(it.key()))
             l->name = it.value();
     for (auto it = m_state.video.cbegin(); it != m_state.video.cend(); ++it)
-        if (AeLayer *l = findLayer(snap, it.key()))
+        if (AeLayer *l = find(it.key()))
             setSwitchOf(*l, AeLayerSwitch::Video, it.value());
     for (auto it = m_state.locks.cbegin(); it != m_state.locks.cend(); ++it)
-        if (AeLayer *l = findLayer(snap, it.key()))
+        if (AeLayer *l = find(it.key()))
             setSwitchOf(*l, AeLayerSwitch::Locked, it.value());
     if (!m_state.order.isEmpty() && m_state.order.size() == snap.layers.size()) {
         for (AeLayer &l : snap.layers)
             l.index = static_cast<int>(m_state.order.indexOf(l.id));
         std::stable_sort(snap.layers.begin(), snap.layers.end(),
                          [](const AeLayer &a, const AeLayer &b) { return a.index < b.index; });
+        indexLayers();
     }
     // AE's matrices describe the comp before the edits: drop them for every
     // layer that moves (changed itself or below a changed layer).
@@ -2030,7 +2072,7 @@ AeCompSnapshot AeEditSession::preview() const
                 l.toWorld.reset();
                 break;
             }
-            const AeLayer *al = findLayer(snap, a);
+            const AeLayer *al = find(a);
             a = al ? al->parentId : 0;
         }
     }
@@ -2359,7 +2401,7 @@ AeVerification AeEditSession::verify(const AeCompSnapshot &afterRead, const QHas
         }
         int deletedAbove = 0;
         for (const qint64 id : m_state.deleted)
-            if (const AeLayer *d = findLayer(m_base, id); d && d->index < b.index)
+            if (const AeLayer *d = baseLayer(id); d && d->index < b.index)
                 ++deletedAbove;
         if (m_state.order.isEmpty() && a->index != b.index - deletedAbove)
             v.unexpected << name + QStringLiteral(" moved in the layer stack");
@@ -2438,8 +2480,10 @@ AeRebaseResult AeEditSession::rebase(const AeCompSnapshot &newBase)
     AeCompSnapshot withNew = newBase;
     addCreatedTo(withNew);
     addCreatedTo(m_base);
+    indexBase();
     AeRebaseResult r = rebaseImpl(withNew);
     stripCreated(m_base);
+    indexBase();
     return r;
 }
 
@@ -2453,7 +2497,7 @@ AeRebaseResult AeEditSession::rebaseImpl(const AeCompSnapshot &newBase)
         return r;
     }
     const auto changed = [&](const AeTarget &t) {
-        const AeLayer *o = findLayer(m_base, t.layerId);
+        const AeLayer *o = baseLayer(t.layerId);
         const AeLayer *n = findLayer(newBase, t.layerId);
         if (!o || !n)
             return true;
@@ -2461,17 +2505,17 @@ AeRebaseResult AeEditSession::rebaseImpl(const AeCompSnapshot &newBase)
                                   t.dimension);
     };
     const auto lockedNow = [&](qint64 id) {
-        const AeLayer *o = findLayer(m_base, id);
+        const AeLayer *o = baseLayer(id);
         const AeLayer *n = findLayer(newBase, id);
         return n && n->locked && !(o && o->locked);
     };
     const auto parentMoved = [&](qint64 id) {
-        const AeLayer *o = findLayer(m_base, id);
+        const AeLayer *o = baseLayer(id);
         const AeLayer *n = findLayer(newBase, id);
         return !o || !n || o->parentId != n->parentId;
     };
     const auto settingChanged = [&](qint64 id, AeLayerSetting setting) {
-        const AeLayer *o = findLayer(m_base, id);
+        const AeLayer *o = baseLayer(id);
         const AeLayer *n = findLayer(newBase, id);
         if (!o || !n)
             return true;
@@ -2566,7 +2610,7 @@ AeRebaseResult AeEditSession::rebaseImpl(const AeCompSnapshot &newBase)
 
     // 2. Static values.
     for (const AeTarget &t : next.values.keys()) {
-        const AeLayer *o = findLayer(m_base, t.layerId);
+        const AeLayer *o = baseLayer(t.layerId);
         const AeLayer *n = findLayer(newBase, t.layerId);
         if (changed(t)) {
             const AeProperty &np = aeLayerProperty(*n, t.property);
@@ -2586,7 +2630,7 @@ AeRebaseResult AeEditSession::rebaseImpl(const AeCompSnapshot &newBase)
     }
     // 3. Keyframes.
     for (const AeTarget &t : next.keys.keys()) {
-        const AeLayer *o = findLayer(m_base, t.layerId);
+        const AeLayer *o = baseLayer(t.layerId);
         const AeLayer *n = findLayer(newBase, t.layerId);
         if (changed(t)) {
             const AeProperty &np = aeLayerProperty(*n, t.property);
@@ -2609,7 +2653,7 @@ AeRebaseResult AeEditSession::rebaseImpl(const AeCompSnapshot &newBase)
     // 4. Parents.
     for (auto it = next.parents.begin(); it != next.parents.end();) {
         const qint64 id = it.key();
-        const AeLayer *o = findLayer(m_base, id);
+        const AeLayer *o = baseLayer(id);
         const AeLayer *n = findLayer(newBase, id);
         if (o->parentId != n->parentId) {
             if (n->parentId == it.value()) {
@@ -2626,7 +2670,7 @@ AeRebaseResult AeEditSession::rebaseImpl(const AeCompSnapshot &newBase)
         } else if (next.parentModes.value(id) == AeParentMode::KeepPosition) {
             // Keep-position values were computed from the old placement of
             // the layer and its new parent: they hold only if neither moved.
-            const AeLayer *op = it.value() ? findLayer(m_base, it.value()) : nullptr;
+            const AeLayer *op = it.value() ? baseLayer(it.value()) : nullptr;
             const AeLayer *nnp = it.value() ? findLayer(newBase, it.value()) : nullptr;
             const auto sameMatrix = [](const AeLayer *a, const AeLayer *b) {
                 if (!a || !b)
@@ -2700,6 +2744,7 @@ AeRebaseResult AeEditSession::rebaseImpl(const AeCompSnapshot &newBase)
     }
 
     m_base = newBase;
+    indexBase();
     m_state = std::move(next);
     if (r.undoCleared) {
         m_undo.clear();

@@ -272,6 +272,37 @@ private slots:
         QVERIFY(!why.isEmpty());
     }
 
+    // Over the limit the comps not refreshed for longest go, never the shown one.
+    void cacheStaysUnderItsLimit()
+    {
+        QTemporaryDir dir;
+        TextureCache cache;
+        QVERIFY(cache.open(dir.path()));
+        QStringList comps;
+        for (int i = 0; i < 4; ++i) { // the first is the oldest
+            const QString comp = TextureCache::compKey(QStringLiteral("C:/Work/Shots.aep"), i + 1);
+            comps << comp;
+            scene::LayerTexture t;
+            t.file = cache.newFilePath(comp, 5);
+            t.right = t.bottom = 10;
+            t.pixelWidth = t.pixelHeight = 10;
+            QFile f(t.file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray(1000, 'x'));
+            f.flush();
+            QVERIFY(f.setFileTime(QDateTime::currentDateTime().addDays(i - 10), QFileDevice::FileModificationTime));
+            f.close();
+            QVERIFY(cache.put(comp, 5, t));
+        }
+        QCOMPARE(cache.trim(4000, comps[0]), 0);
+        QCOMPARE(cache.trim(2500, comps[0]), 2);
+        QVERIFY(cache.hasComp(comps[0]) && cache.hasComp(comps[3]));
+        QVERIFY(!cache.hasComp(comps[1]) && !cache.hasComp(comps[2]));
+        QVERIFY(!QDir(dir.filePath(comps[1])).exists());
+        QCOMPARE(cache.trim(0, comps[0]), 1); // the kept one stays, whatever its size
+        QVERIFY(cache.hasComp(comps[0]));
+    }
+
     void cacheOnlyTouchesItsOwnFolder()
     {
         QTemporaryDir dir;

@@ -27,6 +27,8 @@ namespace {
 
 constexpr auto kLogFilePrefix = "raf3d-";
 constexpr auto kLogFileSuffix = ".log";
+constexpr auto kEarlierSuffix = "-earlier.log";
+constexpr int kRepeatsWritten = 3;
 
 struct LoggingState
 {
@@ -35,6 +37,11 @@ struct LoggingState
     LoggingOptions options;
     QtMessageHandler previousHandler = nullptr;
     bool installed = false;
+    void (*fatalHandler)(const char *) = nullptr;
+    // Repeated messages: the last one, and how often it came in a row.
+    QString lastMessage;
+    QByteArray lastCategory;
+    int repeats = 0;
 };
 
 LoggingState &state()
@@ -60,10 +67,30 @@ const char *typeTag(QtMsgType type)
     return "?";
 }
 
+// The file reached its size: keep it as the earlier part and start again
+// under the same name (others hold that path).
+void startOver(LoggingState &s)
+{
+    const QString path = s.file->fileName();
+    s.file->close();
+    QString earlier = path;
+    earlier.chop(qstrlen(kLogFileSuffix));
+    earlier += QLatin1String(kEarlierSuffix);
+    QFile::remove(earlier);
+    // When it cannot be moved it is emptied: a full disk helps nobody.
+    const bool moved = QFile::rename(path, earlier);
+    if (!s.file->open(QIODevice::WriteOnly | (moved ? QIODevice::Append : QIODevice::Truncate) | QIODevice::Text))
+        s.file.reset();
+}
+
 void writeToSinks(LoggingState &s, QtMsgType type, const QString &line)
 {
     const QByteArray utf8 = line.toUtf8() + '\n';
 
+    if (s.file && s.file->isOpen()) {
+        if (s.options.maxFileBytes > 0 && s.file->size() + utf8.size() > s.options.maxFileBytes)
+            startOver(s);
+    }
     if (s.file && s.file->isOpen()) {
         s.file->write(utf8);
         // Flush everything but debug lines at once: the log must be
@@ -86,6 +113,19 @@ void writeToSinks(LoggingState &s, QtMsgType type, const QString &line)
 #endif
 }
 
+// How often the last message came again after it stopped being written.
+void writeRepeats(LoggingState &s)
+{
+    if (s.repeats >= kRepeatsWritten) {
+        static const QMessageLogContext here(nullptr, 0, nullptr, "raf3d.app");
+        writeToSinks(s, QtInfoMsg,
+                     Logging::formatMessage(QtInfoMsg, here,
+                                            QStringLiteral("The last message came %1 more times")
+                                                .arg(s.repeats - kRepeatsWritten + 1)));
+    }
+    s.repeats = 0;
+}
+
 void messageHandler(QtMsgType type, const QMessageLogContext &context, const QString &message)
 {
     const QString line = Logging::formatMessage(type, context, message);
@@ -93,10 +133,21 @@ void messageHandler(QtMsgType type, const QMessageLogContext &context, const QSt
     LoggingState &s = state();
     {
         QMutexLocker lock(&s.mutex);
+        const char *category = context.category ? context.category : "default";
+        if (message == s.lastMessage && s.lastCategory == category && type != QtFatalMsg) {
+            if (++s.repeats >= kRepeatsWritten)
+                return;
+        } else {
+            writeRepeats(s);
+            s.lastMessage = message;
+            s.lastCategory = category;
+        }
         writeToSinks(s, type, line);
         if (type == QtFatalMsg && s.file)
             s.file->flush();
     }
+    if (type == QtFatalMsg && s.fatalHandler)
+        s.fatalHandler(message.toUtf8().constData());
     // For QtFatalMsg, Qt aborts the process after the handler returns.
 }
 
@@ -206,10 +257,19 @@ void Logging::shutdown()
         s.previousHandler = nullptr;
         s.installed = false;
     }
+    writeRepeats(s);
+    s.lastMessage.clear();
     if (s.file) {
         s.file->flush();
         s.file.reset();
     }
+}
+
+void Logging::setFatalHandler(void (*handler)(const char *))
+{
+    LoggingState &s = state();
+    QMutexLocker lock(&s.mutex);
+    s.fatalHandler = handler;
 }
 
 QString Logging::currentLogFilePath()

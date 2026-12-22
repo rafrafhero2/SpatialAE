@@ -269,7 +269,8 @@ AeMergeResult mergeLayerRead(const AeCompSnapshot &known, const AeCompState &sta
             return out;
         }
         QJsonObject record = l->record;
-        record.insert(QStringLiteral("index"), static_cast<double>(i));
+        if (l->index != i) // writing would copy the record
+            record.insert(QStringLiteral("index"), static_cast<double>(i));
         layers.append(record);
     }
     out.data = QJsonObject{{QStringLiteral("comp"), comp}, {QStringLiteral("layers"), layers}};

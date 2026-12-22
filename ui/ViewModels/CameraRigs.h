@@ -59,6 +59,8 @@ class CameraRigs final : public QObject
     Q_PROPERTY(QStringList selectedRigs READ selectedRigs NOTIFY selectedRigChanged)
     // Why the saved rigs or bookmarks could not all be read, or empty.
     Q_PROPERTY(QString loadProblem READ loadProblem NOTIFY rigsChanged)
+    // Why the stored rigs were not read, or are not being saved; empty: fine.
+    Q_PROPERTY(QString storageProblem READ storageProblem NOTIFY storageProblemChanged)
 
 public:
     explicit CameraRigs(SceneViewModel &scene, QObject *parent = nullptr);
@@ -68,6 +70,7 @@ public:
     [[nodiscard]] QVariantList bookmarks() const;
     [[nodiscard]] QVariantList targetChoices() const;
     [[nodiscard]] QString loadProblem() const { return m_loadProblem; }
+    [[nodiscard]] QString storageProblem() const { return m_saveProblem.isEmpty() ? m_loadProblem : m_saveProblem; }
 
     // Everything about one rig, for its panel: id, name, mode, position
     // [x, y, z], pan, tilt, roll, lookAt, targetLayerId, targetPoint [x, y,
@@ -273,6 +276,9 @@ public:
 
 signals:
     void rigsChanged();
+    void storageProblemChanged();
+    // The user switched it on (not a preset, undo or a sync).
+    void depthOfFieldSwitchedOn(const QString &id);
     void bookmarksChanged();
     void targetChoicesChanged();
     void rigChanged(const QString &id); // a rig's values
@@ -320,6 +326,7 @@ private:
     QString m_storagePath;
     QString m_comp;
     QString m_loadProblem;
+    QString m_saveProblem;
     QTimer m_saveTimer;
     struct UndoStep
     {

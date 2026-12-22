@@ -22,6 +22,10 @@ struct LoggingOptions
     QString logDirectory;
     // Number of log files to keep, including the new one. Older files are deleted.
     int maxLogFiles = 10;
+    // Size of one log file. A session that writes more moves the file to
+    // "<name>-earlier.log" (replacing the one before) and starts it again:
+    // no session keeps more than twice this.
+    qint64 maxFileBytes = 8 * 1024 * 1024;
     // Enable raf3d.* debug messages.
     bool verbose = false;
     // Mirror messages to stderr (useful for console runs and tests).
@@ -32,6 +36,9 @@ struct LoggingOptions
 
 // Process-wide logging setup. Installs a Qt message handler that writes every
 // qDebug/qInfo/qWarning/qCritical/qFatal message to a timestamped log file.
+//
+// The same message many times in a row (a binding that fails every frame) is
+// written three times, then counted.
 //
 // Thread safe: messages may be emitted from any thread.
 class Logging
@@ -46,6 +53,10 @@ public:
 
     // Absolute path of the active log file, or an empty string if none.
     static QString currentLogFilePath();
+
+    // Called with the message of a fatal error (qFatal, failed assertion),
+    // after it was logged and before Qt ends the process.
+    static void setFatalHandler(void (*handler)(const char *message));
 
     // Formats one log line. Exposed for testing.
     static QString formatMessage(QtMsgType type, const QMessageLogContext &context,

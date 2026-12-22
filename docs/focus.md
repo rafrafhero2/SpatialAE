@@ -83,8 +83,16 @@ and Graph Editor.
 
 `FocusAssist.qml` and `focusassist.frag` colour the finished picture from its
 depth image. Depth is measured from the focused camera, so the aids also work in
-free and orthographic views. They are saved viewport settings and never reach
-After Effects.
+free and orthographic views. They never reach After Effects.
+
+Every camera and rig has its own switches, all **off** until you turn them on, so a
+new rig starts with a clean view. They last until RAF 3D closes. Opening the Focus
+panel switches nothing on. Two things show the plane besides its own switch:
+
+- Switching Depth of Field on in RAF 3D turns that camera's plane on; it can be turned
+  off again on its own. A camera that already has Depth of Field on, an undo or a sync
+  does not. Peaking and the blur map only follow their own switches.
+- Click to Focus shows the plane while it is active.
 
 ## Code
 

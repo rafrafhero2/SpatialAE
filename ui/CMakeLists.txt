@@ -11,6 +11,7 @@ set(RAF3D_QML_FILES
     qml/Components/PanelFrame.qml
     qml/Components/ToolbarButton.qml
     qml/Components/EmptyState.qml
+    qml/Components/CrashNotice.qml
     qml/Components/ErrorToast.qml
     qml/Components/NumberField.qml
     qml/Components/RotationField.qml
