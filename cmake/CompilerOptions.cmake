@@ -32,6 +32,9 @@ target_compile_definitions(spatialae_compile_options INTERFACE
     UNICODE
     _UNICODE
     NOMINMAX
+    # std::mutex from this toolset crashes with an older msvcp140.dll. The
+    # plug-in uses the one After Effects has loaded, whatever its version.
+    _DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR
     WIN32_LEAN_AND_MEAN
     # Avoid implicit, lossy QString conversions.
     QT_NO_CAST_FROM_ASCII

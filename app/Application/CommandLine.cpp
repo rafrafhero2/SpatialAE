@@ -23,6 +23,8 @@ struct ParserOptions
                               QStringLiteral("directory")};
     QCommandLineOption noAeLink{QStringList{QStringLiteral("no-ae-link")},
                                 QStringLiteral("Do not connect to After Effects.")};
+    QCommandLineOption checkForUpdates{QStringList{QStringLiteral("check-for-updates")},
+                                       QStringLiteral("Look for a newer version at once and show the result.")};
     QCommandLineOption aeLinkTest{
         QStringList{QStringLiteral("ae-link-test")},
         QStringLiteral("Exchange test messages with a running After Effects, report and exit.")};
@@ -69,7 +71,7 @@ void configure(QCommandLineParser &parser, const ParserOptions &o)
         QStringLiteral("SpatialAe - native 3D editor for After Effects workflows"));
     parser.addOptions({o.verbose, o.logStderr, o.smokeTest, o.logDir, o.noAeLink, o.aeLinkTest, o.aeLinkSoak,
                        o.aeWriteTest, o.aeCepTest, o.aeComp, o.saveAeComp, o.smokeScreenshot, o.smokeLayer, o.smokeModel, o.smokeProfile,
-                       o.dataDir});
+                       o.dataDir, o.checkForUpdates});
 }
 
 } // namespace
@@ -99,6 +101,7 @@ CommandLineResult parseCommandLine(const QStringList &arguments)
     result.options.smokeTest = parser.isSet(o.smokeTest);
     result.options.logDirectory = parser.value(o.logDir);
     result.options.noAeLink = parser.isSet(o.noAeLink);
+    result.options.checkForUpdates = parser.isSet(o.checkForUpdates);
     result.options.aeLinkTest = parser.isSet(o.aeLinkTest);
     result.options.aeWriteTest = parser.isSet(o.aeWriteTest);
     result.options.aeCepTest = parser.isSet(o.aeCepTest);

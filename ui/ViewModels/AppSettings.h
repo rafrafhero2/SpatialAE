@@ -28,6 +28,8 @@ class AppSettings final : public QObject
 
     // General
     // Live sync with After Effects when SpatialAe starts (and as last set).
+    // Look for a newer version when SpatialAe starts.
+    Q_PROPERTY(bool checkForUpdates READ checkForUpdates WRITE setCheckForUpdates NOTIFY changed)
     Q_PROPERTY(bool liveSync READ liveSync WRITE setLiveSync NOTIFY changed)
     // Parenting (Inspector, Scene panel drops): keep the layer where it is
     // (AE's pick whip) or keep its values.
@@ -53,6 +55,8 @@ public:
     explicit AppSettings(const QString &filePath, QObject *parent = nullptr);
     ~AppSettings() override;
 
+    [[nodiscard]] bool checkForUpdates() const { return m_checkForUpdates; }
+    void setCheckForUpdates(bool on);
     [[nodiscard]] bool liveSync() const { return m_liveSync; }
     void setLiveSync(bool on);
     [[nodiscard]] bool parentKeepsPosition() const { return m_parentKeepsPosition; }
@@ -95,6 +99,7 @@ private:
 
     QString m_filePath;
     std::unique_ptr<QSettings> m_store;
+    bool m_checkForUpdates = true;
     bool m_liveSync = true;
     bool m_parentKeepsPosition = true;
     bool m_offsetNulls = true;

@@ -8,6 +8,7 @@
 #include "CameraRigs.h"
 #include "Diagnostics/ErrorReporter.h"
 #include "Feedback.h"
+#include "Updater.h"
 #include "FocusTools.h"
 #include "KeyframeEditor.h"
 #include "SceneViewModel.h"
@@ -38,6 +39,7 @@ class TestShortcutsApp : public QObject
     ae::AeLink m_cep{ae::AeLink::Options{}};
     std::unique_ptr<ui::AppViewModel> m_app;
     std::unique_ptr<ui::Feedback> m_feedback;
+    ui::Updater m_updater{u"1.0.0"_s, {}, {QUrl(u"http://127.0.0.1:9/"_s), {}}};
     std::unique_ptr<ui::SceneViewModel> m_scene;
     std::unique_ptr<ui::AppSettings> m_settings;
     std::unique_ptr<ui::ShortcutRegistry> m_registry;
@@ -84,7 +86,8 @@ private slots:
                                         {u"sceneModel"_s, QVariant::fromValue(m_scene.get())},
                                         {u"settings"_s, QVariant::fromValue(m_settings.get())},
                                         {u"shortcuts"_s, QVariant::fromValue(m_registry.get())},
-                                        {u"feedback"_s, QVariant::fromValue(m_feedback.get())}});
+                                        {u"feedback"_s, QVariant::fromValue(m_feedback.get())},
+                                        {u"updater"_s, QVariant::fromValue(&m_updater)}});
         m_engine->loadFromModule("SpatialAe.UI", "Main");
         QVERIFY2(!m_engine->rootObjects().isEmpty(), qPrintable(m_warnings.join(u'\n')));
         m_window = qobject_cast<QQuickWindow *>(m_engine->rootObjects().first());
@@ -260,7 +263,7 @@ private slots:
             QTRY_VERIFY(!o->property("visible").toBool() && (!outer || !outer->property("visible").toBool()));
             opened << type;
         }
-        for (const char *name : {"AboutDialog", "CloseDialog", "FeedbackDialog", "PreferencesDialog", "ShortcutsDialog"})
+        for (const char *name : {"AboutDialog", "CloseDialog", "FeedbackDialog", "PreferencesDialog", "ShortcutsDialog", "UpdateDialog"})
             QVERIFY2(opened.contains(QLatin1String(name)), name);
 
         int menus = 0;

@@ -135,6 +135,7 @@ const QList<Command> &commands()
         {QStringLiteral("camera.bookmark9"), app, tr("Camera"), tr("Bookmark 9")},
         {QStringLiteral("sync.live"), app, tr("Sync"), tr("Live Sync with After Effects")},
         {QStringLiteral("help.feedback"), app, tr("Help"), tr("Send Feedback")},
+        {QStringLiteral("help.update"), app, tr("Help"), tr("Check for Updates")},
         {QStringLiteral("help.logFolder"), app, tr("Help"), tr("Open Log Folder")},
         {QStringLiteral("help.about"), app, tr("Help"), tr("About SpatialAe")},
         {QStringLiteral("viewport.zoomIn"), Scope::Viewport, scopeLabel(Scope::Viewport), tr("Zoom In")},

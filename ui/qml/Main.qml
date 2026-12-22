@@ -15,6 +15,10 @@ ApplicationWindow {
     required property AppSettings settings
     required property ShortcutRegistry shortcuts
     required property Feedback feedback
+    required property Updater updater
+
+    // The installer's Update button starts SpatialAe with --check-for-updates.
+    function checkForUpdates() { updateDialog.checkNow() }
 
     // A refused menu edit (Layer menu) is shown as a warning toast.
     function report(error) {
@@ -715,6 +719,11 @@ ApplicationWindow {
                 command: "help.feedback"
                 onTriggered: feedbackDialog.open()
             }
+            CommandAction {
+                text: qsTr("Check for &Updates\u2026")
+                command: "help.update"
+                onTriggered: updateDialog.checkNow()
+            }
             StyledMenuSeparator {}
             CommandAction {
                 text: qsTr("Open &Log Folder")
@@ -842,6 +851,28 @@ ApplicationWindow {
         onReportRequested: feedbackDialog.open()
     }
 
+    UpdateNotice {
+        z: 98
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: Theme.spacingLg
+        updater: window.updater
+        onDetailsRequested: updateDialog.open()
+    }
+    UpdateDialog {
+        id: updateDialog
+        updater: window.updater
+        // As closing the window: uncommitted edits are asked about first.
+        onRestartRequested: {
+            window.updater.installOnClose(true)
+            window.close()
+        }
+    }
+    Connections {
+        target: window.updater
+        function onReadyToInstall() { window.close() }
+    }
+
     AboutDialog {
         id: aboutDialog
         appModel: window.appModel
@@ -865,6 +896,11 @@ ApplicationWindow {
 
     CloseDialog {
         id: closeDialog
+        // Staying open also puts off an update that was to be installed.
+        onClosed: {
+            if (!window.closeDecided)
+                window.updater.installOnClose(false)
+        }
         sceneModel: window.sceneModel
         onDecided: {
             window.closeDecided = true

@@ -40,6 +40,7 @@ void AppSettings::load()
         const double v = s.value(QLatin1String(key), def).toDouble(&ok);
         return ok ? clampFinite(v, lo, hi, def) : def;
     };
+    m_checkForUpdates = flag("general/checkForUpdates", true);
     m_liveSync = flag("general/liveSync", true);
     m_parentKeepsPosition = flag("general/parentKeepsPosition", true);
     m_offsetNulls = flag("animation/offsetNulls", true);
@@ -70,6 +71,7 @@ template<typename T> void AppSettings::assign(T &field, T value, const char *key
     emit changed();
 }
 
+void AppSettings::setCheckForUpdates(bool on) { assign(m_checkForUpdates, on, "general/checkForUpdates"); }
 void AppSettings::setLiveSync(bool on) { assign(m_liveSync, on, "general/liveSync"); }
 void AppSettings::setParentKeepsPosition(bool on) { assign(m_parentKeepsPosition, on, "general/parentKeepsPosition"); }
 void AppSettings::setOffsetNulls(bool on) { assign(m_offsetNulls, on, "animation/offsetNulls"); }
@@ -96,6 +98,7 @@ void AppSettings::setSnapScale(double percent)
 
 void AppSettings::resetAll()
 {
+    setCheckForUpdates(true);
     setLiveSync(true);
     setParentKeepsPosition(true);
     setOffsetNulls(true);

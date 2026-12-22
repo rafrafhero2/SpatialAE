@@ -3,18 +3,51 @@
 A native 3D editor for Adobe After Effects workflows, built with C++20, Qt 6
 (Qt Quick / QML / Qt Quick 3D) and CMake. Windows only for now.
 
-> **Status:** Milestone 1 groundwork. The application shell, logging, error
-> reporting and build system exist. There is **no** 3D viewport, scene model or
-> After Effects integration yet; the panels in the window are labelled empty
-> states.
+It shows the composition open in After Effects as a 3D scene, lets you move
+layers, animate and build camera rigs there, and writes your changes back
+when you press Commit, as one After Effects undo step.
 
-## Requirements
+## Install
+
+1. Download `SpatialAe-Setup-v….exe` from the
+   [latest release](https://github.com/rafrafhero2/SpatialAE/releases/latest).
+2. Close After Effects and run it. The setup is not signed, so Windows
+   SmartScreen may say "Windows protected your PC": *More info → Run anyway*.
+3. Open After Effects, then *Window → Extensions → SpatialAe → Launch SpatialAe*
+   (or start SpatialAe from the Start menu).
+
+Needs Windows 10 (1809) or 11, 64-bit, and After Effects 2024 (24.4) or newer.
+Tested with After Effects 2026 (26.3) only. SpatialAe finds new versions itself
+and installs them when you press *Update Now* ([docs/updates.md](docs/updates.md)).
+Uninstall it in Windows' *Settings → Apps*.
+
+> **Status:** version 1.0.0.
+>
+> - **Works, checked in After Effects 26.3 (2026):** the connection, reading the
+>   active comp (layers, cameras, lights), live sync, and committing
+>   transforms, keyframes, parenting, names, switches, layer order, camera
+>   and light values.
+> - **Built and tested by the automated suites, not yet verified in After
+>   Effects:** committing camera rigs and motion paths, offset nulls, Timeline
+>   and Graph Editor keyframe edits, focus keys, and layer snapshots in the
+>   Textured view.
+> - **Known gaps:** auto-orient along a path or towards the camera is not
+>   reproduced, expressions are not evaluated (the value read is kept), and
+>   After Effects' rendered depth of field is not shown.
+>
+> The full list, with evidence:
+> [docs/ae-integration-capabilities.md](docs/ae-integration-capabilities.md).
+
+## Building: requirements
 
 | Tool | Version | Notes |
 | --- | --- | --- |
 | Windows | 10 / 11 x64 | |
 | Visual Studio 2022 or Build Tools 2022 | 17.x | Workload *Desktop development with C++* (MSVC, Windows SDK, CMake, Ninja) |
 | Qt | 6.8 or newer, `msvc2022_64` | Modules: Qt Quick, Qt Quick Controls, Qt Quick 3D, Qt Shader Tools. Developed against 6.10.3. |
+| After Effects SDK | 27.0 | Only for the After Effects plug-in: set `SPATIALAE_AE_SDK_DIR` to the SDK's `Examples` folder before configuring. Without it, only the app and its tests are built. See [docs/ae-sdk.md](docs/ae-sdk.md) |
+| After Effects | 2026 (26.3) | The version tested |
+| Node.js | any recent | Optional: runs the CEP panel's tests |
 
 ## Build
 
@@ -34,6 +67,7 @@ Output:
 ```text
 build/windows-msvc/bin/Debug/SpatialAe.exe
 build/windows-msvc/bin/Release/SpatialAe.exe
+build/windows-msvc/bin/<config>/ae-plugins/SpatialAe_Bridge.aex   (with the After Effects SDK)
 ```
 
 The Qt runtime is deployed next to the executable after every build
@@ -54,19 +88,37 @@ Visual Studio and VS Code (CMake Tools) can open the folder directly and use
 `CMakePresets.json`. Put machine-specific settings in an untracked
 `CMakeUserPresets.json`.
 
-### Packaging a release folder
+### Making the installer
 
 ```powershell
-cmake --install build/windows-msvc --config Release --prefix dist/SpatialAe
+./scripts/package.ps1
 ```
+
+Builds Release, collects the app, Qt, the C++ runtime, the plug-in and the
+panel, checks that nothing is missing, writes
+`dist/SpatialAe-Setup-v<version>.exe`, and tries that setup out in a test
+folder. See [docs/installer.md](docs/installer.md).
+
+### Installing a development build in After Effects
+
+Close After Effects first. Each script asks for administrator rights for the
+copy only, and removes a copy installed under the app's earlier name.
+
+```powershell
+./scripts/install-ae-plugin.ps1   # the plug-in (Release build): needed
+./scripts/install-cep-panel.ps1   # the panel with the Launch button: optional
+```
+
+Then start After Effects and SpatialAe, in either order. By hand, and removing it:
+[plugins/after-effects/README.md](plugins/after-effects/README.md).
 
 ## Running
 
 ```text
 SpatialAe.exe [--verbose] [--log-stderr] [--log-dir <dir>] [--smoke-test [--smoke-screenshot <png>]]
-          [--no-ae-link] [--ae-link-test [--ae-link-soak <seconds>]]
+          [--no-ae-link] [--check-for-updates] [--ae-link-test [--ae-link-soak <seconds>]]
           [--ae-write-test] [--ae-cep-test] [--ae-comp <file>] [--save-ae-comp <file or folder>]
-          [--data-dir <dir>]
+          [--data-dir <dir>] [--smoke-layer <id>] [--smoke-model <file>] [--smoke-profile]
 ```
 
 | Option | Effect |
@@ -76,6 +128,7 @@ SpatialAe.exe [--verbose] [--log-stderr] [--log-dir <dir>] [--smoke-test [--smok
 | `--log-dir <dir>` | Write logs somewhere other than the default |
 | `--smoke-test` | Load the UI, wait for a rendered frame, exit 0 on success (used by CTest) |
 | `--no-ae-link` | Do not look for After Effects |
+| `--check-for-updates` | Look for a newer version at once and show the result |
 | `--ae-link-test` | No UI: connect to a running After Effects, exchange test messages, log PASS/FAIL, exit 0 if all passed |
 | `--ae-link-soak <seconds>` | With `--ae-link-test`: keep sending requests for that long, counting disconnects and reconnects |
 | `--ae-write-test` | No UI: commit test edits to the open comp "SpatialAe Write Test" (built by `tests/fixtures/ae-comps/build-write-test.jsx`; refuses any other comp), verify each by reading back, log PASS/FAIL, exit 0 if all passed |
@@ -83,6 +136,8 @@ SpatialAe.exe [--verbose] [--log-stderr] [--log-dir <dir>] [--smoke-test [--smok
 | `--ae-comp <file>` | Show a composition saved with `--save-ae-comp` (offline, no After Effects needed) |
 | `--save-ae-comp <file or folder>` | Save each composition read from After Effects as JSON (in a folder: `<comp name>.json`) |
 | `--smoke-screenshot <png>` | With `--smoke-test`: save the rendered window |
+| `--smoke-model <file>` | With `--smoke-test` and `--ae-comp`: show the Textured view with this model file (repeat for more) |
+| `--smoke-profile` | With `--smoke-test` and `--ae-comp`: log how long selecting, scrubbing and keyframe drags take |
 | `--data-dir <dir>` | Keep camera rigs (`cameras.json`, `native/`) in that folder; also in `--no-ae-link` and smoke-test runs, which otherwise keep none |
 | `--smoke-layer <id>` | With `--smoke-test` and `--ae-comp`: make pending edits (never committed) to that AE layer and leave it selected |
 
@@ -95,7 +150,7 @@ for the plug-in, CEP panel, live sync and project details and a connection
 test. Protocol: [docs/ipc-protocol.md](docs/ipc-protocol.md).
 
 **The editor.** The toolbar shows where the scene comes from (project ›
-comp, and the comp's format), Read / Refresh, Undo, Discard, Commit and the
+comp, and the comp's format), Read / Refresh, Undo, Redo, Discard, Commit and the
 connection. Around the viewport: the Scene panel (AE layer order, children
 under parents, AE's switches as marks), the Inspector, the Timeline and the
 status bar (messages, pending edits, live sync). Colors are After Effects'
@@ -119,8 +174,8 @@ and shows it: layers in the Scene panel, their AE values in the Inspector and
 layers, cameras and lights in the viewport (2D layers, which AE composites
 flat, are drawn in their own color on the comp plane; layer content such as
 text glyphs or footage is shown as its outline, not rendered). **Read Comp** in the toolbar
-(Ctrl+R) reads it again. Values are those at the comp's current time;
-keyframes are listed for editing but not imported as SpatialAe animation yet.
+(Ctrl+R) reads it again. It opens at the comp's current time;
+moving the playhead shows the layers at other times.
 Each layer's placement is checked against After Effects' own matrix; the
 Inspector shows the result.
 
@@ -132,9 +187,9 @@ Inspector shows the result.
 | Navigate | Alt+drag orbit, Ctrl+Alt+drag look around, middle-drag pan, wheel or right-drag zoom; F frame selection, A frame all, Home comp view, C look through the camera, double-click frames |
 | Textured view | the Cards / Textured buttons in the viewport toolbar, or Shift+Z. Textured shows a still snapshot of each 3D layer, rendered by After Effects when you first switch and when you click Refresh Textures (needs the current Bridge; not yet tested in After Effects), and 3D models with their materials. File > Import 3D Model (Ctrl+I) adds a `.glb`, `.gltf`, `.obj` or `.fbx` file; it stays in SpatialAe and is not committed. See [docs/textured-view.md](docs/textured-view.md) |
 | Cameras | the camera switcher (or N / Shift+N) looks through the free view, an After Effects camera or a camera rig. Navigating while looking through an AE camera leaves it: the AE camera is never moved |
-| Focus | Shift+F (or the focus button) opens the Focus panel for the camera or rig looked through: click to focus (Ctrl+Shift+F), focus on the selected layer, rack focus between two subjects, keep a moving layer in focus. The focus plane, sharp range, peaking (Shift+P) and blur map are viewport aids based on an estimate; SpatialAe never shows After Effects' rendered depth of field. See docs/focus.md. Focus keys are not yet tested in After Effects |
+| Focus | Shift+F (or the focus button) opens the Focus panel for the camera or rig looked through: click to focus (Ctrl+Shift+F), focus on the selected layer, rack focus between two subjects, keep a moving layer in focus. The focus plane, sharp range, peaking (Shift+P) and blur map are viewport aids based on an estimate, off until you turn them on; SpatialAe never shows After Effects' rendered depth of field. See [docs/focus.md](docs/focus.md). Focus keys are not yet tested in After Effects |
 | Camera rigs | Camera > New Free / Orbit / Advanced Rig (or + under "Camera Rigs" in the Scene panel) makes a SpatialAe camera from the current view. Navigating steers the rig looked through (Free: look around, move, fly; Orbit: circle its target, move the target, change the distance; Advanced: swing the boom, truck and pedestal, Ctrl+Alt+drag turns the head); arrow keys and Page Up/Down fly it (Shift: 10×). Click a rig in the Scene panel (or look through it) to edit it in the Inspector: mode (Free, Orbit, Advanced or Motion Path), target (a point, or a layer: the rig is placed where the layer is; aim again to follow it), look-at, every value, the lens (zoom, angle of view, focal length) and depth of field (focus distance, aperture). Rigs are drawn in teal (Motion Path rigs in amber). A rig is one layer in the Scene panel and the Timeline, kept per comp in `%LOCALAPPDATA%\SpatialAe`. Azimuth, Elevation, Head Pan, Head Tilt and Roll show turns and degrees (`2x 45.0°`). Every rig change is undone by Ctrl+Z, in turn with AE edits. **Commit** makes After Effects layers from it (Root, control nulls and a camera; one camera for a Motion Path rig) with every key, in one AE undo step. SpatialAe hides those layers and keeps showing the rig; committing a changed rig replaces them, and deleting the rig deletes them with the next Commit. Changes you make in After Effects to these layers are lost when the rig is committed again. Not yet tested in After Effects |
-| Apply a rig to an AE camera | in the Inspector ("After Effects camera": pick a camera, Apply), Camera > Apply Rig to AE Camera, or the rig's Scene panel menu: the AE camera's Position, Point of Interest (two-node), X/Y/Z Rotation and Zoom are set so it sees what the rig sees at the playhead. They are pending edits (Orientation is kept; all or nothing when a property cannot be changed); Commit writes them, Ctrl+Z undoes them |
+| Apply a rig to an AE camera | in the Inspector ("After Effects camera": pick a camera, Apply Pose), Camera > Apply Rig to AE Camera, or the rig's Scene panel menu: the AE camera's Position, Point of Interest (two-node), X/Y/Z Rotation and Zoom are set so it sees what the rig sees at the playhead. They are pending edits (Orientation is kept; all or nothing when a property cannot be changed); Commit writes them, Ctrl+Z undoes them |
 | Motion paths and animation presets | A rig's Motion Path mode makes it follow a 3D spline. An **animation preset** (Orbit, Dolly In/Out, Truck, Pedestal, Crane, Dolly Zoom, Flyover, Spiral; in the Inspector, the Scene panel's +, or Camera > New Rig from Animation Preset) gives the selected rig a motion path from where it is at the playhead (amount and duration set in the Inspector; a path never runs past the comp's end). Preview looks through the rig and plays it; nothing reaches After Effects. The path is drawn in amber: points, Bezier handles (drag them; Ctrl+drag breaks a pair) and the point of interest; the Inspector sets timing (constant speed or per-point times, ease out and in), aim (one target, a target per point, or along the path), lens, roll and each point. A keyed **Progress** places the camera along the path instead of its own timing. Its points are keyframes on the rig's Timeline layer (Motion Path): drag, ease, copy eases and delete them like any others. Commit writes the path as one two-node camera with one Position and Point of Interest key per point, with the path's tangents and eases; animation those keys cannot hold (a keyed Progress, for example) becomes one linear key per frame |
 | Rig keyframes | every animatable rig value in the Inspector has a stopwatch (animate it: keys it at the playhead), the key-at-playhead diamond (add or remove a key) and previous / next key arrows. With the stopwatch on, changing the value (typing, dragging, or steering the rig in the viewport) keys it at the playhead, as in After Effects. Keys are linear until eased |
 | Timeline keys | twirl a layer or a rig open to see its animated properties, one row of keys each. Click a key to select it (Shift adds, Ctrl toggles); drag across empty lanes selects keys inside a box; drag a key to retime the selected keys by whole frames; drag a rig's bar to move it, its edges to trim it; Alt+wheel, Ctrl+wheel, a pinch or the slider zoom time; F9 Easy Ease, Shift+F9 Ease In, Ctrl+Shift+F9 Ease Out, Ctrl+Alt+H Hold; Ctrl+C / Ctrl+V copy and paste keys at the playhead; Delete deletes them. **U** (as in After Effects) twirls open the selected layers and rigs to show their keyframed properties, or every layer and rig when nothing is selected; U again closes them. After Effects keys are edited as pending edits (their other eases, tangents, flags and expressions are kept); rig keys are SpatialAe's own |
@@ -158,9 +213,9 @@ left unchanged and the viewport says why.
 **Feedback.** Help > Send Feedback (or the speech bubble in the status bar)
 sends a bug report, an idea or a question from inside SpatialAe. Name and email
 are optional; the dialog shows the diagnostic info it adds, which can be left
-out. See docs/feedback.md.
+out. See [docs/feedback.md](docs/feedback.md).
 
-**Scene panel.** Double-click a name (or F2) to rename the layer; the eye
+**Scene panel.** Double-click a name (or press Enter) to rename the layer; the eye
 is AE's Video switch and the lock its Lock switch (on a selected row they
 change the whole selection). Drag rows: drop on the upper or lower edge of
 a row to move the layers above or below it in AE's layer stack, on the
@@ -193,13 +248,18 @@ keyframes gets a keyframe at the current time, as in AE. Edits stay pending
 not touched until **Commit** (Ctrl+Enter): then they are written as one
 step in AE's Edit > Undo history, the comp is read back and compared with
 what was asked and with everything SpatialAe did not change, and the Inspector
-reports the result. **Undo** (Ctrl+Z) and **Discard** work on pending edits
-only. Locked layers, expression-driven properties and properties a 2D
+reports the result. **Undo** (Ctrl+Z) and **Redo** (Ctrl+Shift+Z)
+step through SpatialAe's edits and camera rigs, and **Discard** drops every
+pending edit; none of them touches After Effects' own history. Locked layers, expression-driven properties and properties a 2D
 layer does not use cannot be edited. Moving around the viewport never changes
 the project.
 
+**Updates** ([docs/updates.md](docs/updates.md)). SpatialAe asks GitHub for a newer
+version when it starts and with *Help → Check for Updates*.
+
 **Preferences** (*Edit → Preferences*, Ctrl+,). General: live sync at
-start, how parenting keeps layers. Viewport: grid, parent links, names,
+start, checking for updates, how parenting keeps layers, offset nulls, and resetting everything to
+the defaults. Viewport: grid, parent links, names,
 local axes, snapping steps. Saved in `%LOCALAPPDATA%\SpatialAe\settings.ini` as
 they change (test runs save nothing).
 
@@ -222,11 +282,11 @@ quits, the last read stays on screen with the edits; reconnecting reads
 again. Pending edits are also saved for recovery: closing SpatialAe asks
 whether to keep them, and the next start offers to restore them.
 
-**CEP panel (optional).** `scripts/install-cep-panel.ps1` installs a small
+**CEP panel.** The setup (or `scripts/install-cep-panel.ps1`) installs a small
 After Effects panel (Window > Extensions > SpatialAe). With it open, SpatialAe
 shows AE's own active camera, and can read (not edit) the project even
-without the Bridge. The connection indicator's details show its state.
-Its **Launch SpatialAe** button starts the SpatialAe.exe that ran last (noted in
+without the Bridge (the After Effects plug-in). The connection indicator's details show its state.
+Its **Launch SpatialAe** button starts the SpatialAe.exe the setup installed, else the one that ran last (noted in
 `%LOCALAPPDATA%\SpatialAe\app.json`), else the one in `build/windows-msvc`.
 
 Crash reports: `%LOCALAPPDATA%\SpatialAe\crashes`. They stay on the computer; after a
@@ -239,7 +299,7 @@ Standard Qt logging rules also work, for example
 
 ## Viewport prototype
 
-`SpatialAe_ViewportPrototype.exe` (built next to `SpatialAe.exe`) is the Qt Quick 3D
+`SpatialAe_ViewportPrototype.exe` (an early development tool, built next to `SpatialAe.exe`) is the Qt Quick 3D
 feasibility prototype: picking, selection outlines, transform gizmos, overlays,
 navigation, hierarchy and a scripted benchmark. Findings and the recommended
 viewport strategy: [docs/prototypes/viewport-prototype-report.md](docs/prototypes/viewport-prototype-report.md).
@@ -248,31 +308,36 @@ viewport strategy: [docs/prototypes/viewport-prototype-report.md](docs/prototype
 build\windows-msvc\bin\Release\SpatialAe_ViewportPrototype.exe [--smoke-test] [--benchmark <report.md>]
 ```
 
-## Licensing
+## License
 
-Qt modules are not all LGPL: Qt Quick 3D (the viewport renderer) is available
-only under GPL-3.0 or a commercial Qt license. Closed-source distribution
-therefore needs a decision before release. See
+SpatialAe is free software under the [GNU GPL, version 3](LICENSE), with a
+permission to combine its plug-in with After Effects ([NOTICE](NOTICE)). The
+reason is Qt Quick 3D, the viewport renderer, which is GPL-3.0 or commercial:
+[docs/decisions/0003-gpl-license.md](docs/decisions/0003-gpl-license.md),
 [docs/licensing/licensing-report.md](docs/licensing/licensing-report.md).
 
-Each build prunes the deployed Qt runtime, generates `THIRD_PARTY_NOTICES.txt`
-from Qt's SBOM (shown in Help → About), and the `deployment_license_check`
-test enforces the rules (no unapproved GPL-only Qt modules, no system DLLs,
-every license text present).
+Each build generates `THIRD_PARTY_NOTICES.txt` from Qt's SBOM (shown in
+Help → About), and the `deployment_license_check` test enforces the rules (no
+unapproved GPL-only Qt modules, no system DLLs, every license text present).
 
 ## Repository layout
 
 ```text
 app/        Executable: startup, command line, crash handling, fatal errors
 core/       UI-independent C++ logic (Qt Core only): SceneData, math, animation, serialization
-ui/         QML module SpatialAe.UI: view models (C++) and the QML shell
+ui/         QML module SpatialAe.UI: view models (C++), the QML shell and the
+            shared dark controls (qml/Controls)
+viewport/   Viewport logic without UI: navigation, selection, gizmos, camera controls
+installer/  SpatialAe-Setup: installs, updates and uninstalls (Windows API only)
 integration/ After Effects link: protocol (std C++), named-pipe transport, Qt-side AeLink,
             router and change watcher, and the CEP panel (cep/)
-tests/      Qt Test unit tests and the application smoke test
+tests/      Qt Test unit and integration tests, panel tests (Node), the application
+            smoke test, the benchmark and After Effects measurements (fixtures/)
 plugins/    After Effects AEGP plug-ins (built when SPATIALAE_AE_SDK_DIR is set)
 prototypes/ Technical prototypes (viewport feasibility; built when SPATIALAE_BUILD_PROTOTYPES=ON)
 cmake/      Shared CMake modules and templates
-scripts/    Developer scripts
+scripts/    Build, packaging, install, license-check and icon scripts
+third_party/ License texts for THIRD_PARTY_NOTICES.txt
 docs/       Architecture, code style and decision records
 ```
 
@@ -284,5 +349,10 @@ See [docs/architecture.md](docs/architecture.md),
 [docs/ae-integration-capabilities.md](docs/ae-integration-capabilities.md),
 [docs/ipc-protocol.md](docs/ipc-protocol.md),
 [docs/sync.md](docs/sync.md),
-[docs/textured-view.md](docs/textured-view.md) and
+[docs/textured-view.md](docs/textured-view.md),
+[docs/focus.md](docs/focus.md),
+[docs/shortcuts.md](docs/shortcuts.md),
+[docs/installer.md](docs/installer.md),
+[docs/updates.md](docs/updates.md),
+[docs/reliability.md](docs/reliability.md) and
 [docs/code-style.md](docs/code-style.md).

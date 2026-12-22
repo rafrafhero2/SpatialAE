@@ -1,0 +1,37 @@
+SpatialAe
+Copyright (C) 2026 RafRafHero
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License, version 3, as published by the
+Free Software Foundation. It is distributed in the hope that it will be
+useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See LICENSE (LICENSE.txt
+in an installed copy) for the whole text.
+
+Additional permission under GNU GPL version 3, section 7
+  If you modify SpatialAe's After Effects plug-in (SpatialAe_Bridge.aex), or
+  any covered work, by linking or combining it with Adobe After Effects or the
+  Adobe After Effects SDK (or a modified version of them), containing parts
+  covered by the terms of Adobe's licenses, the licensor of SpatialAe grants
+  you additional permission to convey the resulting work.
+
+Source code
+  SpatialAe, every version (tag v<version>):
+    https://github.com/rafrafhero2/SpatialAE
+  Qt 6.10.3, which SpatialAe uses unmodified:
+    https://download.qt.io/archive/qt/6.10/6.10.3/single/
+
+Third-party software
+  SpatialAe contains the Qt framework (The Qt Company Ltd. and other
+  contributors): most of it under the GNU LGPL version 3; Qt Quick 3D and
+  parts it needs under the GNU GPL version 3. Qt's libraries are separate DLLs
+  that you may replace with your own build. Every component, its copyright and
+  its license text are in THIRD_PARTY_NOTICES.txt.
+  This product includes software developed at The Apache Software Foundation
+  (https://www.apache.org/): the MIME type data of Apache Tika, part of Qt.
+  The Microsoft Visual C++ runtime (msvcp140*.dll, vcruntime140*.dll,
+  concrt140.dll, vccorlib140.dll) is (c) Microsoft Corporation, distributed
+  under the terms of Visual Studio's redistributable code.
+
+Adobe and After Effects are trademarks of Adobe Inc. SpatialAe is not made or
+endorsed by Adobe.

@@ -43,6 +43,14 @@ function testFinding() {
 
     const debug = put(path.join(build, 'bin', 'Debug', 'SpatialAe.exe'), '');
     assert.strictEqual(findApp(local, root).executable, debug);
+
+    // What the installer noted comes first, unless it is gone.
+    const setup = path.join(temp, 'Program Files', 'SpatialAe', 'SpatialAe.exe');
+    put(path.join(root, 'install-path.txt'), '\uFEFF' + setup);
+    assert.strictEqual(findApp(local, root).executable, debug);
+    put(setup, '');
+    assert.strictEqual(findApp(local, root).executable, setup);
+    fs.unlinkSync(path.join(root, 'install-path.txt'));
     const release = put(path.join(build, 'bin', 'Release', 'SpatialAe.exe'), '');
     assert.strictEqual(findApp(local, root).executable, release);
 

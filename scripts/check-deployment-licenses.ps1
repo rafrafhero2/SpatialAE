@@ -55,7 +55,7 @@ foreach ($m in @($inventory.missingLicenseTexts)) {
 
 Write-Host ("Checked {0} Qt binaries and {1} third-party components in {2}" -f @($inventory.files).Count, @($inventory.thirdParty).Count, $DeployDir)
 if ($gplAllowed.Count -gt 0) {
-    Write-Host ("NOTE: {0} allowlisted GPL-only file(s) deployed (Qt Quick 3D); closed-source distribution pending licensing decision D2." -f $gplAllowed.Count)
+    Write-Host ("NOTE: {0} allowlisted GPL-only file(s) deployed (Qt Quick 3D); SpatialAe is GPL-3.0." -f $gplAllowed.Count)
 }
 if ($violations.Count -gt 0) {
     Write-Host "FAILED: $($violations.Count) licensing violation(s):"

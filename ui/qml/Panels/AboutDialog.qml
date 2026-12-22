@@ -36,6 +36,8 @@ StyledDialog {
         Value { text: root.appModel.buildConfiguration }
         Label { text: qsTr("Qt") }
         Value { text: root.appModel.qtVersion }
+        Label { text: qsTr("License") }
+        Value { text: qsTr("GNU GPL version 3; the source is at github.com/rafrafhero2/SpatialAE") }
         Label { text: qsTr("Log file") }
         Value { text: root.appModel.logFilePath.length > 0 ? root.appModel.logFilePath : qsTr("(none)") }
 

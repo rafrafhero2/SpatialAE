@@ -19,6 +19,17 @@ find_program(SPATIALAE_POWERSHELL NAMES powershell pwsh)
 # targets one at a time anyway.
 set_property(GLOBAL APPEND PROPERTY JOB_POOLS spatialae_deploy=1)
 
+# What to deploy: the same for the build folder and for an installation.
+# (The C++ runtime is added by scripts/package.ps1.)
+set(SPATIALAE_WINDEPLOYQT_OPTIONS
+    --no-translations
+    --no-system-d3d-compiler
+    --no-system-dxc-compiler
+    --no-compiler-runtime
+    --no-opengl-sw
+    --skip-plugin-types qmltooling,generic,networkinformation
+    --verbose 0)
+
 # Commands that prune a deployment folder and regenerate its notices.
 # <out_var> receives a list suitable for add_custom_command(... COMMAND ...).
 function(_spatialae_post_deploy_commands out_var deploy_dir)
@@ -54,23 +65,19 @@ function(spatialae_deploy_qt_runtime target)
     _spatialae_post_deploy_commands(post_cmds "$<TARGET_FILE_DIR:${target}>")
     add_custom_command(TARGET ${target} POST_BUILD
         COMMAND Qt6::windeployqt
-            --qmldir "${ARG_QML_DIR}"
-            --no-translations
-            --no-system-d3d-compiler
-            --no-system-dxc-compiler
-            --no-compiler-runtime
-            --no-opengl-sw
-            --skip-plugin-types qmltooling,generic,networkinformation
-            --verbose 0
+            --qmldir "${ARG_QML_DIR}" ${SPATIALAE_WINDEPLOYQT_OPTIONS}
             "$<TARGET_FILE:${target}>"
         ${post_cmds}
         COMMENT "Deploying Qt runtime for ${target} (prune + third-party notices)"
         VERBATIM)
 endfunction()
 
-# Install-time equivalent: prune the install prefix and generate notices there.
-function(spatialae_install_post_deploy)
-    set(code "execute_process(COMMAND \"${CMAKE_COMMAND}\" \"-DDEPLOY_DIR=\${CMAKE_INSTALL_PREFIX}\" -P \"${PROJECT_SOURCE_DIR}/cmake/PruneQtDeployment.cmake\" COMMAND_ERROR_IS_FATAL ANY)\n")
+# Install-time equivalent: Qt beside the installed program, pruned, with notices.
+function(spatialae_install_qt_runtime target)
+    cmake_parse_arguments(ARG "" "QML_DIR" "" ${ARGN})
+    string(JOIN "\" \"" options ${SPATIALAE_WINDEPLOYQT_OPTIONS})
+    set(code "execute_process(COMMAND \"$<TARGET_FILE:Qt6::windeployqt>\" --qmldir \"${ARG_QML_DIR}\" \"${options}\" \"\${CMAKE_INSTALL_PREFIX}/$<TARGET_FILE_NAME:${target}>\" COMMAND_ERROR_IS_FATAL ANY)\n")
+    string(APPEND code "execute_process(COMMAND \"${CMAKE_COMMAND}\" \"-DDEPLOY_DIR=\${CMAKE_INSTALL_PREFIX}\" -P \"${PROJECT_SOURCE_DIR}/cmake/PruneQtDeployment.cmake\" COMMAND_ERROR_IS_FATAL ANY)\n")
     if(SPATIALAE_POWERSHELL)
         string(APPEND code "execute_process(COMMAND \"${SPATIALAE_POWERSHELL}\" -NoProfile -ExecutionPolicy Bypass -File \"${PROJECT_SOURCE_DIR}/scripts/generate-third-party-notices.ps1\" -DeployDir \"\${CMAKE_INSTALL_PREFIX}\" -QtSbomDir \"${SPATIALAE_QT_SBOM_DIR}\" -LicenseTextDir \"${SPATIALAE_LICENSE_TEXT_DIR}\" COMMAND_ERROR_IS_FATAL ANY)\n")
     endif()

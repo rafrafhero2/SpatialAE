@@ -2,9 +2,11 @@
 // so it can be tested without After Effects.
 //
 // Where SpatialAe.exe is, first that exists:
-//   1. %LOCALAPPDATA%\SpatialAe\app.json, {"executable": "..."}: SpatialAe writes
+//   1. install-path.txt beside the panel: the installer writes the path of
+//      the SpatialAe.exe it installed with this panel.
+//   2. %LOCALAPPDATA%\SpatialAe\app.json, {"executable": "..."}: SpatialAe writes
 //      its own path there each time it starts, wherever it is installed.
-//   2. The build output, for development: build-dir.txt beside the panel
+//   3. The build output, for development: build-dir.txt beside the panel
 //      (written by scripts/install-cep-panel.ps1), or the repository the
 //      panel is run from.
 
@@ -35,6 +37,8 @@ function isExecutable(file) {
 // {executable, tried}: executable is '' when there is none.
 function findApp(localAppData, panelRoot) {
     const tried = [];
+    const installed = readText(path.join(panelRoot, 'install-path.txt'));
+    if (installed) tried.push(path.normalize(installed));
     if (localAppData) {
         try {
             const saved = JSON.parse(readText(path.join(localAppData, 'SpatialAe', 'app.json'))).executable;

@@ -17,6 +17,9 @@ struct CommandLineOptions
     QString logDirectory;
     // Do not connect to After Effects.
     bool noAeLink = false;
+    // Look for an update at once and show the result (the installer window's
+    // Update button).
+    bool checkForUpdates = false;
     // Connect to a running After Effects, exchange test messages, report and
     // exit (0 = all checks passed). No user interface.
     bool aeLinkTest = false;

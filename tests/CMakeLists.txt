@@ -92,6 +92,9 @@ target_compile_definitions(spatialae_bench PRIVATE
 # Feedback: sending to a local HTTP server, failures, diagnostics.
 spatialae_add_unit_test(tst_feedback unit/tst_feedback.cpp)
 target_link_libraries(tst_feedback PRIVATE spatialae_ui Qt6::Network)
+# Updates: a stand-in for GitHub Releases on this computer.
+spatialae_add_unit_test(tst_updater unit/tst_updater.cpp)
+target_link_libraries(tst_updater PRIVATE spatialae_ui Qt6::Network)
 
 # Preferences: application settings (temporary INI files).
 spatialae_add_unit_test(tst_preferences unit/tst_preferences.cpp)
@@ -246,3 +249,11 @@ if(SPATIALAE_DEPLOY_ON_BUILD AND SPATIALAE_POWERSHELL)
         TIMEOUT 60
         LABELS "licensing")
 endif()
+
+# The installer's work, in a folder and a registry key of its own.
+add_executable(tst_setup unit/tst_setup.cpp)
+target_link_libraries(tst_setup PRIVATE spatialae::compile_options spatialae_setup_core)
+set_target_properties(tst_setup PROPERTIES FOLDER "tests"
+    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>" AUTOMOC OFF)
+add_test(NAME tst_setup COMMAND tst_setup)
+set_tests_properties(tst_setup PROPERTIES LABELS "unit")

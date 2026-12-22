@@ -233,12 +233,12 @@ distribution.** This is a recommendation for review, not a decision.
 | # | Decision | Notes |
 |---|---|---|
 | D1 | **Contact The Qt Company before further development**: disclose that development started on open-source Qt 6.10.3 (repository history from the first commit), and get written terms for moving to commercial | Qt's FAQ says moving open-source-developed code to commercial needs written consent. Waiting makes this harder |
-| D2 | Choose the Qt license path (section 6) | Blocks Milestone 8 (production release); should be settled before Milestone 5 |
+| D2 | **Decided 2026-12-23 by the project owner: option D.** SpatialAe is released under GPL-3.0 ([ADR 0003](../decisions/0003-gpl-license.md)) | Distribution is no longer blocked. The recommendation in section 6 was for closed-source distribution, which was given up |
 | D3 | License type and seat count | One per developer; same type for all |
 | D4 | Whether a future feature needs DXC (`dxcompiler.dll`/`dxil.dll`) | Default now: not shipped. D3D12 verified working without them (prototype smoke test) |
 | D5 | Visual Studio licensing for each developer | Build Tools alone is not enough for proprietary code (per Microsoft 2022 statement) |
 | D6 | Legal review of the commercial agreement text and of this report | This report is not legal advice |
-| D7 | **Decided 2026-12-22 by the project owner: allowed for development builds only.** Qt's model importer: `Qt6Quick3DAssetImport.dll`, `Qt6Quick3DAssetUtils.dll` and `assetimporters/assimp.dll` (packages `Quick3DAssetImport`, `Quick3DAssetUtils`, `AssimpImporterPlugin`), and `Qt6QuickTimeline.dll` (`QuickTimeline`), which they link to | GPL-only like Qt Quick 3D; **distribution stays blocked until D2**. Used by the textured view's File > Import 3D Model. Listed in `gpl-only-allowlist.txt` |
+| D7 | **Decided 2026-12-22 by the project owner: allowed for development builds only.** Qt's model importer: `Qt6Quick3DAssetImport.dll`, `Qt6Quick3DAssetUtils.dll` and `assetimporters/assimp.dll` (packages `Quick3DAssetImport`, `Quick3DAssetUtils`, `AssimpImporterPlugin`), and `Qt6QuickTimeline.dll` (`QuickTimeline`), which they link to | GPL-only like Qt Quick 3D; distribution allowed since D2. Used by the textured view's File > Import 3D Model. Listed in `gpl-only-allowlist.txt` |
 
 ## 8. Engineering actions that need no decision
 
@@ -254,7 +254,7 @@ Implemented (December 2026):
      imports;
    - their backing DLLs.
 
-   The same pruning runs at `cmake --install` (`spatialae_install_post_deploy`). Both smoke tests pass
+   The same pruning runs at `cmake --install` (`spatialae_install_qt_runtime`). Both smoke tests pass
    on the pruned folder (Debug and Release). The prototype also passes its 14 checks on Direct3D 12
    without DXC, so D4 defaults to "do not ship DXC" until a feature needs it. Deployment size,
    excluding test executables and `.pdb`, is 58 MB.
@@ -273,13 +273,13 @@ Implemented (December 2026):
 4. **`deployment_license_check` (CTest, label `licensing`)**, via
    `scripts/check-deployment-licenses.ps1`, fails on any of:
    - a GPL-only Qt component not listed in
-     [`gpl-only-allowlist.txt`](gpl-only-allowlist.txt) (currently Qt Quick 3D and its model importer, D7, pending D2);
+     [`gpl-only-allowlist.txt`](gpl-only-allowlist.txt) (currently Qt Quick 3D and its model importer, D7, allowed by D2);
    - `icuuc.dll`, DXC or `qmltooling` present;
    - a binary missing from Qt's SBOM;
    - a missing license text.
 
-   It checks the shared build folder, which holds both `SpatialAe.exe` and the prototype. Per-executable
-   checks come with the installer (Milestone 8).
+   It checks the shared build folder, which holds both `SpatialAe.exe` and the prototype. `scripts/package.ps1` runs the
+   same check on exactly the files that go into the installer.
 
 Open items:
 
@@ -290,7 +290,8 @@ Open items:
 - **Apache-2.0 NOTICE files** (Apache Tika MIME types, emoji segmenter, SPIRV-Cross; Embree and
   OpenXR if ever shipped). The SBOM does not carry NOTICE file contents. Check upstream for NOTICE
   files and append them.
-- Record the license decision as an ADR in `docs/decisions/` once D1/D2 are made.
+- ~~Record the license decision as an ADR.~~ **Done**: [ADR 0003](../decisions/0003-gpl-license.md).
+  D1, D3 and D5 apply only if SpatialAe should become closed source later.
 
 ## 9. How this report was produced (reproducible)
 

@@ -15,6 +15,7 @@
 #include "ViewModels/Feedback.h"
 #include "ViewModels/ShortcutRegistry.h"
 #include "ViewModels/SceneViewModel.h"
+#include "ViewModels/Updater.h"
 #include "ViewModels/ViewportAssets.h"
 #include "ViewModels/ViewportController.h"
 #include "spatialae/BuildInfo.h"
@@ -27,6 +28,7 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtCore/QProcess>
 #include <QtCore/QSaveFile>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QSysInfo>
@@ -201,6 +203,7 @@ Application::~Application()
     // Explicit teardown order (see header).
     m_engine.reset();
     m_sceneViewModel.reset();
+    m_updater.reset();
     m_feedback.reset();
     m_appViewModel.reset();
     // Says goodbye to After Effects and joins the links' I/O threads.
@@ -353,6 +356,9 @@ int Application::exec(int &argc, char **argv)
         }
     }
     m_settings = std::make_unique<ui::AppSettings>(settingsFile);
+    // Updates from GitHub Releases. Test runs never go online.
+    m_updater = std::make_unique<ui::Updater>(
+        m_appViewModel->version(), testRun ? QString() : QDir(dataRoot()).filePath(QStringLiteral("updates")));
     // Camera rigs and bookmarks are SpatialAe's own, kept per comp beside the
     // settings (never in the AE project). Test runs keep none.
     // SpatialAe's own layers (native camera rigs) are kept per comp in
@@ -431,7 +437,23 @@ int Application::exec(int &argc, char **argv)
     if (m_commandLine.options.smokeTest)
         return runSmokeTest();
 
+    // Once the window is up; a failure at start stays quiet.
+    if (!testRun && m_settings->checkForUpdates())
+        QTimer::singleShot(3000, m_updater.get(), [this] { m_updater->check(/*quiet=*/true); });
+    if (!testRun && m_commandLine.options.checkForUpdates)
+        QTimer::singleShot(0, m_engine->rootObjects().constFirst(),
+                           [this] { QMetaObject::invokeMethod(m_engine->rootObjects().constFirst(), "checkForUpdates"); });
+
     const int exitCode = m_qtApp->exec();
+    if (const QString installer = m_updater->installerPath(); !installer.isEmpty()) {
+        // It waits for this process to end, updates and starts SpatialAe again.
+        qCInfo(lcApp).noquote() << "Starting the update:" << installer;
+        if (!QProcess::startDetached(installer, {QStringLiteral("/update"),
+                                                 QString::number(QCoreApplication::applicationPid())}))
+            showFatalError(QStringLiteral("SpatialAe"),
+                           QStringLiteral("The update could not be started. You can run it yourself:\n%1")
+                               .arg(QDir::toNativeSeparators(installer)));
+    }
     qCInfo(lcApp) << "Event loop finished with exit code" << exitCode;
     return exitCode;
 }
@@ -468,7 +490,8 @@ bool Application::loadUserInterface()
                                     {QStringLiteral("sceneModel"), QVariant::fromValue(m_sceneViewModel.get())},
                                     {QStringLiteral("settings"), QVariant::fromValue(m_settings.get())},
                                     {QStringLiteral("shortcuts"), QVariant::fromValue(m_shortcuts.get())},
-                                    {QStringLiteral("feedback"), QVariant::fromValue(m_feedback.get())}});
+                                    {QStringLiteral("feedback"), QVariant::fromValue(m_feedback.get())},
+                                    {QStringLiteral("updater"), QVariant::fromValue(m_updater.get())}});
     m_engine->loadFromModule("SpatialAe.UI", "Main");
 
     if (creationFailed || m_engine->rootObjects().isEmpty()) {

@@ -70,12 +70,5 @@ spatialae_deploy_qt_runtime(spatialae QML_DIR "${PROJECT_SOURCE_DIR}/ui/qml")
 # a self-contained folder with the Qt runtime.
 # ---------------------------------------------------------------------------
 install(TARGETS spatialae RUNTIME DESTINATION .)
-qt_generate_deploy_qml_app_script(
-    TARGET spatialae
-    OUTPUT_SCRIPT spatialae_deploy_script
-    NO_TRANSLATIONS
-    NO_UNSUPPORTED_PLATFORM_ERROR
-)
-install(SCRIPT ${spatialae_deploy_script})
-# Remove files SpatialAe must not ship and generate THIRD_PARTY_NOTICES.txt.
-spatialae_install_post_deploy()
+# With the files SpatialAe must not ship removed and THIRD_PARTY_NOTICES.txt.
+spatialae_install_qt_runtime(spatialae QML_DIR "${PROJECT_SOURCE_DIR}/ui/qml")

@@ -19,7 +19,7 @@
     const {ProtocolError} = protocol;
     const launcher = require(path.join(root, 'js', 'launcher.js'));
     const {spawn} = require('child_process');
-    const PANEL_VERSION = '0.1.0';
+    const PANEL_VERSION = '1.0.0';
 
     // --- The status view ---------------------------------------------------
 

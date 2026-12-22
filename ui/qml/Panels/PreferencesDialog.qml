@@ -116,6 +116,12 @@ StyledDialog {
             Note {
                 text: qsTr("On: moving a camera or null in the viewport at a time between two of its Position keys does not add a key to it. A new 3D null, parented above it, carries the move instead: eased keys at the two neighbouring keys (no offset) and at the playhead (the move). The layer's own animation stays as it is. Moving that null between its keys does the same again.")
             }
+            Heading { text: qsTr("Updates") }
+            StyledCheckBox {
+                text: qsTr("Check for updates when SpatialAe starts")
+                checked: root.settings.checkForUpdates
+                onToggled: root.settings.checkForUpdates = checked
+            }
             Heading { text: qsTr("Keyboard") }
             StyledButton {
                 text: qsTr("Keyboard Shortcuts\u2026")

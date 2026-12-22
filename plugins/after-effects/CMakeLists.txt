@@ -37,7 +37,8 @@ function(spatialae_add_aegp target output_name source pipl)
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>/ae-plugins")
     target_include_directories(${target} PRIVATE
         "${sdk}/Headers" "${sdk}/Headers/SP" "${sdk}/Util")
-    target_compile_definitions(${target} PRIVATE MSWindows WIN32 _WINDOWS)
+    target_compile_definitions(${target} PRIVATE MSWindows WIN32 _WINDOWS
+        _DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR) # see cmake/CompilerOptions.cmake
     # SDK headers are third-party: no SpatialAe warning policy here.
     target_compile_options(${target} PRIVATE /W3)
 endfunction()

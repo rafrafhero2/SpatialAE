@@ -100,12 +100,12 @@ private slots:
 
     void theEarlierNameIsGone()
     {
-        const QStringList found = matches({u"app"_s, u"cmake"_s, u"core"_s, u"docs"_s, u"integration"_s, u"plugins"_s,
+        const QStringList found = matches({u"app"_s, u"cmake"_s, u"core"_s, u"docs"_s, u"installer"_s, u"integration"_s, u"plugins"_s,
                                            u"prototypes"_s, u"scripts"_s, u"ui"_s, u"viewport"_s},
                                           QRegularExpression(u"raf[ _-]?3d|\\bRAF\\b|[a-z]Raf[A-Z(]|\"raf:"_s),
                                           {u"core/Serialization/LegacyData"_s, u"scripts/install-"_s});
         QVERIFY2(found.isEmpty(), qPrintable(found.join(u'\n')));
-        const QStringList capitals = matches({u"app"_s, u"cmake"_s, u"core"_s, u"docs"_s, u"integration"_s,
+        const QStringList capitals = matches({u"app"_s, u"cmake"_s, u"core"_s, u"docs"_s, u"installer"_s, u"integration"_s,
                                               u"plugins"_s, u"prototypes"_s, u"scripts"_s, u"ui"_s, u"viewport"_s},
                                              QRegularExpression(u"RAF[ _-]?3D"_s),
                                              {u"core/Serialization/LegacyData"_s, u"scripts/install-"_s});

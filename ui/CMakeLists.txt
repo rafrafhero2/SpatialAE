@@ -31,6 +31,7 @@ set(SPATIALAE_QML_FILES
     qml/Components/ToolbarButton.qml
     qml/Components/EmptyState.qml
     qml/Components/CrashNotice.qml
+    qml/Components/UpdateNotice.qml
     qml/Components/ErrorToast.qml
     qml/Components/NumberField.qml
     qml/Components/RotationField.qml
@@ -56,6 +57,7 @@ set(SPATIALAE_QML_FILES
     qml/Panels/CloseDialog.qml
     qml/Panels/ConnectionIndicator.qml
     qml/Panels/FeedbackDialog.qml
+    qml/Panels/UpdateDialog.qml
     qml/Panels/PreferencesDialog.qml
     qml/Panels/ShortcutsDialog.qml
 )
@@ -104,6 +106,8 @@ qt_add_qml_module(spatialae_ui
         ViewModels/CameraRigsPaths.cpp
         ViewModels/Feedback.cpp
         ViewModels/Feedback.h
+        ViewModels/Updater.cpp
+        ViewModels/Updater.h
         ViewModels/FocusTools.cpp
         ViewModels/FocusTools.h
         ViewModels/KeyframeEditor.cpp

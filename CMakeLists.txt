@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(SpatialAe
-    VERSION 0.1.0
+    VERSION 1.0.0
     DESCRIPTION "Native 3D editor for Adobe After Effects workflows"
     LANGUAGES CXX)
 
@@ -74,6 +74,7 @@ add_subdirectory(integration)
 add_subdirectory(viewport)
 add_subdirectory(ui)
 add_subdirectory(app)
+add_subdirectory(installer)
 
 if(SPATIALAE_BUILD_PROTOTYPES)
     add_subdirectory(prototypes/viewport)

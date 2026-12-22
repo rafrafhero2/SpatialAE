@@ -17,6 +17,7 @@ namespace spatialae::ui {
 class AppSettings;
 class AppViewModel;
 class Feedback;
+class Updater;
 class ShortcutRegistry;
 class SceneViewModel;
 }
@@ -63,6 +64,7 @@ private:
     std::unique_ptr<ae::AeRouter> m_aeRouter;
     std::unique_ptr<ui::AppViewModel> m_appViewModel;
     std::unique_ptr<ui::Feedback> m_feedback;
+    std::unique_ptr<ui::Updater> m_updater;
     std::unique_ptr<ui::SceneViewModel> m_sceneViewModel;
     std::unique_ptr<ui::AppSettings> m_settings;
     std::unique_ptr<ui::ShortcutRegistry> m_shortcuts;
