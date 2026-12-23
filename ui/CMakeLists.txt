@@ -48,6 +48,7 @@ set(SPATIALAE_QML_FILES
     qml/Panels/GraphEditor.qml
     qml/Panels/ViewportPanel.qml
     qml/Panels/FocusPanel.qml
+    qml/Components/FlatCardMaterial.qml
     qml/Components/FocusAssist.qml
     qml/Panels/InspectorPanel.qml
     qml/Panels/TimelinePanel.qml
@@ -73,6 +74,8 @@ endforeach()
 set_source_files_properties(qml/Theme/Theme.qml qml/Components/Keymap.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 set_source_files_properties(qml/Shaders/focusassist.frag PROPERTIES QT_RESOURCE_ALIAS "focusassist.frag")
+set_source_files_properties(qml/Shaders/flatcard.vert PROPERTIES QT_RESOURCE_ALIAS "flatcard.vert")
+set_source_files_properties(qml/Shaders/flatcard.frag PROPERTIES QT_RESOURCE_ALIAS "flatcard.frag")
 set_source_files_properties(qml/Images/logo.png PROPERTIES QT_RESOURCE_ALIAS "logo.png")
 
 qt_add_qml_module(spatialae_ui
@@ -82,7 +85,7 @@ qt_add_qml_module(spatialae_ui
     # Must end in the URI path (SpatialAe/UI) so qmllint/qmlls can resolve it.
     OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/qml/SpatialAe/UI"
     QML_FILES ${SPATIALAE_QML_FILES}
-    RESOURCES qml/Shaders/focusassist.frag qml/Images/logo.png
+    RESOURCES qml/Shaders/focusassist.frag qml/Shaders/flatcard.vert qml/Shaders/flatcard.frag qml/Images/logo.png
     SOURCES
         ViewModels/AppSettings.cpp
         ViewModels/AppSettings.h
@@ -123,6 +126,8 @@ qt_add_qml_module(spatialae_ui
         Viewport/CachedTexture.h
         Viewport/ModelNode.cpp
         Viewport/ModelNode.h
+        Viewport/SceneLights.cpp
+        Viewport/SceneLights.h
         Viewport/ObjectPlacement.cpp
         Viewport/ObjectPlacement.h
         Viewport/TexturedQuadGeometry.cpp

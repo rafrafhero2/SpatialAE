@@ -164,7 +164,11 @@ void KeyframeEditor::refreshRows()
                                                                     {QStringLiteral("unit"), c.unit},
                                                                     {QStringLiteral("keys"), keys},
                                                                     {QStringLiteral("editable"), c.why.isEmpty()},
-                                                                    {QStringLiteral("why"), c.why}}}};
+                                                                    {QStringLiteral("why"), c.why},
+                                                                    {QStringLiteral("rigId"), c.rigId},
+                                                                    {QStringLiteral("rigTrack"), c.param},
+                                                                    {QStringLiteral("motionLayer"), c.motionLayer},
+                                                                    {QStringLiteral("enabled"), c.enabled}}}};
         }
     };
     for (const QVariant &v : m_scene.timeline().value(QStringLiteral("tracks")).toList()) {
@@ -257,12 +261,17 @@ std::optional<KeyframeEditor::Channel> KeyframeEditor::channel(const QString &id
             return c;
         }
         const camera::RigParam *p = camera::rigParam(parts[2]);
-        if (!r || !p)
+        if (!r || !p || !camera::hasRigTrack(*r, parts[2]))
             return std::nullopt;
         c.rig = true;
         c.rigId = parts[1];
         c.param = parts[2];
         c.label = p->label;
+        if (const camera::RigMotionLayer *l = camera::rigMotionLayer(*r, parts[2])) {
+            c.label = l->name;
+            c.motionLayer = true;
+            c.enabled = l->enabled;
+        }
         c.unit = p->unit;
         c.dimensions = p->dimensions;
         c.kind = ChannelKind::Generic;
@@ -320,10 +329,13 @@ QList<KeyframeEditor::Channel> KeyframeEditor::trackChannels(const QString &trac
         if (auto c = channel(QStringLiteral("R|%1|path").arg(r->id)))
             out << *c;
         for (const camera::RigParam &p : camera::rigParams()) {
-            if (!camera::isRigParamAnimated(*r, p.id))
-                continue;
-            if (auto c = channel(QStringLiteral("R|%1|%2").arg(r->id, p.id)))
-                out << *c;
+            if (camera::isRigParamAnimated(*r, p.id))
+                if (auto c = channel(QStringLiteral("R|%1|%2").arg(r->id, p.id)))
+                    out << *c;
+            // Its motion layers below it, also before they have keys.
+            for (const camera::RigMotionLayer &l : camera::rigMotionLayers(*r, p.id))
+                if (auto c = channel(QStringLiteral("R|%1|%2").arg(r->id, camera::rigTrackId(l.param, l.id))))
+                    out << *c;
         }
         return out;
     }
@@ -423,6 +435,7 @@ QVariantList KeyframeEditor::rigTracks() const
                            {QStringLiteral("name"), r.name},
                            {QStringLiteral("mode"), camera::rigModeName(r.mode)},
                            {QStringLiteral("keyCount"), count},
+                           {QStringLiteral("motionLayers"), r.motionLayers.size()},
                            {QStringLiteral("inPoint"), inP},
                            {QStringLiteral("outPoint"), outP}};
     }
@@ -1178,6 +1191,8 @@ QVariantMap KeyframeEditor::graph(const QString &modeName, double t0, double t1,
             QString label = c->label;
             if (!alongPath && c->dimensions > 1)
                 label += QLatin1Char(' ') + QLatin1String(axes[std::clamp(d, 0, 3)]);
+            if (!c->enabled)
+                label += tr(" (off)");
             if (ids.size() > 1)
                 label = c->id.startsWith(QLatin1Char('R'))
                             ? QStringLiteral("%1 \u00b7 %2").arg(m_rigs.find(c->rigId) ? m_rigs.find(c->rigId)->name

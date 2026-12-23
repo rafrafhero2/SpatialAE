@@ -644,7 +644,9 @@ PanelFrame {
                 readonly property color tint: type === "rig" ? Theme.cameraRig
                                             : type === "layer" ? Theme.kindColor(info.kind) : Theme.textSecondary
                 readonly property bool canOpen: type === "layer" ? (info.keys || []).length > 0
-                                              : type === "rig" ? info.keyCount > 0 : false
+                                              : type === "rig" ? info.keyCount > 0 || info.motionLayers > 0 : false
+                // A motion layer of a rig value that is turned off.
+                readonly property bool muted: isProp && !!info.motionLayer && !info.enabled
                 width: list.width
                 height: isProp ? Theme.rowHeight - 4 : Theme.rowHeight
 
@@ -782,20 +784,56 @@ PanelFrame {
                     Icon {
                         anchors.verticalCenter: parent.verticalCenter
                         visible: track.isProp
-                        name: "stopwatch"
+                        name: track.info.motionLayer ? "stack" : "stopwatch"
                         size: 12
-                        color: Theme.keyframeAnimated
+                        color: track.muted ? Theme.textDisabled
+                             : track.info.motionLayer ? Theme.cameraRig : Theme.keyframeAnimated
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - x - (lockIcon.visible ? 18 : 0) - (editDot.visible ? 12 : 0)
+                               - (flatTag.visible ? flatTag.width + Theme.spacingXs : 0)
+                               - (muteEye.visible ? muteEye.width + Theme.spacingXs : 0)
                         text: track.info.name !== undefined ? track.info.name : (track.info.label || "")
                         elide: Text.ElideRight
-                        color: track.isProp ? (track.info.editable ? Theme.textPrimary : Theme.textDisabled)
+                        color: track.isProp ? (track.info.editable && !track.muted ? Theme.textPrimary : Theme.textDisabled)
                              : track.type === "layer" && !track.info.shown ? Theme.textDisabled : Theme.textPrimary
                         font.family: Theme.fontFamily
                         font.pixelSize: track.isProp ? Theme.fontSizeSm : Theme.fontSizeMd
                         font.weight: track.selected && !track.isProp ? Font.DemiBold : Font.Normal
+                    }
+                    // After Effects 2D layers, as in the Scene panel.
+                    Tag {
+                        id: flatTag
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: track.type === "layer" && !!track.info.flat
+                        text: "2D"
+                        tint: Theme.kindColor("2D layer")
+                    }
+                    // Turns a motion layer off and on.
+                    Item {
+                        id: muteEye
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: track.isProp && !!track.info.motionLayer
+                        width: 16
+                        height: 16
+                        Icon {
+                            anchors.centerIn: parent
+                            name: track.muted ? "eyeOff" : "eye"
+                            size: 12
+                            color: muteMouse.containsMouse ? Theme.textPrimary
+                                 : track.muted ? Theme.textDisabled : Theme.textSecondary
+                        }
+                        MouseArea {
+                            id: muteMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: root.rigs.setMotionLayerEnabled(track.info.rigId, track.info.rigTrack, track.muted)
+                            ToolTip.visible: containsMouse
+                            ToolTip.delay: 600
+                            ToolTip.text: track.muted ? qsTr("Turn this motion layer on")
+                                                      : qsTr("Turn this motion layer off: it adds nothing, and Commit leaves it out")
+                        }
                     }
                     Rectangle {
                         id: editDot

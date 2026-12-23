@@ -11,7 +11,8 @@ namespace spatialae::ui {
 // Updates row by row: an item is the same as long as its layer and file are,
 // so adding, removing or editing one layer never reloads the others. The
 // object id is only a role, because every scene rebuild may number objects
-// differently.
+// differently;
+// so are a 2D layer's placement and order.
 class AssetItemModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -19,13 +20,18 @@ class AssetItemModel : public QAbstractListModel
     QML_UNCREATABLE("owned by ViewportAssets")
 
 public:
-    enum Role { ObjectIdRole = Qt::UserRole + 1, FileRole };
+    enum Role { ObjectIdRole = Qt::UserRole + 1, FileRole, PlacementRole, OrderRole };
 
     struct Item
     {
         qint64 layerId = 0;
         qint64 objectId = 0;
         QString file;
+        // 2D layers: where After Effects composites them, "behind" or "front"
+        // of the 3D layers, or "plane" (between 3D layers: at their real
+        // place). Empty for 3D layers and models.
+        QString placement;
+        int order = 0; // 2D layers: 1 is the topmost layer of the comp
     };
 
     using QAbstractListModel::QAbstractListModel;

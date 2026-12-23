@@ -375,6 +375,9 @@
         } else if (t[0] === 'light') {
             L.light = readGroup(layer, 'ADBE Light Options Group', LIGHT, time, notes, 'light', false);
             L.light.lightType = lightTypeName(layer.lightType);
+            // The layer an environment light takes its image from.
+            if (L.light.lightType === 'environment' && has(layer, 'lightSource') && layer.lightSource)
+                L.light.sourceLayerId = layer.lightSource.id;
         }
         if (notes.length > 0) L.readErrors = notes;
         L.index = index;

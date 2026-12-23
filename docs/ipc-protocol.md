@@ -171,7 +171,7 @@ Each layer:
 | `effectCount`, `maskCount` | counts only |
 | `transform` | `anchorPoint`, `position`, `scale`, `orientation`, `rotationX/Y/Z`, `opacity` |
 | `camera` | `cameraType`, `zoom`, `depthOfField`, `focusDistance`, `aperture`, `blurLevel`, film size |
-| `light` | `lightType`, `intensity`, `color`, `coneAngle`, `coneFeather`, `castsShadows`, shadow and falloff |
+| `light` | `lightType`, `intensity`, `color`, `coneAngle`, `coneFeather`, `castsShadows`, shadow and falloff; `sourceLayerId`: the layer an environment light takes its image from |
 | `toWorld` | `AEGP_GetLayerToWorldXform` at the read time: 16 numbers, row-major `A_Matrix4` (row vectors) |
 | `readErrors` | non-fatal notes: a property that could not be read |
 | `fp` | fingerprint of the record without `index` and `fp` (below) |

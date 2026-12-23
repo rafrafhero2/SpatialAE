@@ -46,6 +46,40 @@ Vec3 *vectorOf(CameraRig &rig, QStringView id)
     return nullptr;
 }
 
+constexpr QChar kLayerMark = QLatin1Char('#');
+
+QStringView paramOf(QStringView track)
+{
+    const qsizetype at = track.indexOf(kLayerMark);
+    return at < 0 ? track : track.first(at);
+}
+
+RigMotionLayer *layerOf(CameraRig &rig, QStringView track)
+{
+    const qsizetype at = track.indexOf(kLayerMark);
+    if (at < 0)
+        return nullptr;
+    for (RigMotionLayer &l : rig.motionLayers)
+        if (l.id == track.sliced(at + 1) && l.param == track.first(at))
+            return &l;
+    return nullptr;
+}
+
+Value zeroOf(QStringView param)
+{
+    Value v;
+    if (const RigParam *p = rigParam(param))
+        v.dimensions = p->dimensions;
+    return v;
+}
+
+Value plus(Value a, const Value &b, double sign)
+{
+    for (int d = 0; d < a.dimensions; ++d)
+        a.v[d] += sign * b.v[d];
+    return a;
+}
+
 } // namespace
 
 const QList<RigParam> &rigParams()
@@ -71,12 +105,125 @@ const QList<RigParam> &rigParams()
     return params;
 }
 
-const RigParam *rigParam(QStringView id)
+const RigParam *rigParam(QStringView track)
 {
+    const QStringView id = paramOf(track);
     for (const RigParam &p : rigParams())
         if (p.id == id)
             return &p;
     return nullptr;
+}
+
+QString rigTrackId(const QString &param, const QString &layerId)
+{
+    return param + kLayerMark + layerId;
+}
+
+bool isMotionTrack(QStringView track)
+{
+    return track.contains(kLayerMark);
+}
+
+const RigMotionLayer *rigMotionLayer(const CameraRig &rig, QStringView track)
+{
+    return layerOf(const_cast<CameraRig &>(rig), track);
+}
+
+QList<RigMotionLayer> rigMotionLayers(const CameraRig &rig, QStringView param)
+{
+    QList<RigMotionLayer> out;
+    for (const RigMotionLayer &l : rig.motionLayers)
+        if (l.param == param)
+            out << l;
+    return out;
+}
+
+QString addRigMotionLayer(CameraRig &rig, QStringView param)
+{
+    const RigParam *p = rigParam(param);
+    if (!p || p->id != param)
+        return {};
+    const auto free = [&](const auto &taken) {
+        for (int n = 1;; ++n)
+            if (!taken(n))
+                return n;
+    };
+    const auto idOf = [](int n) { return QStringLiteral("m%1").arg(n); };
+    const auto nameOf = [&](int n) { return QStringLiteral("%1 Layer %2").arg(p->label).arg(n); };
+    const auto any = [&](const auto &same) {
+        return std::any_of(rig.motionLayers.cbegin(), rig.motionLayers.cend(), same);
+    };
+    RigMotionLayer l;
+    l.id = idOf(free([&](int n) { return any([&](const RigMotionLayer &x) { return x.id == idOf(n); }); }));
+    l.param = p->id;
+    l.name = nameOf(free([&](int n) { return any([&](const RigMotionLayer &x) { return x.name == nameOf(n); }); }));
+    l.value = zeroOf(param);
+    rig.motionLayers << l;
+    return rigTrackId(l.param, l.id);
+}
+
+bool removeRigMotionLayer(CameraRig &rig, QStringView track)
+{
+    const RigMotionLayer *l = layerOf(rig, track);
+    if (!l)
+        return false;
+    rig.motionLayers.removeAt(l - rig.motionLayers.constData());
+    rig.animation.removeChannel(track);
+    return true;
+}
+
+QString renameRigMotionLayer(CameraRig &rig, QStringView track, const QString &name)
+{
+    RigMotionLayer *l = layerOf(rig, track);
+    if (!l)
+        return QStringLiteral("no such motion layer");
+    const QString n = name.trimmed();
+    if (n.isEmpty())
+        return QStringLiteral("type a name");
+    if (n.size() > kRigMaxLayerName)
+        return QStringLiteral("a name of at most %1 characters").arg(kRigMaxLayerName);
+    l->name = n;
+    return {};
+}
+
+bool setRigMotionLayerEnabled(CameraRig &rig, QStringView track, bool enabled)
+{
+    RigMotionLayer *l = layerOf(rig, track);
+    if (!l)
+        return false;
+    l->enabled = enabled;
+    return true;
+}
+
+bool hasRigTrack(const CameraRig &rig, QStringView track)
+{
+    return isMotionTrack(track) ? rigMotionLayer(rig, track) != nullptr : rigParam(track) != nullptr;
+}
+
+Value rigTrackValue(const CameraRig &rig, QStringView track, double seconds)
+{
+    const anim::Channel *c = rig.animation.channel(track);
+    if (c && !c->keyframes.isEmpty() && hasRigTrack(rig, track))
+        return anim::sampleKeyframes(c->keyframes, c->kind, c->dimensions, seconds);
+    return rigParamValue(rig, track);
+}
+
+Value rigMotionOffset(const CameraRig &rig, QStringView param, double seconds)
+{
+    Value sum = zeroOf(param);
+    for (const RigMotionLayer &l : rig.motionLayers)
+        if (l.enabled && l.param == param)
+            sum = plus(sum, rigTrackValue(rig, rigTrackId(l.param, l.id), seconds), 1.0);
+    return sum;
+}
+
+CameraRig withoutMotionLayers(const CameraRig &rig)
+{
+    CameraRig out = rig;
+    for (const RigMotionLayer &l : rig.motionLayers)
+        out.animation.removeChannel(rigTrackId(l.param, l.id));
+    out.motionLayers.clear();
+    return out;
 }
 
 bool rigParamUsed(const CameraRig &rig, QStringView id)
@@ -105,6 +252,10 @@ bool rigParamUsed(const CameraRig &rig, QStringView id)
 Value rigParamValue(const CameraRig &rig, QStringView id)
 {
     auto &r = const_cast<CameraRig &>(rig);
+    if (isMotionTrack(id)) {
+        const RigMotionLayer *l = layerOf(r, id);
+        return l ? l->value : zeroOf(id);
+    }
     if (const double *s = scalarOf(r, id))
         return Value::scalar(*s);
     if (const Vec3 *v = vectorOf(r, id))
@@ -114,6 +265,21 @@ Value rigParamValue(const CameraRig &rig, QStringView id)
 
 bool setRigParamValue(CameraRig &rig, QStringView id, const Value &value)
 {
+    if (isMotionTrack(id)) {
+        RigMotionLayer *l = layerOf(rig, id);
+        const int dims = zeroOf(id).dimensions;
+        if (!l || value.dimensions < dims)
+            return false;
+        Value v;
+        v.dimensions = dims;
+        for (int d = 0; d < dims; ++d) {
+            if (!std::isfinite(value.v[d]))
+                return false;
+            v.v[d] = std::clamp(value.v[d], -kRigMaxCoordinate, kRigMaxCoordinate);
+        }
+        l->value = v;
+        return true;
+    }
     if (double *s = scalarOf(rig, id)) {
         if (value.dimensions < 1 || !std::isfinite(value.v[0]))
             return false;
@@ -147,7 +313,7 @@ QList<Keyframe> rigKeys(const CameraRig &rig, QStringView id)
 QString setRigKeys(CameraRig &rig, QStringView id, QList<Keyframe> keys)
 {
     const RigParam *p = rigParam(id);
-    if (!p)
+    if (!p || !hasRigTrack(rig, id))
         return QStringLiteral("unknown rig value \"%1\"").arg(id.toString());
     if (keys.isEmpty()) {
         rig.animation.removeChannel(id);
@@ -155,7 +321,7 @@ QString setRigKeys(CameraRig &rig, QStringView id, QList<Keyframe> keys)
     }
     std::sort(keys.begin(), keys.end(), [](const Keyframe &a, const Keyframe &b) { return a.time < b.time; });
     anim::Channel c;
-    c.property = p->id;
+    c.property = id.toString();
     c.dimensions = p->dimensions;
     c.kind = anim::ChannelKind::Generic;
     c.keyframes = std::move(keys);
@@ -168,7 +334,7 @@ QString setRigKeys(CameraRig &rig, QStringView id, QList<Keyframe> keys)
 void setRigKey(CameraRig &rig, QStringView id, double time, const Value &value)
 {
     const RigParam *p = rigParam(id);
-    if (!p || !std::isfinite(time))
+    if (!p || !hasRigTrack(rig, id) || !std::isfinite(time))
         return;
     QList<Keyframe> keys = rigKeys(rig, id);
     Value v = value;
@@ -200,14 +366,33 @@ bool removeRigKey(CameraRig &rig, QStringView id, double time)
 
 CameraRig rigAtTime(const CameraRig &rig, double seconds)
 {
-    CameraRig out = rig;
+    CameraRig out = withoutMotionLayers(rig);
     for (const anim::Channel &c : rig.animation.channels()) {
-        if (c.keyframes.isEmpty())
+        if (c.keyframes.isEmpty() || isMotionTrack(c.property))
             continue;
         setRigParamValue(out, c.property,
                          anim::sampleKeyframes(c.keyframes, c.kind, c.dimensions, seconds));
     }
+    for (const RigMotionLayer &l : rig.motionLayers) {
+        if (!l.enabled)
+            continue;
+        const Value add = rigTrackValue(rig, rigTrackId(l.param, l.id), seconds);
+        setRigParamValue(out, l.param, plus(rigParamValue(out, l.param), add, 1.0));
+        out.animation.removeChannel(l.param); // the value is the sum now
+    }
     clampRig(out);
+    return out;
+}
+
+CameraRig rigWithTracksOf(const CameraRig &stored, const CameraRig &shown, double seconds)
+{
+    CameraRig out = shown;
+    out.animation = stored.animation;
+    out.motionLayers = stored.motionLayers;
+    for (const RigMotionLayer &l : stored.motionLayers)
+        if (l.enabled)
+            setRigParamValue(out, l.param,
+                             plus(rigParamValue(shown, l.param), rigMotionOffset(stored, l.param, seconds), -1.0));
     return out;
 }
 
@@ -215,11 +400,12 @@ CameraRig rigWithEdit(const CameraRig &stored, const CameraRig &edited, double s
 {
     CameraRig out = edited;
     out.animation = stored.animation;
+    out.motionLayers = stored.motionLayers;
     const CameraRig shown = rigAtTime(stored, seconds);
     for (const RigParam &p : rigParams()) {
-        if (!isRigParamAnimated(stored, p.id)) {
+        const bool keyed = isRigParamAnimated(stored, p.id);
+        if (!keyed && rigMotionLayers(stored, p.id).isEmpty())
             continue; // `out` already holds the edited value
-        }
         const Value was = rigParamValue(shown, p.id);
         const Value now = rigParamValue(edited, p.id);
         bool same = true;
@@ -230,7 +416,12 @@ CameraRig rigWithEdit(const CameraRig &stored, const CameraRig &edited, double s
         if (same)
             continue;
         // Preserve multi-revolution angles directly (no wrapping to (-180, 180]).
-        setRigKey(out, p.id, seconds, now);
+        // The value's own track takes the change: its layers add theirs on top.
+        const Value own = plus(now, rigMotionOffset(stored, p.id, seconds), -1.0);
+        if (keyed)
+            setRigKey(out, p.id, seconds, own);
+        else
+            setRigParamValue(out, p.id, own);
     }
     return out;
 }
@@ -254,6 +445,16 @@ bool rigKeyRange(const CameraRig &rig, double *first, double *last)
     return any;
 }
 
+bool isPathProgressKeyed(const CameraRig &rig)
+{
+    if (isRigParamAnimated(rig, u"progress"))
+        return true;
+    for (const RigMotionLayer &l : rig.motionLayers)
+        if (l.enabled && l.param == u"progress" && isRigParamAnimated(rig, rigTrackId(l.param, l.id)))
+            return true;
+    return false;
+}
+
 PathKeys rigPathKeys(const CameraRig &rig, const PathContext &context)
 {
     return pathKeys(rig.path, context.frameDuration, context.defaultZoom);
@@ -261,7 +462,7 @@ PathKeys rigPathKeys(const CameraRig &rig, const PathContext &context)
 
 double rigPathTime(const CameraRig &rig, const PathKeys &keys, double seconds)
 {
-    if (!isRigParamAnimated(rig, u"progress"))
+    if (!isPathProgressKeyed(rig))
         return seconds;
     const double progress = std::clamp(rigAtTime(rig, seconds).progress, 0.0, 100.0) / 100.0;
     return keys.start() + progress * (keys.end() - keys.start());

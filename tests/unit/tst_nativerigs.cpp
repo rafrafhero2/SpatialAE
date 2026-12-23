@@ -225,6 +225,10 @@ private slots:
     void deleteLayersIsPendingAndSafe();
     void deleteKeepsChildrenAndTargets();
     void expandUnifiedRigForCommit();
+    void motionLayersBecomeNulls_data();
+    void motionLayersBecomeNulls();
+    void motionLayersWithoutLimit();
+    void motionLayersOnTheCamera();
 };
 
 void TestNativeRigs::rigRoundTrip_data()
@@ -912,6 +916,219 @@ void TestNativeRigs::expandUnifiedRigForCommit()
         QVERIFY(!ops.isEmpty());
         QCOMPARE(ops.first().toObject().value(QStringLiteral("op")).toString(), QStringLiteral("createLayer"));
     }
+    // Its depth of field goes with it: a keyed Focus Distance with a stacked
+    // layer, and an unkeyed Aperture.
+    {
+        Fixture f(1.0);
+        CameraRig rig;
+        rig.id = QStringLiteral("path-2");
+        rig.name = QStringLiteral("Focus Path");
+        rig.mode = RigMode::Path;
+        camera::PresetStart from;
+        from.camera = {960, 540, -1500};
+        from.target = {960, 540, 0};
+        from.zoom = 2666.7;
+        from.duration = 2.0;
+        rig.path = camera::makePresetPath(camera::PathPreset::Orbit, from, 90.0);
+        rig.path.timing = camera::PathTiming::Manual;
+        rig.depthOfField = true;
+        rig.aperture = 40.0;
+        QCOMPARE(camera::setRigKeys(rig, u"focusDistance", {key(0.0, 1000.0, anim::Interpolation::Linear), key(2.0, 2000.0, anim::Interpolation::Linear)}), QString());
+        const QString layer = camera::addRigMotionLayer(rig, u"focusDistance");
+        QCOMPARE(camera::setRigKeys(rig, layer, {key(0.0, 0.0, anim::Interpolation::Linear), key(1.0, 100.0, anim::Interpolation::Linear)}), QString());
+        const QString fixed = camera::addRigMotionLayer(rig, u"aperture");
+        camera::setRigParamValue(rig, fixed, anim::Value::scalar(5.0));
+        camera::PathContext ctx;
+        ctx.frame = f.comp;
+        ctx.frameDuration = 0.04;
+        QString summary;
+        qint64 cam = 0;
+        const QString why = sync::expandRigForCommit(f.session, rig, {}, f.comp, f.write(), ctx, &summary, &cam);
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        QVERIFY(cam != 0);
+        const auto focus = f.session.keyframes({cam, sync::AeEditProperty::FocusDistance, -1});
+        QCOMPARE(focus.size(), 3); // at 0, 1 and 2 s
+        QCOMPARE(focus[1].value[0], 1600.0);
+        QCOMPARE(focus[2].value[0], 2100.0);
+        const sync::AeCompSnapshot after = f.session.preview();
+        const auto made = std::find_if(after.layers.cbegin(), after.layers.cend(),
+                                       [&](const sync::AeLayer &l) { return l.id == cam; });
+        QVERIFY(made != after.layers.cend());
+        QCOMPARE(made->depthOfField.scalar(), 1.0);
+        QCOMPARE(made->aperture.scalar(), 45.0);
+    }
+}
+
+void TestNativeRigs::motionLayersBecomeNulls_data()
+{
+    rigRoundTrip_data();
+}
+
+void TestNativeRigs::motionLayersBecomeNulls()
+{
+    // Every value of the mode with two eased layers: one null per layer, each
+    // with that layer's own keys, and the camera where the rig has it at
+    // every frame.
+    QFETCH(double, par);
+    QFETCH(int, mode);
+    QFETCH(bool, lookAt);
+    Fixture f(par);
+    CameraRig rig = testRig(static_cast<RigMode>(mode), lookAt);
+    if (rig.mode == RigMode::Orbit || rig.mode == RigMode::Advanced)
+        QVERIFY(camera::setRigKeys(rig, u"azimuth", {key(0.0, -60.0), key(2.0, 45.0)}).isEmpty());
+    using I = anim::Interpolation;
+    int nulls = 0;
+    QStringList stacked;
+    for (const camera::RigParam &p : camera::rigParams()) {
+        if (!camera::rigParamUsed(rig, p.id) || sync::isRigMotionOnCamera(rig.mode, rig.lookAt, p.id))
+            continue;
+        for (int n = 0; n < 2; ++n) {
+            const QString t = camera::addRigMotionLayer(rig, p.id);
+            QList<anim::Keyframe> keys{key(0.2 + n, 0.0, I::Bezier, 0.0, 20.0 + 30.0 * n),
+                                       key(1.0 + n, 11.0 - 25.0 * n, I::Bezier, 3.0, 70.0), key(2.4, 5.0, I::Linear)};
+            if (p.dimensions == 3)
+                for (anim::Keyframe &k : keys) {
+                    const double v = k.value.v[0];
+                    k.value = anim::Value::vec3({v, -2.0 * v, 3.0 * v + 1.0});
+                    if (!k.inEase.isEmpty()) // another ease per axis
+                        k.inEase = k.outEase = {{0.0, 20.0}, {4.0, 50.0}, {-9.0, 33.0}};
+                }
+            QCOMPARE(camera::setRigKeys(rig, t, keys), QString());
+            stacked << t;
+            ++nulls;
+        }
+    }
+    QVERIFY(nulls >= 2);
+    // One turned off is left out.
+    const QString off = camera::addRigMotionLayer(rig, camera::rigMotionLayer(rig, stacked.first())->param);
+    QVERIFY(camera::setRigMotionLayerEnabled(rig, off, false));
+    const bool rolls = !lookAt;
+    const int tilt = rolls && rig.mode != RigMode::Orbit ? 1 : 0; // the camera's tilt, above the roll layers
+
+    Fixture plain(par);
+    camera::PathContext ctx;
+    ctx.frame = f.comp;
+    ctx.frameDuration = 0.04;
+    const CameraRig base = camera::withoutMotionLayers(rig);
+    QCOMPARE(sync::expandRigForCommit(plain.session, base, rig.target.point, plain.comp, plain.write(), ctx), QString());
+    QCOMPARE(sync::expandRigForCommit(f.session, rig, rig.target.point, f.comp, f.write(), ctx), QString());
+    QCOMPARE(f.session.nativeLayerCount(), plain.session.nativeLayerCount() + nulls + tilt);
+
+    // Named after the layer, tagged as the rig's, with only its own keys.
+    const sync::AeCompSnapshot snap = f.session.preview();
+    for (const QString &t : std::as_const(stacked)) {
+        const camera::RigMotionLayer *m = camera::rigMotionLayer(rig, t);
+        int found = 0;
+        for (const sync::AeLayer &l : snap.layers) {
+            if (!l.flags.contains(QStringLiteral("spatialae:motionLayer=") + t))
+                continue;
+            ++found;
+            QCOMPARE(l.name, QStringLiteral("Rig 1 ") + m->name);
+            QCOMPARE(sync::nativeRigOf(l), rig.id);
+            QVERIFY(!l.isCamera());
+            QVERIFY(l.parentId != 0 || m->param == u"position" || m->param == u"targetPoint");
+            int keyed = 0;
+            for (const sync::AeEditProperty p : sync::kAeEditProperties) {
+                const sync::AeProperty &x = sync::aeLayerProperty(l, p);
+                keyed += x.keyframes.isEmpty() ? 0 : 1;
+                for (const sync::AeDimension &d : x.dimensions)
+                    keyed += d.keyframes.isEmpty() ? 0 : 1;
+            }
+            QCOMPARE(keyed, camera::rigParam(t)->dimensions);
+        }
+        QCOMPARE(found, 1);
+    }
+
+    for (int frame = 0; frame <= 75; ++frame) {
+        const double t = frame / 25.0;
+        const Vec3 target = camera::rigAtTime(rig, t).target.point;
+        const Mat4 want = poseMatrix(camera::rigPoseAt(rig, target, t, ctx));
+        const std::optional<Mat4> got = f.cameraWorld(t);
+        QVERIFY(got);
+        // The look-at camera's point of interest takes the layers back with
+        // keys of its own: exact on frames when they were baked per frame.
+        const QString diff = compare(want, *got, 1e-5);
+        QVERIFY2(diff.isEmpty(), qPrintable(QStringLiteral("frame %1: %2").arg(frame).arg(diff)));
+    }
+
+    // After Effects takes it, and every layer it makes is hidden in SpatialAe.
+    const sync::AeEditSession view = f.session.withNativeAsNew();
+    QHash<qint64, qint64> created;
+    const sync::AeCompSnapshot after = simulatedAe(view, &created);
+    const sync::AeVerification ver = view.verify(after, created);
+    QVERIFY2(ver.ok, qPrintable((ver.notApplied + ver.unexpected).join(QStringLiteral("; "))));
+    QMap<qint64, QStringList> tags = sync::committedLayerTags(f.session.nativeLayers(), created, after, {}, nullptr);
+    QCOMPARE(tags.size(), created.size());
+    for (QStringList &t : tags) {
+        QVERIFY(t.contains(QStringLiteral("spatialae:rig=") + rig.id));
+        t << QLatin1String(sync::kBakedOutputTag); // as SceneViewModel::finishVerification
+    }
+    f.session.setBase(after);
+    f.session.setNativeLayers({});
+    f.session.setAeLayerTags(tags);
+    int hidden = 0, shown = 0;
+    for (const sync::AeLayer &l : f.session.preview().layers)
+        (sync::isBakedOutputLayer(l) ? hidden : shown) += 1;
+    QCOMPARE(hidden, plain.session.nativeLayerCount() + nulls + tilt);
+    QCOMPARE(shown, 1); // the comp's own null
+    // The next commit replaces all of them.
+    QList<qint64> gone;
+    QCOMPARE(sync::deleteLayersWithRigs(f.session, {tags.firstKey()}, &gone), QString());
+    QCOMPARE(gone.size(), hidden);
+}
+
+void TestNativeRigs::motionLayersWithoutLimit()
+{
+    Fixture f(1.0);
+    CameraRig rig = testRig(RigMode::Orbit, false);
+    for (int i = 0; i < 60; ++i) {
+        const QString t = camera::addRigMotionLayer(rig, u"azimuth");
+        QCOMPARE(camera::setRigKeys(rig, t, {key(0.0, 0.0), key(1.0 + 0.04 * i, 3.0)}), QString());
+    }
+    camera::PathContext ctx;
+    ctx.frame = f.comp;
+    ctx.frameDuration = 0.04;
+    QCOMPARE(sync::expandRigForCommit(f.session, rig, rig.target.point, f.comp, f.write(), ctx), QString());
+    QCOMPARE(f.session.nativeLayerCount(), 4 + 60);
+    for (const double t : {0.0, 0.52, 1.2, 4.0}) {
+        const QString diff = compare(poseMatrix(camera::rigPoseAt(rig, rig.target.point, t, ctx)), *f.cameraWorld(t), 1e-6);
+        QVERIFY2(diff.isEmpty(), qPrintable(diff));
+    }
+}
+
+void TestNativeRigs::motionLayersOnTheCamera()
+{
+    // Lens values have no null to go on: summed on the camera. One eased
+    // track keeps its keys; straight ones keep their times; several eased
+    // ones become a key per frame, which is said.
+    using I = anim::Interpolation;
+    const auto run = [&](const QList<QList<anim::Keyframe>> &tracks, qsizetype keys, bool said) {
+        Fixture f(1.0);
+        CameraRig rig = testRig(RigMode::Orbit, false);
+        rig.depthOfField = true;
+        QVERIFY(camera::setRigParamValue(rig, camera::addRigMotionLayer(rig, u"zoom"), anim::Value::scalar(50.0)));
+        QVERIFY(camera::setRigParamValue(rig, camera::addRigMotionLayer(rig, u"focusDistance"), anim::Value::scalar(-20.0)));
+        for (const QList<anim::Keyframe> &k : tracks)
+            QCOMPARE(camera::setRigKeys(rig, camera::addRigMotionLayer(rig, u"zoom"), k), QString());
+        camera::PathContext ctx;
+        ctx.frame = f.comp;
+        ctx.frameDuration = 0.04;
+        QCOMPARE(sync::expandRigForCommit(f.session, rig, rig.target.point, f.comp, f.write(), ctx), QString());
+        QCOMPARE(f.session.nativeLayerCount(), 4); // no nulls for them
+        QCOMPARE(camera::rigKeys(*f.read(), u"zoom").size(), keys);
+        QCOMPARE(!f.notes.isEmpty(), said);
+        for (int frame = 0; frame <= 60; ++frame) {
+            const double t = frame / 25.0;
+            const double want = camera::rigAtTime(rig, t).zoom, got = f.read(t)->zoom;
+            QVERIFY2(std::abs(want - got) < 1e-6, qPrintable(QStringLiteral("%1: %2 / %3").arg(t).arg(want).arg(got)));
+        }
+        QCOMPARE(f.read()->focusDistance, 1480.0);
+    };
+    run({}, 0, false);
+    run({{key(0.0, 0.0), key(2.0, 300.0)}}, 2, false);
+    run({{key(0.0, 0.0, I::Linear), key(2.0, 300.0, I::Linear)}, {key(0.4, 10.0, I::Linear), key(1.0, 0.0, I::Linear)}}, 4,
+        false);
+    run({{key(0.0, 0.0), key(2.0, 300.0)}, {key(0.4, 10.0), key(1.0, 0.0)}}, 51, true);
 }
 
 #include "tst_nativerigs.moc"

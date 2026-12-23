@@ -13,6 +13,8 @@
 #include "SceneViewModel.h"
 #include "Serialization/SceneSerializer.h"
 #include "ViewportAssets.h"
+#include "../Viewport/SceneLights.h"
+#include "../Viewport/TexturedQuadGeometry.h"
 
 #include <QtCore/QDir>
 #include <QtCore/QFile>
@@ -74,6 +76,15 @@ QString modelFile(const char *name)
 const scene::SceneObject *objectOfLayer(const SceneViewModel &m, qint64 layer)
 {
     return m.scene().object(m.objectForLayer(layer));
+}
+
+ui::AssetItemModel::Item itemOf(const SceneViewModel &m, qint64 layer)
+{
+    for (const ui::AssetItemModel::Item &i : m.assets()->layerItems()->items()) {
+        if (i.layerId == layer)
+            return i;
+    }
+    return {};
 }
 
 LayerTexture storeImage(TextureCache &cache, const QString &comp, qint64 layer, int w = 8, int h = 4)
@@ -517,13 +528,26 @@ private slots:
         const auto cards = m.drawing().fills.vertexCount();
 
         m.assets()->setTextured(true);
-        QCOMPARE(m.assets()->layerItems()->rowCount(), 1);
-        QCOMPARE(m.assets()->layerItems()->items()[0].objectId,
-                 static_cast<qint64>(m.objectForLayer(kCardA).value));
+        QCOMPARE(m.assets()->layerItems()->rowCount(), 2);
         QVERIFY(m.drawing().fills.vertexCount() < cards); // the snapshot replaces the card
-        // A 2D layer keeps its card even with a snapshot in the cache.
+        // The 2D background, last in the stack, goes behind the 3D layers.
         QVERIFY(!objectOfLayer(m, kBackground2D)->is3D);
-        QVERIFY(m.assets()->textureFor(kBackground2D));
+        QCOMPARE(itemOf(m, kBackground2D).placement, QStringLiteral("behind"));
+        QVERIFY(!m.assets()->pictureInFront());
+        QVERIFY(itemOf(m, kCardA).placement.isEmpty());
+        // Hidden with the other 2D layers, in both modes; the panels keep it.
+        const qsizetype rows = m.timeline().value(QStringLiteral("tracks")).toList().size();
+        m.setShow2DLayers(false);
+        QCOMPARE(m.assets()->layerItems()->rowCount(), 1);
+        QVERIFY(m.drawOptions().hidden.contains(m.objectForLayer(kBackground2D)));
+        QVERIFY(!m.drawOptions().hidden.contains(m.objectForLayer(kCardA)));
+        QCOMPARE(m.timeline().value(QStringLiteral("tracks")).toList().size(), rows);
+        m.assets()->setTextured(false);
+        QVERIFY(m.drawing().fills.vertexCount() < cards);
+        m.setShow2DLayers(true);
+        QCOMPARE(m.drawing().fills.vertexCount(), cards);
+        m.assets()->setTextured(true);
+        QCOMPARE(m.assets()->layerItems()->rowCount(), 2);
         QSignalSpy added(m.assets()->layerItems(), &QAbstractItemModel::rowsInserted);
         QSignalSpy removed(m.assets()->layerItems(), &QAbstractItemModel::rowsRemoved);
 
@@ -533,13 +557,12 @@ private slots:
         // Neither does another layer that renumbers the scene's objects.
         QCOMPARE(m.importModel(QUrl::fromLocalFile(modelFile("box.obj"))), QString());
         QCOMPARE(m.assets()->modelItems()->rowCount(), 1);
-        QCOMPARE(m.assets()->layerItems()->items()[0].objectId,
-                 static_cast<qint64>(m.objectForLayer(kCardA).value));
+        QCOMPARE(itemOf(m, kCardA).objectId, static_cast<qint64>(m.objectForLayer(kCardA).value));
 
         // No After Effects: refreshing says why, and changes nothing.
         QVERIFY(!m.assets()->canRefresh());
         QVERIFY(!m.assets()->refreshTextures().isEmpty());
-        QCOMPARE(m.assets()->layerItems()->rowCount(), 1);
+        QCOMPARE(m.assets()->layerItems()->rowCount(), 2);
         QCOMPARE(added.count() + removed.count(), 0);
 
         // A file that cannot be shown leaves the list; its box is drawn.
@@ -555,6 +578,115 @@ private slots:
         m.assets()->clearCache();
         QVERIFY(m.assets()->layerItems()->items().isEmpty());
         QCOMPARE(m.drawing().fills.vertexCount(), cards);
+    }
+
+    // 2D pictures go where After Effects composites them: by the layer stack.
+    void flatLayersFollowTheStack()
+    {
+        // Layers from the top: 2D, 3D, 2D, 3D, 2D, 2D (of another time).
+        QJsonObject json = capture();
+        const QJsonArray all = json.value(QStringLiteral("layers")).toArray();
+        QJsonObject card;
+        for (const QJsonValue &l : all) {
+            if (l.toObject().value(QStringLiteral("id")).toInteger() == kCardA)
+                card = l.toObject();
+        }
+        QJsonArray layers;
+        for (int i = 0; i < 6; ++i) {
+            QJsonObject l = card;
+            l.insert(QStringLiteral("index"), i);
+            l.insert(QStringLiteral("id"), 100 + i);
+            l.insert(QStringLiteral("parentId"), 0);
+            if (i != 1 && i != 3) {
+                QJsonArray flags;
+                for (const QJsonValue &f : l.value(QStringLiteral("flags")).toArray()) {
+                    if (f.toString() != QLatin1String("is3D"))
+                        flags << f;
+                }
+                l.insert(QStringLiteral("flags"), flags);
+            }
+            if (i == 5) {
+                l.insert(QStringLiteral("inPoint"), 1000.0);
+                l.insert(QStringLiteral("duration"), 5.0);
+            }
+            layers << l;
+        }
+        json.insert(QStringLiteral("layers"), layers);
+        QJsonObject comp = json.value(QStringLiteral("comp")).toObject();
+        if (comp.contains(QStringLiteral("layerCount")))
+            comp.insert(QStringLiteral("layerCount"), 6);
+        json.insert(QStringLiteral("comp"), comp);
+
+        QTemporaryDir dir;
+        SceneViewModel m(nullptr);
+        QVERIFY(m.loadAeComp(json));
+        {
+            TextureCache cache;
+            QVERIFY(cache.open(dir.path()));
+            const QString key = m.assets()->compKey();
+            for (int i = 0; i < 6; ++i)
+                QVERIFY(cache.put(key, 100 + i, storeImage(cache, key, 100 + i)));
+            QVERIFY(cache.save());
+        }
+        m.setTextureCache(dir.path());
+        m.assets()->setTextured(true);
+        const char *const want[] = {"front", "", "plane", "", "behind", "behind"};
+        for (int i = 0; i < 6; ++i)
+            QCOMPARE(itemOf(m, 100 + i).placement, QString::fromLatin1(want[i]));
+        QCOMPARE(itemOf(m, 104).order, 5);
+        QVERIFY(m.assets()->pictureInFront());
+        // Only those between their in and out points are shown.
+        ui::TexturedQuadGeometry quad;
+        quad.setSceneModel(&m);
+        quad.setObjectId(itemOf(m, 104).objectId);
+        QVERIFY(quad.valid());
+        quad.setObjectId(itemOf(m, 105).objectId);
+        QVERIFY(!quad.valid());
+
+        // Moving the top layer to the bottom changes its place, not its plane.
+        QSignalSpy removed(m.assets()->layerItems(), &QAbstractItemModel::rowsRemoved);
+        m.select(static_cast<qint64>(m.objectForLayer(100).value));
+        QCOMPARE(m.arrangeSelection(QStringLiteral("back")), QString());
+        QCOMPARE(itemOf(m, 100).placement, QStringLiteral("behind"));
+        QCOMPARE(removed.count(), 0);
+        QVERIFY(!m.assets()->pictureInFront());
+    }
+
+    // The textured view's light nodes: values, and no work when not used.
+    void aeLightsFollowTheScene()
+    {
+        SceneViewModel m(nullptr);
+        QVERIFY(m.loadAeComp(capture()));
+        ui::SceneLights lights;
+        lights.setSceneModel(&m);
+        QSignalSpy changed(&lights, &ui::SceneLights::changed);
+        m.setTime(0.5);
+        QCOMPARE(lights.count(), 0); // idle until it is used
+        QCOMPARE(changed.count(), 0);
+        lights.setActive(true);
+        QCOMPARE(lights.count(), 2);
+        QCOMPARE(lights.spotCount(), 1);
+        QCOMPARE(lights.pointCount(), 1);
+        QCOMPARE(lights.point()[0].toMap().value(QStringLiteral("brightness")).toDouble(), 0.4);
+        // Scrubbing still lights notifies nothing.
+        const int before = static_cast<int>(changed.count());
+        m.setTime(1.0);
+        m.setTime(1.5);
+        QCOMPARE(changed.count(), before);
+        // An edit does, without making new nodes.
+        QSignalSpy counts(&lights, &ui::SceneLights::countsChanged);
+        qint64 point = 0;
+        for (const auto id : m.scene().depthFirstOrder()) {
+            const auto *l = m.scene().object(id)->light();
+            if (l && l->type == scene::LightType::Point)
+                point = static_cast<qint64>(id.value);
+        }
+        QCOMPARE(m.setComponent(point, QStringLiteral("intensity"), -1, 0, 90.0), QString());
+        QCOMPARE(lights.point()[0].toMap().value(QStringLiteral("brightness")).toDouble(), 0.9);
+        QCOMPARE(counts.count(), 0);
+        lights.setActive(false);
+        QCOMPARE(lights.count(), 0);
+        QCOMPARE(lights.pointCount(), 0);
     }
 
     void refreshRendersEachLayerOnceWhenAsked()
@@ -580,14 +712,15 @@ private slots:
         QTest::qWait(60);
         QVERIFY(bridge.asked().isEmpty());
 
-        // The first switch fetches every 3D layer with pixels, once.
+        // The first switch fetches every shown layer with pixels, once.
+        m.setShow2DLayers(false);
         m.assets()->setTextured(true);
         QVERIFY(m.assets()->refreshing());
         QTRY_VERIFY(!m.assets()->refreshing());
-        const QList<qint64> asked = bridge.asked();
+        QList<qint64> asked = bridge.asked();
         QCOMPARE(QSet<qint64>(asked.cbegin(), asked.cend()).size(), asked.size());
         QVERIFY(asked.contains(kCardA) && asked.contains(30) && asked.contains(34));
-        for (const qint64 no : {kBackground2D, qint64(32), qint64(41), qint64(40)}) // 2D, null, camera, light
+        for (const qint64 no : {kBackground2D, qint64(32), qint64(41), qint64(40)}) // hidden 2D, null, camera, light
             QVERIFY(!asked.contains(no));
 
         // The good ones are cached and shown; the failed keep their cards.
@@ -605,6 +738,14 @@ private slots:
         m.assets()->setTextured(true);
         QTest::qWait(60);
         QCOMPARE(bridge.asked().size(), asked.size());
+
+        // Showing the 2D layers fetches those that have none, and only them.
+        m.setShow2DLayers(true);
+        QTRY_VERIFY(!m.assets()->refreshing());
+        QVERIFY(m.assets()->textureFor(kBackground2D));
+        for (const qint64 again : bridge.asked().mid(asked.size()))
+            QVERIFY(again != kCardA);
+        asked = bridge.asked();
 
         // Refresh Textures does; Cancel stops it.
         QCOMPARE(m.assets()->refreshTextures(), QString());

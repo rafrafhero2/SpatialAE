@@ -173,6 +173,84 @@ private slots:
         QCOMPARE(m_scene->time(), t);
     }
 
+    // The Inspector's motion layer rows, by mouse: + adds one, the eye turns
+    // it off, a double-click renames, x deletes.
+    void motionLayersInTheInspector()
+    {
+        const QString id = m_scene->view()->newRig(u"orbit"_s);
+        ui::CameraRigs *rigs = m_scene->view()->rigs();
+        QTest::qWait(50);
+        const auto item = [&](const QString &name, const QString &param = {}) -> QQuickItem * {
+            // By the visual tree: a Repeater's rows are not QObject children.
+            QList<QQuickItem *> todo{m_window->contentItem()};
+            while (!todo.isEmpty()) {
+                QQuickItem *i = todo.takeFirst();
+                if (i->objectName() == name && i->isVisible() &&
+                    (param.isEmpty() || i->property("param").toString() == param))
+                    return i;
+                todo << i->childItems();
+            }
+            return nullptr;
+        };
+        const auto at = [&](QQuickItem *i) { return i->mapToScene({i->width() / 2, i->height() / 2}).toPoint(); };
+        const auto layers = [&] { return rigs->find(id)->motionLayers; };
+        QTRY_VERIFY(item(u"addMotionLayer"_s, u"azimuth"_s));
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, at(item(u"addMotionLayer"_s, u"azimuth"_s)));
+        QCOMPARE(layers().size(), 1);
+        QCOMPARE(layers()[0].param, u"azimuth"_s);
+        QTRY_VERIFY(item(u"motionLayerRow"_s));
+        // Its empty row is open in the Timeline.
+        QVERIFY(m_scene->keys()->expandedTracks().contains(u"R|"_s + id));
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, at(item(u"motionLayerEye"_s)));
+        QVERIFY(!layers()[0].enabled);
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, at(item(u"motionLayerEye"_s)));
+        QVERIFY(layers()[0].enabled);
+        QTest::mouseDClick(m_window, Qt::LeftButton, {}, at(item(u"motionLayerName"_s)));
+        QTest::qWait(20);
+        key(Qt::Key_D);
+        key(Qt::Key_R);
+        key(Qt::Key_Return);
+        QCOMPARE(layers()[0].name.toLower(), u"dr"_s);
+
+        // Three keyed curves, for a look.
+        const QString one = u"azimuth#"_s + layers()[0].id;
+        const QString two = rigs->addMotionLayer(id, u"azimuth"_s);
+        const QString pos = rigs->addMotionLayer(id, u"target"_s);
+        QVERIFY(!two.isEmpty());
+        QCOMPARE(pos.isEmpty(), true); // no such value: refused
+        for (const auto &[track, to] : {std::pair{u"azimuth"_s, 60.0}, {one, -35.0}, {two, 15.0}}) {
+            m_scene->setTime(0.0);
+            QCOMPARE(rigs->setRigAnimated(id, track, true), QString());
+            m_scene->setTime(track == two ? 1.0 : 4.0);
+            QCOMPARE(rigs->setTrackValue(id, track, 0, to), QString());
+        }
+        QCOMPARE(rigs->setMotionLayerEnabled(id, two, false), QString());
+        m_scene->setTime(2.0);
+        QTest::qWait(50);
+        if (const QString shot = qEnvironmentVariable("SPATIALAE_SHORTCUTS_SHOT"); !shot.isEmpty()) {
+            for (int i = 0; i < 20; ++i) {
+                QTest::wheelEvent(m_window, panel(u"Timeline"_s)->mapToScene({100, 120}), QPoint(0, -240));
+                QTest::qWait(60);
+            }
+            QTest::qWait(400);
+            m_window->grabWindow().save(shot + u"/layers.png"_s);
+            m_scene->keys()->setGraphChannels({u"R|"_s + id + u"|azimuth"_s, u"R|"_s + id + u'|' + one, u"R|"_s + id + u'|' + two});
+            key(Qt::Key_F3, Qt::ShiftModifier);
+            QTest::qWait(400);
+            m_window->grabWindow().save(shot + u"/graph.png"_s);
+            key(Qt::Key_F3, Qt::ShiftModifier);
+        }
+        // Delete shows on hover.
+        QQuickItem *x = item(u"motionLayerRemove"_s);
+        QTest::mouseMove(m_window, at(x));
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, at(x));
+        QCOMPARE(layers().size(), 1);
+        QCOMPARE(rigs->rigKeys(id, one).size(), 0);
+        QVERIFY(rigs->deleteRig(id));
+        m_scene->setTime(0.0);
+        m_scene->view()->freeView();
+    }
+
     void maximizeHidesThePanels()
     {
         QQuickItem *scene = panel(u"Scene"_s);

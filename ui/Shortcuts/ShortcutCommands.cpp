@@ -84,6 +84,8 @@ const QList<Command> &commands()
         {QStringLiteral("view.grid"), app, tr("View"), tr("Grid and Axes")},
         {QStringLiteral("view.parentLinks"), app, tr("View"), tr("Parent Links")},
         {QStringLiteral("view.names"), app, tr("View"), tr("Camera and Light Names")},
+        {QStringLiteral("view.show2D"), app, tr("View"), tr("Show 2D Layers")},
+        {QStringLiteral("view.aeLights"), app, tr("View"), tr("Use After Effects Lights")},
         {QStringLiteral("view.textured"), app, tr("View"), tr("Textured View")},
         {QStringLiteral("view.refreshTextures"), app, tr("View"), tr("Refresh Textures")},
         {QStringLiteral("view.maximize"), app, tr("View"), tr("Maximize Viewport")},

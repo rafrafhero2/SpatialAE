@@ -1,5 +1,7 @@
 #include "Sync/AeRigLayers.h"
 
+#include "Camera/RigAnimation.h"
+
 namespace spatialae::sync {
 
 using camera::RigMode;
@@ -15,6 +17,8 @@ QString rigPartName(RigPart part)
     case RigPart::Azimuth: return QStringLiteral("azimuth");
     case RigPart::Elevation: return QStringLiteral("elevation");
     case RigPart::Head: return QStringLiteral("head");
+    case RigPart::Tilt: return QStringLiteral("tilt");
+    case RigPart::Motion: return QStringLiteral("motion");
     case RigPart::Camera: return QStringLiteral("camera");
     }
     return {};
@@ -38,7 +42,87 @@ RigChainLayer cameraLayer(double zoom)
     return l;
 }
 
+double &component(Vec3 &v, int d)
+{
+    return d == 0 ? v.x : d == 1 ? v.y : v.z;
+}
+
+// The enabled motion layers of `params`, as nulls (parent first).
+void stack(QList<RigChainLayer> &out, const camera::CameraRig &rig, const math::CompFrame &comp,
+           std::initializer_list<const char *> params)
+{
+    for (const char *param : params) {
+        for (const camera::RigMotionLayer &m : camera::rigMotionLayers(rig, QString::fromLatin1(param))) {
+            if (!m.enabled)
+                continue;
+            RigChainLayer l = null(RigPart::Motion);
+            l.motionTrack = camera::rigTrackId(m.param, m.id);
+            l.name = m.name;
+            const QList<RigControlMap> maps = rigMotionMaps(m.param, comp);
+            for (int d = 0; d < maps.size(); ++d) {
+                const RigControlMap &map = maps[d];
+                const double v = map.a * m.value.v[d];
+                switch (map.property) {
+                case AeEditProperty::Position:
+                    component(l.values.position, map.dimension) = v;
+                    l.separatePosition = true; // each axis keeps its own ease
+                    break;
+                case AeEditProperty::RotationX: l.values.rotation.x = v; break;
+                case AeEditProperty::RotationY: l.values.rotation.y = v; break;
+                case AeEditProperty::RotationZ: l.values.rotation.z = v; break;
+                default: break;
+                }
+            }
+            out.append(l);
+        }
+    }
+}
+
+// What the static values of a value's enabled layers add up to.
+anim::Value staticLayers(const camera::CameraRig &rig, const char *param)
+{
+    anim::Value sum;
+    for (const camera::RigMotionLayer &m : rig.motionLayers)
+        if (m.enabled && m.param == QLatin1String(param))
+            for (int d = 0; d < m.value.dimensions; ++d)
+                sum.v[d] += m.value.v[d];
+    return sum;
+}
+
 } // namespace
+
+QList<RigControlMap> rigMotionMaps(const QString &param, const math::CompFrame &comp)
+{
+    using P = AeEditProperty;
+    const auto one = [&](P property, int dimension, double a) {
+        return QList<RigControlMap>{{param, RigPart::Motion, property, dimension, a, 0.0}};
+    };
+    const Vec3 axis = comp.isValid() ? math::spatialOffsetToAe(comp, {1.0, 1.0, 1.0}) : Vec3{1.0, -1.0, -1.0};
+    if (param == QLatin1String("position") || param == QLatin1String("targetPoint"))
+        return one(P::Position, 0, axis.x) + one(P::Position, 1, axis.y) + one(P::Position, 2, axis.z);
+    if (param == QLatin1String("truck"))
+        return one(P::Position, 0, axis.x);
+    if (param == QLatin1String("pedestal"))
+        return one(P::Position, 1, axis.y);
+    if (param == QLatin1String("distance"))
+        return one(P::Position, 2, axis.z);
+    if (param == QLatin1String("pan") || param == QLatin1String("azimuth") || param == QLatin1String("headPan"))
+        return one(P::RotationY, -1, -1.0);
+    if (param == QLatin1String("tilt") || param == QLatin1String("headTilt"))
+        return one(P::RotationX, -1, 1.0);
+    if (param == QLatin1String("elevation"))
+        return one(P::RotationX, -1, -1.0);
+    if (param == QLatin1String("roll"))
+        return one(P::RotationZ, -1, -1.0);
+    return {};
+}
+
+bool isRigMotionOnCamera(RigMode mode, bool lookAt, QStringView param)
+{
+    if (param == u"zoom" || param == u"focusDistance" || param == u"aperture")
+        return true;
+    return mode == RigMode::Free && lookAt && (param == u"targetPoint" || param == u"roll");
+}
 
 RigChain rigLayerChain(const camera::CameraRig &rig, const Vec3 &targetWorld, const math::CompFrame &comp,
                        const RigRootTransform &root)
@@ -50,24 +134,49 @@ RigChain rigLayerChain(const camera::CameraRig &rig, const Vec3 &targetWorld, co
     RigChainLayer rootLayer = null(RigPart::Root);
     rootLayer.values.rotation = root.rotation;
     rootLayer.values.scale = root.scale;
+    const double zoom = rig.zoom + staticLayers(rig, "zoom").v[0];
+    QList<RigChainLayer> &layers = chain.layers;
+    const bool rolls = std::any_of(rig.motionLayers.cbegin(), rig.motionLayers.cend(),
+                                   [](const camera::RigMotionLayer &m) { return m.enabled && m.param == u"roll"; });
+    // The camera's tilt, on a null of its own when roll layers go below it.
+    const auto tiltedCamera = [&](double tilt) {
+        RigChainLayer cam = cameraLayer(zoom);
+        cam.values.rotation = {tilt, 0.0, -rig.roll};
+        if (rolls) {
+            RigChainLayer t = null(RigPart::Tilt);
+            t.values.rotation = {tilt, 0.0, 0.0};
+            cam.values.rotation.x = 0.0;
+            layers.append(t);
+            stack(layers, rig, comp, {"roll"});
+        }
+        layers.append(cam);
+    };
 
     switch (rig.mode) {
     case RigMode::Free: {
         if (rig.lookAt) {
-            RigChainLayer cam = cameraLayer(rig.zoom);
+            RigChainLayer cam = cameraLayer(zoom);
             cam.twoNode = true;
             cam.values.position = math::spatialPointToAeComp(comp, rig.position);
-            cam.pointOfInterest = math::spatialPointToAeComp(comp, targetWorld);
-            cam.values.rotation = {0.0, 0.0, -rig.roll};
-            chain.layers = {cam};
+            // The position layers' nulls move the point of interest too: it
+            // takes that back, so the camera keeps looking at the target.
+            const anim::Value moved = staticLayers(rig, "position"), aimed = staticLayers(rig, "targetPoint");
+            cam.pointOfInterest = math::spatialPointToAeComp(
+                comp, targetWorld + Vec3{aimed.v[0] - moved.v[0], aimed.v[1] - moved.v[1], aimed.v[2] - moved.v[2]});
+            cam.values.rotation = {0.0, 0.0, -(rig.roll + staticLayers(rig, "roll").v[0])};
+            stack(layers, rig, comp, {"position"});
+            layers.append(cam);
             break;
         }
         rootLayer.values.position = math::spatialPointToAeComp(comp, rig.position);
         RigChainLayer pan = null(RigPart::Pan);
         pan.values.rotation = {0.0, -rig.pan, 0.0};
-        RigChainLayer cam = cameraLayer(rig.zoom);
-        cam.values.rotation = {rig.tilt, 0.0, -rig.roll};
-        chain.layers = {rootLayer, pan, cam};
+        stack(layers, rig, comp, {"position"});
+        layers.append(rootLayer);
+        stack(layers, rig, comp, {"pan"});
+        layers.append(pan);
+        stack(layers, rig, comp, {"tilt"});
+        tiltedCamera(rig.tilt);
         break;
     }
     case RigMode::Orbit:
@@ -77,19 +186,29 @@ RigChain rigLayerChain(const camera::CameraRig &rig, const Vec3 &targetWorld, co
         azimuth.values.rotation = {0.0, -rig.azimuth, 0.0};
         RigChainLayer elevation = null(RigPart::Elevation);
         elevation.values.rotation = {-rig.elevation, 0.0, 0.0};
-        RigChainLayer cam = cameraLayer(rig.zoom);
+        stack(layers, rig, comp, {"targetPoint"});
+        layers.append(rootLayer);
+        stack(layers, rig, comp, {"azimuth"});
+        layers.append(azimuth);
+        stack(layers, rig, comp, {"elevation"});
+        layers.append(elevation);
         if (rig.mode == RigMode::Orbit) {
+            RigChainLayer cam = cameraLayer(zoom);
             cam.values.position = {0.0, 0.0, -rig.distance};
             cam.separatePosition = true;
             cam.values.rotation = {0.0, 0.0, -rig.roll};
-            chain.layers = {rootLayer, azimuth, elevation, cam};
+            // The camera is on its view axis: roll and distance commute.
+            stack(layers, rig, comp, {"distance", "roll"});
+            layers.append(cam);
         } else {
             RigChainLayer head = null(RigPart::Head);
             head.values.position = {rig.truck / par, -rig.pedestal, -rig.distance};
             head.separatePosition = true;
             head.values.rotation = {0.0, -rig.headPan, 0.0};
-            cam.values.rotation = {rig.headTilt, 0.0, -rig.roll};
-            chain.layers = {rootLayer, azimuth, elevation, head, cam};
+            stack(layers, rig, comp, {"distance", "truck", "pedestal"});
+            layers.append(head);
+            stack(layers, rig, comp, {"headPan", "headTilt"});
+            tiltedCamera(rig.headTilt);
         }
         break;
     }
@@ -133,7 +252,9 @@ QString createRigLayers(AeEditSession &session, const RigChain &chain, const QLi
         const RigChainLayer &l = chain.layers[i];
         const qint64 id = ids[i];
         QString name = rigName;
-        if (!l.camera) {
+        if (l.part == RigPart::Motion) {
+            name = rigName + QLatin1Char(' ') + l.name;
+        } else if (!l.camera) {
             QString part = rigPartName(l.part);
             part[0] = part[0].toUpper();
             name = rigName + QLatin1Char(' ') + part;

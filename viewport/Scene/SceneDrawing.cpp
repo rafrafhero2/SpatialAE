@@ -299,7 +299,7 @@ SceneDrawing drawScene(const SceneData &scene, const DrawOptions &options)
         if (options.parentLinks && o->parent.isValid()) {
             const SceneObject *parent = scene.object(o->parent);
             const auto parentWorld = scene.worldMatrix(o->parent);
-            if (parent && isDrawn(scene, *parent) && parentWorld && parentWorld->isFinite()) {
+            if (parent && isDrawn(scene, *parent) && !options.hidden.contains(o->parent) && parentWorld && parentWorld->isFinite()) {
                 const bool lit = selected || options.selected.contains(o->parent);
                 out.links.add(world->mapPoint(o->transform.pivot), lit ? kLinkSelected : kLink);
                 out.links.add(parentWorld->mapPoint(parent->transform.pivot), lit ? kLinkSelected : kLink);

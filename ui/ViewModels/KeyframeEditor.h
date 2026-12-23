@@ -166,7 +166,9 @@ private:
         sync::AeEditProperty property = sync::AeEditProperty::Position;
         int dimension = -1;
         QString rigId;
-        QString param;
+        QString param; // the rig's track (camera::rigTrackId)
+        bool motionLayer = false; // a layer stacked on the value
+        bool enabled = true;      // it adds to the value
         // Read:
         QString label;
         QString unit;

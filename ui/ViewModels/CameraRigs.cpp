@@ -211,20 +211,41 @@ QVariantMap CameraRigs::rig(const QString &id) const
     const double now = m_scene.time();
     const CameraRig atTime = this->now(*stored);
     const CameraRig *r = &atTime;
+    // The state of one track at the playhead.
+    const auto track = [&](const QString &trackId) {
+        const QList<anim::Keyframe> keys = camera::rigKeys(*stored, trackId);
+        const double near = 0.5 * std::max(1e-6, m_scene.frameDuration());
+        const bool keyHere = std::any_of(keys.cbegin(), keys.cend(),
+                                         [&](const anim::Keyframe &k) { return std::abs(k.time - now) < near; });
+        const anim::Value v = camera::rigTrackValue(*stored, trackId, now);
+        QVariantList value;
+        for (int d = 0; d < v.dimensions; ++d)
+            value << v.v[d];
+        return QVariantMap{{QStringLiteral("animated"), !keys.isEmpty()},
+                           {QStringLiteral("keyAtTime"), keyHere},
+                           {QStringLiteral("keyCount"), keys.size()},
+                           {QStringLiteral("value"), value}};
+    };
     QVariantList params;
     for (const camera::RigParam &p : camera::rigParams()) {
-        const QList<anim::Keyframe> keys = camera::rigKeys(*stored, p.id);
-        bool keyHere = false;
-        for (const anim::Keyframe &k : keys)
-            keyHere = keyHere || std::abs(k.time - now) < 0.5 * std::max(1e-6, m_scene.frameDuration());
-        params << QVariantMap{{QStringLiteral("id"), p.id},
+        QVariantList layers;
+        for (const camera::RigMotionLayer &l : camera::rigMotionLayers(*stored, p.id)) {
+            const QString trackId = camera::rigTrackId(l.param, l.id);
+            QVariantMap m = track(trackId);
+            m.insert(QStringLiteral("track"), trackId);
+            m.insert(QStringLiteral("name"), l.name);
+            m.insert(QStringLiteral("enabled"), l.enabled);
+            layers << m;
+        }
+        QVariantMap own = track(p.id);
+        own.insert(QVariantMap{{QStringLiteral("id"), p.id},
                               {QStringLiteral("label"), p.label},
                               {QStringLiteral("dimensions"), p.dimensions},
                               {QStringLiteral("unit"), p.unit},
                               {QStringLiteral("used"), camera::rigParamUsed(*stored, p.id)},
-                              {QStringLiteral("animated"), !keys.isEmpty()},
-                              {QStringLiteral("keyAtTime"), keyHere},
-                              {QStringLiteral("keyCount"), keys.size()}};
+                              {QStringLiteral("canStack"), !isNative(id)},
+                              {QStringLiteral("layers"), layers}});
+        params << own;
     }
     const camera::ResolvedTarget target = camera::resolveTarget(r->target, &m_scene.scene());
     QString targetName = tr("Fixed point");
@@ -353,6 +374,95 @@ QString CameraRigs::setRigValue(const QString &id, const QString &field, const Q
         updateRig(next, id + QLatin1Char(':') + field);
     if (depthOn)
         emit depthOfFieldSwitchedOn(id);
+    return {};
+}
+
+void CameraRigs::replaceRig(const CameraRig &next, const QString &mergeKey)
+{
+    CameraRig *stored = m_setup.rig(next.id);
+    if (!stored || next == *stored)
+        return;
+    remember(mergeKey);
+    *m_setup.rig(next.id) = next;
+    emit rigChanged(next.id);
+    changed(true, false);
+}
+
+QString CameraRigs::setTrackValue(const QString &id, const QString &track, int dimension, double value)
+{
+    const CameraRig *stored = m_setup.rig(id);
+    if (!stored)
+        return tr("no such rig");
+    const camera::RigParam *p = camera::rigParam(track);
+    if (!p || !camera::hasRigTrack(*stored, track) || dimension < 0 || dimension >= p->dimensions)
+        return tr("unknown rig value \"%1\"").arg(track);
+    if (!std::isfinite(value))
+        return tr("type a number");
+    const double now = m_scene.time();
+    anim::Value v = camera::rigTrackValue(*stored, track, now);
+    if (std::abs(v.v[dimension] - value) < 1e-12)
+        return {};
+    v.v[dimension] = value;
+    CameraRig next = *stored;
+    if (camera::isRigParamAnimated(next, track))
+        camera::setRigKey(next, track, now, v);
+    else
+        camera::setRigParamValue(next, track, v);
+    camera::clampRig(next);
+    const bool keyed = next.animation != stored->animation;
+    const bool wasPending = isPending(*stored);
+    remember(QStringLiteral("%1:%2:%3").arg(id, track).arg(dimension));
+    *m_setup.rig(id) = next;
+    emit rigChanged(id);
+    changed(keyed || wasPending != isPending(next), false);
+    return {};
+}
+
+QString CameraRigs::addMotionLayer(const QString &id, const QString &param)
+{
+    const CameraRig *stored = m_setup.rig(id);
+    if (!stored || isNative(id))
+        return {};
+    CameraRig next = *stored;
+    const QString track = camera::addRigMotionLayer(next, param);
+    if (!track.isEmpty())
+        replaceRig(next);
+    return track;
+}
+
+QString CameraRigs::removeMotionLayer(const QString &id, const QString &track)
+{
+    const CameraRig *stored = m_setup.rig(id);
+    if (!stored)
+        return tr("no such rig");
+    CameraRig next = *stored;
+    if (!camera::removeRigMotionLayer(next, track))
+        return tr("no such motion layer");
+    replaceRig(next);
+    return {};
+}
+
+QString CameraRigs::renameMotionLayer(const QString &id, const QString &track, const QString &name)
+{
+    const CameraRig *stored = m_setup.rig(id);
+    if (!stored)
+        return tr("no such rig");
+    CameraRig next = *stored;
+    if (const QString why = camera::renameRigMotionLayer(next, track, name); !why.isEmpty())
+        return why;
+    replaceRig(next);
+    return {};
+}
+
+QString CameraRigs::setMotionLayerEnabled(const QString &id, const QString &track, bool enabled)
+{
+    const CameraRig *stored = m_setup.rig(id);
+    if (!stored)
+        return tr("no such rig");
+    CameraRig next = *stored;
+    if (!camera::setRigMotionLayerEnabled(next, track, enabled))
+        return tr("no such motion layer");
+    replaceRig(next);
     return {};
 }
 
@@ -516,7 +626,7 @@ QString CameraRigs::setRigAnimated(const QString &id, const QString &param, bool
     const CameraRig *stored = m_setup.rig(id);
     if (!stored)
         return tr("no such rig");
-    if (!camera::rigParam(param))
+    if (!camera::hasRigTrack(*stored, param))
         return tr("unknown rig value \"%1\"").arg(param);
     if (camera::isRigParamAnimated(*stored, param) == on)
         return {};
@@ -524,12 +634,12 @@ QString CameraRigs::setRigAnimated(const QString &id, const QString &param, bool
         return nativeKey(id, param, on ? 1 : -1);
     const double now = m_scene.time();
     CameraRig next = *stored;
-    const CameraRig current = camera::rigAtTime(*stored, now);
+    const anim::Value current = camera::rigTrackValue(*stored, param, now);
     if (on) {
-        camera::setRigKey(next, param, now, camera::rigParamValue(current, param));
+        camera::setRigKey(next, param, now, current);
     } else {
         camera::setRigKeys(next, param, {});
-        camera::setRigParamValue(next, param, camera::rigParamValue(current, param));
+        camera::setRigParamValue(next, param, current);
     }
     camera::clampRig(next);
     remember();
@@ -544,7 +654,7 @@ QString CameraRigs::toggleRigKey(const QString &id, const QString &param)
     const CameraRig *stored = m_setup.rig(id);
     if (!stored)
         return tr("no such rig");
-    if (!camera::rigParam(param))
+    if (!camera::hasRigTrack(*stored, param))
         return tr("unknown rig value \"%1\"").arg(param);
     if (isNative(id))
         return nativeKey(id, param, 0);
@@ -556,11 +666,11 @@ QString CameraRigs::toggleRigKey(const QString &id, const QString &param)
     keys.removeIf([&](const anim::Keyframe &k) { return std::abs(k.time - now) < near; });
     if (keys.size() != before) {
         if (keys.isEmpty()) // the last key: the value stays as it is here
-            camera::setRigParamValue(next, param, camera::rigParamValue(camera::rigAtTime(*stored, now), param));
+            camera::setRigParamValue(next, param, camera::rigTrackValue(*stored, param, now));
         if (const QString why = camera::setRigKeys(next, param, keys); !why.isEmpty())
             return why;
     } else {
-        camera::setRigKey(next, param, now, camera::rigParamValue(camera::rigAtTime(*stored, now), param));
+        camera::setRigKey(next, param, now, camera::rigTrackValue(*stored, param, now));
     }
     remember();
     *m_setup.rig(id) = next;
@@ -603,7 +713,7 @@ QString CameraRigs::setRigKeys(const QString &id, const QString &param, const QL
         return tr("That camera rig no longer exists.");
     CameraRig next = *stored;
     if (keys.isEmpty())
-        camera::setRigParamValue(next, param, camera::rigParamValue(now(*stored), param));
+        camera::setRigParamValue(next, param, camera::rigTrackValue(*stored, param, m_scene.time()));
     if (const QString why = camera::setRigKeys(next, param, keys); !why.isEmpty())
         return why;
     if (next == *stored)
@@ -640,6 +750,7 @@ QString CameraRigs::setRigMode(const QString &id, const QString &mode)
         next.path.name = next.name;
     } else if (r->mode == RigMode::Path) {
         // Leave the path where the camera is on it now.
+        next = this->now(*r);
         next.mode = m;
         double pivot = (now.target - now.position).length();
         if (!(pivot >= camera::kRigMinDistance))
@@ -648,9 +759,11 @@ QString CameraRigs::setRigMode(const QString &id, const QString &mode)
             next.lookAt = true;
         next.target = {0, now.target};
         camera::placeRig(next, now.position, now.rotation, pivot, now.zoom, now.target);
+        next = camera::rigWithTracksOf(*r, next, m_scene.time());
     } else {
         next = camera::withMode(this->now(*r), m, targetPoint(*r));
-        next.animation = r->animation; // the keys stay; unused ones wait for their mode
+        // The keys and motion layers stay; unused ones wait for their mode.
+        next = camera::rigWithTracksOf(*r, next, m_scene.time());
     }
     remember();
     *r = next;
@@ -675,7 +788,7 @@ QString CameraRigs::setRigTarget(const QString &id, qint64 layerId)
     if (layerId == 0 && r->target.layerId == 0)
         return {};
     const camera::RigPose before = pose(*r);
-    CameraRig next = *r;
+    CameraRig next = now(*r); // as shown: with its motion layers
     if (layerId == 0) {
         // A fixed point where the target is now: nothing moves.
         next.target = {0, targetPoint(*r)};
@@ -693,6 +806,7 @@ QString CameraRigs::setRigTarget(const QString &id, qint64 layerId)
             camera::placeRig(next, before.position, before.rotation, pivot, 0.0, layer.point);
         }
     }
+    next = camera::rigWithTracksOf(*r, next, m_scene.time());
     camera::clampRig(next);
     const bool wasPending = isPending(*r);
     remember();

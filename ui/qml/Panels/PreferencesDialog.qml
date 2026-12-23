@@ -161,6 +161,16 @@ StyledDialog {
                 checked: root.settings.showLabels
                 onToggled: root.settings.showLabels = checked
             }
+            StyledCheckBox {
+                text: qsTr("2D layers")
+                checked: root.settings.show2DLayers
+                onToggled: root.settings.show2DLayers = checked
+            }
+            StyledCheckBox {
+                text: qsTr("Light 3D models with the comp's After Effects lights (textured view)")
+                checked: root.settings.useAeLights
+                onToggled: root.settings.useAeLights = checked
+            }
             Heading { text: qsTr("Transform gizmo") }
             StyledCheckBox {
                 text: qsTr("Local axes")

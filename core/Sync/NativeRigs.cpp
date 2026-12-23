@@ -1,6 +1,7 @@
 #include "Sync/NativeRigs.h"
 
 #include "Animation/KeyEditing.h"
+#include "Animation/Sampling.h"
 #include "Camera/RigAnimation.h"
 #include "Sync/AePathCommit.h"
 #include "Sync/AeTimeSampling.h"
@@ -28,6 +29,7 @@ constexpr auto kLookAt = "spatialae:lookAt";
 constexpr auto kFlyStep = "spatialae:flyStep=";
 constexpr auto kTarget = "spatialae:target=";
 constexpr auto kStash = "spatialae:stash=";
+constexpr auto kMotionLayer = "spatialae:motionLayer=";
 
 QString tagValue(const AeLayer &l, const char *prefix)
 {
@@ -40,7 +42,7 @@ QString tagValue(const AeLayer &l, const char *prefix)
 std::optional<RigPart> partFromName(const QString &name)
 {
     for (const RigPart p : {RigPart::Root, RigPart::Pan, RigPart::Azimuth, RigPart::Elevation, RigPart::Head,
-                            RigPart::Camera})
+                            RigPart::Tilt, RigPart::Camera})
         if (rigPartName(p) == name)
             return p;
     return std::nullopt;
@@ -311,10 +313,21 @@ QStringList cameraTags(const QString &rigId, const CameraRig &rig, const QJsonOb
 
 using ControlTarget = NativeControl;
 
+// The rig's own control maps: the camera's tilt may be on a null of its own.
+QList<RigControlMap> controlMaps(const NativeRig &info, const math::CompFrame &comp)
+{
+    QList<RigControlMap> maps = rigControlMaps(info.mode, info.lookAt, comp);
+    if (info.layer(RigPart::Tilt) != 0)
+        for (RigControlMap &m : maps)
+            if (m.part == RigPart::Camera && m.property == AeEditProperty::RotationX)
+                m.part = RigPart::Tilt;
+    return maps;
+}
+
 QList<ControlTarget> controlTargets(const NativeRig &info, const math::CompFrame &comp)
 {
     QList<ControlTarget> out;
-    for (const RigControlMap &m : rigControlMaps(info.mode, info.lookAt, comp)) {
+    for (const RigControlMap &m : controlMaps(info, comp)) {
         const qint64 id = info.layer(m.part);
         if (id == 0)
             continue;
@@ -325,6 +338,201 @@ QList<ControlTarget> controlTargets(const NativeRig &info, const math::CompFrame
         if (const qint64 id = info.layer(p.part))
             out.append({p.control, AeTarget{id, p.property, -1}, 1.0, 0.0, true});
     return out;
+}
+
+// --- Values summed on the camera -------------------------------------------------
+// One track of a sum: its keys, or its static value.
+struct SumTrack
+{
+    QList<Keyframe> keys;
+    anim::Value fixed;
+    double sign = 1.0;
+};
+
+SumTrack sumTrack(const CameraRig &rig, const QString &track, double sign = 1.0)
+{
+    return {camera::rigKeys(rig, track), camera::rigParamValue(rig, track), sign};
+}
+
+QList<SumTrack> layerTracks(const CameraRig &rig, const char *param, double sign = 1.0)
+{
+    QList<SumTrack> out;
+    for (const camera::RigMotionLayer &m : rig.motionLayers)
+        if (m.enabled && m.param == QLatin1String(param))
+            out << sumTrack(rig, camera::rigTrackId(m.param, m.id), sign);
+    return out;
+}
+
+// Keys of the sum of `tracks`; none when no track is keyed. One keyed track
+// keeps its keys and eases; straight ones keep a key at each key time. The
+// sum of eased tracks is not an eased track: one key per frame (`perFrame`).
+QList<Keyframe> sumKeys(const QList<SumTrack> &tracks, int dimensions, double frame, bool *perFrame)
+{
+    QList<const SumTrack *> keyed;
+    bool straight = true;
+    for (const SumTrack &t : tracks) {
+        if (t.keys.isEmpty())
+            continue;
+        keyed << &t;
+        for (const Keyframe &k : t.keys)
+            straight = straight && k.inInterpolation == anim::Interpolation::Linear
+                       && k.outInterpolation == anim::Interpolation::Linear;
+    }
+    if (keyed.isEmpty())
+        return {};
+    if (keyed.size() == 1) {
+        QList<Keyframe> out = anim::affineKeys(keyed.first()->keys, keyed.first()->sign, 0.0);
+        for (Keyframe &k : out)
+            for (const SumTrack &t : tracks)
+                if (t.keys.isEmpty())
+                    for (int d = 0; d < dimensions; ++d)
+                        k.value.v[d] += t.sign * t.fixed.v[d];
+        return out;
+    }
+    QList<double> times;
+    if (straight) {
+        for (const SumTrack *t : keyed)
+            for (const Keyframe &k : t->keys)
+                times << k.time;
+        std::sort(times.begin(), times.end());
+        times.erase(std::unique(times.begin(), times.end(), [](double a, double b) { return b - a < 1e-6; }),
+                    times.end());
+    } else {
+        double first = keyed.first()->keys.first().time, last = first;
+        for (const SumTrack *t : keyed) {
+            first = std::min(first, t->keys.first().time);
+            last = std::max(last, t->keys.last().time);
+        }
+        if (!(frame > 0.0))
+            return {};
+        *perFrame = true;
+        const auto f0 = static_cast<qint64>(std::floor(first / frame + 1e-6));
+        const auto f1 = static_cast<qint64>(std::ceil(last / frame - 1e-6));
+        for (qint64 f = f0; f <= f1; ++f)
+            times << static_cast<double>(f) * frame;
+    }
+    QList<Keyframe> out;
+    for (const double time : std::as_const(times)) {
+        Keyframe k;
+        k.time = time;
+        k.value.dimensions = dimensions;
+        for (const SumTrack &t : tracks) {
+            const anim::Value v = t.keys.isEmpty()
+                                      ? t.fixed
+                                      : anim::sampleKeyframes(t.keys, anim::ChannelKind::Generic, dimensions, time);
+            for (int d = 0; d < dimensions; ++d)
+                k.value.v[d] += t.sign * v.v[d];
+        }
+        out << k;
+    }
+    return out;
+}
+
+// `rig` with the keys the camera layer gets for the values whose motion
+// layers no null can carry (isRigMotionOnCamera), and for the point of
+// interest of a look-at rig, which takes back what its position nulls add.
+CameraRig withCameraSums(const CameraRig &rig, const NativeRigWrite &w, QString *why)
+{
+    CameraRig out = rig;
+    const double frame = w.frameDuration ? w.frameDuration->seconds() : 0.0;
+    for (const char *param : {"zoom", "focusDistance", "aperture", "roll", "targetPoint"}) {
+        if (!isRigMotionOnCamera(rig.mode, rig.lookAt, QString::fromLatin1(param)))
+            continue;
+        const QString id = QLatin1String(param);
+        QList<SumTrack> tracks = layerTracks(rig, param);
+        if (id == QLatin1String("targetPoint"))
+            tracks << layerTracks(rig, "position", -1.0);
+        if (tracks.isEmpty())
+            continue;
+        tracks.prepend(sumTrack(rig, id));
+        const bool anyKeys = std::any_of(tracks.cbegin(), tracks.cend(), [](const SumTrack &t) { return !t.keys.isEmpty(); });
+        if (!anyKeys)
+            continue; // the static values are in the chain (rigLayerChain)
+        bool perFrame = false;
+        const QList<Keyframe> keys = sumKeys(tracks, camera::rigParam(id)->dimensions, frame, &perFrame);
+        if (keys.isEmpty()) {
+            *why = QStringLiteral("stacked %1 layers need the comp's exact frame duration (read it with the current "
+                                  "Bridge)")
+                       .arg(camera::rigParam(id)->label);
+            return out;
+        }
+        if (const QString e = camera::setRigKeys(out, id, keys); !e.isEmpty()) {
+            *why = e;
+            return out;
+        }
+        if (perFrame && w.notes)
+            *w.notes << QStringLiteral("the stacked eases of %1 on \"%2\" became one key per frame on the camera: "
+                                       "a null cannot carry that value")
+                            .arg(id == QLatin1String("targetPoint") ? QStringLiteral("the Point of Interest")
+                                                                    : camera::rigParam(id)->label,
+                                 rig.name);
+    }
+    return out;
+}
+
+// A value of the camera itself with what its unkeyed motion layers add.
+double withStaticLayers(const CameraRig &rig, const char *param, double value)
+{
+    for (const camera::RigMotionLayer &m : rig.motionLayers)
+        if (m.enabled && m.param == QLatin1String(param))
+            value += m.value.v[0];
+    return value;
+}
+
+// Depth of field of a Path rig's camera, which has no nulls: the values, or
+// the keys of the values and their motion layers.
+QString writePathLens(AeEditSession &s, qint64 camId, const CameraRig &rig, const NativeRigWrite &w)
+{
+    if (!rig.depthOfField)
+        return {};
+    QString why = s.setValue({camId, AeEditProperty::DepthOfField, -1}, {1.0});
+    if (!why.isEmpty())
+        return why;
+    const CameraRig summed = withCameraSums(rig, w, &why);
+    const std::tuple<const char *, AeEditProperty, double> values[] = {
+        {"focusDistance", AeEditProperty::FocusDistance, rig.focusDistance},
+        {"aperture", AeEditProperty::Aperture, rig.aperture}};
+    for (const auto &[param, property, value] : values) {
+        if (!why.isEmpty())
+            return why;
+        const AeTarget target{camId, property, -1};
+        const QList<Keyframe> keys = camera::rigKeys(summed, QString::fromLatin1(param));
+        why = keys.isEmpty() ? s.setValue(target, {withStaticLayers(rig, param, value)})
+                             : replaceKeys(s, target, keys, false, {}, w);
+    }
+    return why;
+}
+
+// The motion layers' keys, each on its own null, easing kept per axis.
+QString writeMotionKeys(AeEditSession &s, const CameraRig &rig, const QHash<QString, qint64> &nullOf,
+                        const math::CompFrame &comp, const NativeRigWrite &w)
+{
+    for (auto it = nullOf.cbegin(); it != nullOf.cend(); ++it) {
+        const QList<Keyframe> keys = camera::rigKeys(rig, it.key());
+        const camera::RigMotionLayer *m = camera::rigMotionLayer(rig, it.key());
+        if (keys.isEmpty() || !m)
+            continue;
+        const QList<RigControlMap> maps = rigMotionMaps(m->param, comp);
+        for (int d = 0; d < maps.size(); ++d) {
+            QList<Keyframe> own = keys;
+            if (maps.size() > 1) {
+                for (Keyframe &k : own) {
+                    k.value = anim::Value::scalar(k.value.v[d]);
+                    const auto axis = [&](QList<anim::TemporalEase> &e) {
+                        if (!e.isEmpty())
+                            e = {e.value(d, e.last())};
+                    };
+                    axis(k.inEase);
+                    axis(k.outEase);
+                }
+            }
+            const AeTarget target{it.value(), maps[d].property, maps[d].dimension};
+            if (const QString why = replaceKeys(s, target, anim::affineKeys(own, maps[d].a, 0.0), false, {}, w);
+                !why.isEmpty())
+                return why;
+        }
+    }
+    return {};
 }
 
 } // namespace
@@ -390,19 +598,33 @@ QList<NativeRig> nativeRigs(const AeCompSnapshot &snapshot)
         const QString stash = tagValue(*cam, kStash);
         if (!stash.isEmpty())
             r.stash = QJsonDocument::fromJson(stash.toUtf8()).object();
-        const QHash<RigPart, qint64> &have = parts.value(r.id);
+        const QHash<RigPart, qint64> have = parts.value(r.id);
         bool complete = true;
         qint64 parent = 0;
-        for (const RigPart p : chainParts(r.mode, r.lookAt)) {
+        // The nulls of the rig's motion layers may stand between its parts.
+        const auto parentPart = [&](const AeLayer &l) {
+            qint64 id = l.parentId;
+            for (qsizetype steps = 0; id != 0 && steps < snapshot.layers.size(); ++steps) {
+                const AeLayer *p = layerById(snapshot, id);
+                if (!p || nativeRigOf(*p) != r.id || tagValue(*p, kPart) != rigPartName(RigPart::Motion))
+                    break;
+                id = p->parentId;
+            }
+            return id;
+        };
+        QList<RigPart> wanted = chainParts(r.mode, r.lookAt);
+        if (have.contains(RigPart::Tilt))
+            wanted.insert(wanted.size() - 1, RigPart::Tilt);
+        for (const RigPart p : std::as_const(wanted)) {
             const qint64 id = have.value(p);
             const AeLayer *l = id ? layerById(snapshot, id) : nullptr;
             // The chain must still be a chain: each part under the one before.
-            if (!l || (parent != 0 && l->parentId != parent)) {
+            if (!l || (parent != 0 && parentPart(*l) != parent)) {
                 complete = false;
                 break;
             }
             if (r.layers.isEmpty())
-                r.parentLayer = l->parentId;
+                r.parentLayer = parentPart(*l);
             r.layers.append({p, id});
             parent = id;
         }
@@ -431,7 +653,7 @@ std::optional<CameraRig> readNativeRig(const AeCompSnapshot &sampled, const AeCo
     r.aperture = cam->aperture.scalar(r.aperture);
     const auto keyedLayer = [&](qint64 id) { return layerById(keyed, id); };
 
-    for (const RigControlMap &m : rigControlMaps(info.mode, info.lookAt, comp)) {
+    for (const RigControlMap &m : controlMaps(info, comp)) {
         const AeLayer *l = layerById(sampled, info.layer(m.part));
         if (!l)
             return std::nullopt;
@@ -531,23 +753,38 @@ QString createLayers(AeEditSession &s, const CameraRig &rig, const Vec3 &targetW
     if (rootParent != 0)
         why = s.setParent(ids.first(), rootParent, AeParentMode::KeepPosition);
     // Tags: the rig and its parts; the camera holds the settings.
+    QHash<QString, qint64> nullOf; // motion track -> its null
     for (qsizetype i = 0; i < chain.layers.size() && why.isEmpty(); ++i) {
         const RigPart part = chain.layers[i].part;
-        why = part == RigPart::Camera
-                  ? s.setNativeTags(ids[i], cameraTags(rig.id, placed, stash))
-                  : s.setNativeTags(ids[i], {QLatin1String(kRig) + rig.id, QLatin1String(kPart) + rigPartName(part)});
+        if (part == RigPart::Camera) {
+            why = s.setNativeTags(ids[i], cameraTags(rig.id, placed, stash));
+            continue;
+        }
+        QStringList tags{QLatin1String(kRig) + rig.id, QLatin1String(kPart) + rigPartName(part)};
+        if (part == RigPart::Motion) {
+            const QString &track = chain.layers[i].motionTrack;
+            tags << QLatin1String(kMotionLayer) + track;
+            nullOf.insert(track, ids[i]);
+        }
+        why = s.setNativeTags(ids[i], tags);
     }
     const qint64 camId = ids.last();
-    // Lens values the chain does not set.
+    // Lens values the chain does not set, with their layers' static values.
     if (why.isEmpty() && rig.depthOfField)
         why = s.setValue({camId, AeEditProperty::DepthOfField, -1}, {1.0});
     if (why.isEmpty())
-        why = s.setValue({camId, AeEditProperty::FocusDistance, -1}, {rig.focusDistance});
+        why = s.setValue({camId, AeEditProperty::FocusDistance, -1}, {withStaticLayers(rig, "focusDistance", rig.focusDistance)});
     if (why.isEmpty())
-        why = s.setValue({camId, AeEditProperty::Aperture, -1}, {rig.aperture});
+        why = s.setValue({camId, AeEditProperty::Aperture, -1}, {withStaticLayers(rig, "aperture", rig.aperture)});
     if (!why.isEmpty())
         return why;
-    // Keys: written as changes from an unkeyed rig.
+    // Keys: the layers' on their nulls, the rig's own as changes from an
+    // unkeyed rig.
+    if (why = writeMotionKeys(s, rig, nullOf, comp, w); !why.isEmpty())
+        return why;
+    const CameraRig summed = withCameraSums(rig, w, &why);
+    if (!why.isEmpty())
+        return why;
     const AeCompSnapshot snap = s.preview();
     const QList<NativeRig> made = nativeRigs(snap);
     const auto it = std::find_if(made.cbegin(), made.cend(), [&](const NativeRig &r) { return r.id == rig.id; });
@@ -558,10 +795,10 @@ QString createLayers(AeEditSession &s, const CameraRig &rig, const Vec3 &targetW
         return QStringLiteral("the rig's layers could not be read back");
     unkeyed->animation.clear();
     CameraRig keyed = *unkeyed;
-    keyed.animation = rig.animation;
+    keyed.animation = summed.animation;
     QJsonObject waiting = stash;
-    for (const anim::Channel &c : rig.animation.channels()) {
-        bool used = false;
+    for (const anim::Channel &c : summed.animation.channels()) {
+        bool used = camera::isMotionTrack(c.property);
         for (const ControlTarget &t : controlTargets(*it, comp))
             used = used || t.control == c.property;
         if (!used && !c.keyframes.isEmpty())
@@ -639,12 +876,13 @@ QString expandRigForCommit(AeEditSession &session, const CameraRig &rig, const V
             why = trimNewLayers(session, rig, ids, write);
         }
         if (why.isEmpty() && outSummary)
-            *outSummary = QStringLiteral("expanded rig \"%1\" (%2) to AE null hierarchy + camera")
-                              .arg(rig.name, camera::rigModeName(rig.mode));
+            *outSummary = QStringLiteral("expanded rig \"%1\" (%2) to AE null hierarchy + camera, %3 motion layer(s)")
+                              .arg(rig.name, camera::rigModeName(rig.mode))
+                              .arg(rig.motionLayers.size());
         return why;
     }
     camera::PathKeys keys;
-    const bool progressAnimated = camera::isRigParamAnimated(rig, u"progress");
+    const bool progressAnimated = camera::isPathProgressKeyed(rig);
     if (progressAnimated) {
         double first = 0.0, last = 0.0;
         const camera::PathKeys baseKeys = camera::rigPathKeys(rig, pathContext);
@@ -665,6 +903,7 @@ QString expandRigForCommit(AeEditSession &session, const CameraRig &rig, const V
                                              &why);
     if (camId == 0)
         return why;
+    keys.depthOfField = false; // written below, with its own keys and eases
     const AePathCommitPlan plan = planPathOnCamera(session, camId, keys, true);
     if (!plan.ok())
         return plan.error;
@@ -678,6 +917,8 @@ QString expandRigForCommit(AeEditSession &session, const CameraRig &rig, const V
         if (const QString e = session.setInterpolation(k.target, k.time, k.interpolation); !e.isEmpty())
             return e;
     }
+    if (const QString e = writePathLens(session, camId, rig, write); !e.isEmpty())
+        return e;
     if (const QString e = trimNewLayers(session, rig, {camId}, write); !e.isEmpty())
         return e;
     if (outPathCameraId)

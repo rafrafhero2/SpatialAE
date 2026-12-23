@@ -4,7 +4,9 @@
 //
 // A rig is the chain of native layers rigLayerChain() describes. Each layer
 // carries tags (AeEditSession::kNativeTagPrefix):
-//   spatialae:rig=<rig id>   spatialae:part=<root|pan|azimuth|elevation|head|camera>
+//   spatialae:rig=<rig id>   spatialae:part=<root|pan|azimuth|elevation|head|tilt|camera>
+// (a commit's nulls for motion layers: part=motion and
+//   spatialae:motionLayer=<track id>)
 // and the camera layer also the rig's own settings:
 //   spatialae:mode=<free|orbit|advanced>   spatialae:lookAt   spatialae:flyStep=<px>
 //   spatialae:target=<AE layer id>   spatialae:stash=<JSON keys of controls the mode lacks>
@@ -99,6 +101,11 @@ QString createNativeRig(AeEditSession &session, const camera::CameraRig &rig, co
 // animated). Returns why it failed, or an empty string.
 // When `outPathCameraId` is non-null, a Path rig writes its created temp camera
 // layer id there so the caller can track its `spatialae:rig=<id>` tag after commit.
+// `targetWorld`: the target without the rig's motion layers
+// (camera::withoutMotionLayers). Every enabled motion layer of a value the mode
+// uses becomes one null with that layer's keys and eases (rigLayerChain);
+// those of the lens values are summed on the camera, one key per frame when
+// more than one track is eased (said in `write.notes`).
 QString expandRigForCommit(AeEditSession &session, const camera::CameraRig &rig, const math::Vec3 &targetWorld,
                            const math::CompFrame &comp, const NativeRigWrite &write,
                            const camera::PathContext &pathContext, QString *outSummary = nullptr,

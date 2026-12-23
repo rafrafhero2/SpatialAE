@@ -96,7 +96,12 @@ Column {
         root.noteIsWarning = warning
     }
     function set(field, value) {
-        root.report(root.rigs.setRigValue(root.rigId, field, value))
+        if (field.startsWith("track:")) { // one track alone: "track:<track>:<dimension>"
+            const parts = field.split(":")
+            root.report(root.rigs.setTrackValue(root.rigId, parts[1], parseInt(parts[2]), value))
+        } else {
+            root.report(root.rigs.setRigValue(root.rigId, field, value))
+        }
     }
     // Path values by name, point values as "p.<name>".
     function setPath(field, value) {
@@ -108,6 +113,13 @@ Column {
     // A rig value by setRigValue() field name (NaN when unknown).
     function valueOf(field) {
         const r = root.rig
+        if (field.startsWith("track:")) {
+            const parts = field.split(":")
+            const info = root.paramInfo(parts[1].split("#")[0])
+            const track = parts[1].indexOf("#") < 0 ? info
+                          : (info.layers || []).find(l => l.track === parts[1])
+            return track && track.value ? track.value[parseInt(parts[2])] : NaN
+        }
         const vector = { positionX: ["position", 0], positionY: ["position", 1], positionZ: ["position", 2],
                          targetPointX: ["targetPoint", 0], targetPointY: ["targetPoint", 1], targetPointZ: ["targetPoint", 2] }
         if (vector[field])
@@ -131,6 +143,22 @@ Column {
         return source[name] !== undefined ? source[name] : NaN
     }
     function paramInfo(id) { return root.params[id] || ({ used: false, animated: false, keyAtTime: false, keyCount: 0 }) }
+    // The fields of a value's row: with motion layers they are its own track
+    // (what the layers add to), without them the value itself.
+    function ownFields(param, fields) {
+        const layers = param.length > 0 ? root.paramInfo(param).layers || [] : []
+        return layers.length > 0 ? fields.map((f, i) => "track:" + param + ":" + i) : fields
+    }
+    function addMotionLayer(param) {
+        const track = root.rigs.addMotionLayer(root.rigId, param)
+        if (track.length === 0)
+            return
+        // Its (still empty) row shows in the Timeline.
+        const keys = root.sceneModel.keys
+        const open = "R|" + root.rigId
+        if (keys.expandedTracks.indexOf(open) < 0)
+            keys.expandedTracks = keys.expandedTracks.concat([open])
+    }
     // Looks through the rig and plays it from where its animation starts.
     function preview() {
         if (root.sceneModel.playing && root.lookingThrough) {
@@ -189,7 +217,8 @@ Column {
     // A value of the rig: stopwatch, label, one to three numbers and a unit,
     // then the previous key, the key at the playhead and the next key.
     // Without `param` (not animatable) the key controls stay empty.
-    component ParamRow: Item {
+    // Its motion layers (the + beside the label adds one) follow below.
+    component ParamRow: Column {
         id: paramRow
         property string label
         property string param             // camera::rigParams() id, or "" when not animatable
@@ -203,9 +232,12 @@ Column {
         readonly property var info: root.paramInfo(paramRow.param)
         readonly property bool keyed: paramRow.param.length > 0 && !!paramRow.info.animated
         readonly property real unitWidth: 18
+        readonly property var ownFields: root.ownFields(paramRow.param, paramRow.fields)
+        width: root.width
+
+        Item {
         width: root.width
         height: 24
-
         // Stopwatch: keys this value (or removes its keys).
         Item {
             id: watch
@@ -236,7 +268,7 @@ Column {
             id: rowLabel
             x: root.keyWidth + 2
             anchors.verticalCenter: parent.verticalCenter
-            width: root.labelWidth - 2
+            width: root.labelWidth - 2 - (addLayer.visible ? addLayer.width : 0)
             text: paramRow.label
             elide: Text.ElideRight
             color: paramRow.keyed ? Theme.textPrimary : Theme.textSecondary
@@ -252,12 +284,13 @@ Column {
             ToolTip.delay: 600
             ToolTip.text: paramRow.toolTip
         }
+        AddLayer { id: addLayer; param: paramRow.param; label: paramRow.label }
         Row {
             x: root.keyWidth + root.labelWidth
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.spacingXxs
             Repeater {
-                model: paramRow.fields
+                model: paramRow.ownFields
                 delegate: NumberField {
                     required property string modelData
                     anchors.verticalCenter: parent.verticalCenter
@@ -293,10 +326,17 @@ Column {
             label: paramRow.label
             keyAtTime: !!paramRow.info.keyAtTime
         }
+        }
+        MotionLayers {
+            param: paramRow.param
+            decimals: paramRow.decimals
+            step: paramRow.step
+            unit: paramRow.unit
+        }
     }
 
     // AE-style multi-revolution rotation row (Revolutions x Degrees).
-    component RotationParamRow: Item {
+    component RotationParamRow: Column {
         id: rotRow
         property string label
         property string param
@@ -307,9 +347,12 @@ Column {
         readonly property var info: root.paramInfo(rotRow.param)
         readonly property bool keyed: rotRow.param.length > 0 && !!rotRow.info.animated
         property real startTotal: 0
+        readonly property string ownField: root.ownFields(rotRow.param, [rotRow.field])[0]
+        width: root.width
+
+        Item {
         width: root.width
         height: 24
-
         Item {
             width: root.keyWidth
             height: parent.height
@@ -337,7 +380,7 @@ Column {
         Text {
             x: root.keyWidth + 2
             anchors.verticalCenter: parent.verticalCenter
-            width: root.labelWidth - 2
+            width: root.labelWidth - 2 - (addRotLayer.visible ? addRotLayer.width : 0)
             text: rotRow.label
             elide: Text.ElideRight
             color: rotRow.keyed ? Theme.textPrimary : Theme.textSecondary
@@ -353,18 +396,19 @@ Column {
             ToolTip.delay: 600
             ToolTip.text: rotRow.toolTip
         }
+        AddLayer { id: addRotLayer; param: rotRow.param; label: rotRow.label }
         RotationField {
             x: root.keyWidth + root.labelWidth
             anchors.verticalCenter: parent.verticalCenter
             width: root.width - root.keyWidth - root.labelWidth - root.navWidth - Theme.spacingXxs
-            value: root.valueOf(rotRow.field)
+            value: root.valueOf(rotRow.ownField)
             decimals: rotRow.decimals
             degStep: rotRow.degStep
-            onCommitted: total => root.flushScrub(rotRow.field, total)
-            onScrubStarted: rotRow.startTotal = root.valueOf(rotRow.field)
-            onScrubbed: total => root.setThrottled(rotRow.field, total)
-            onScrubFinished: total => root.flushScrub(rotRow.field, total)
-            onScrubCanceled: root.flushScrub(rotRow.field, rotRow.startTotal)
+            onCommitted: total => root.flushScrub(rotRow.ownField, total)
+            onScrubStarted: rotRow.startTotal = root.valueOf(rotRow.ownField)
+            onScrubbed: total => root.setThrottled(rotRow.ownField, total)
+            onScrubFinished: total => root.flushScrub(rotRow.ownField, total)
+            onScrubCanceled: root.flushScrub(rotRow.ownField, rotRow.startTotal)
         }
         KeyNav {
             anchors.right: parent.right
@@ -373,6 +417,246 @@ Column {
             param: rotRow.param
             label: rotRow.label
             keyAtTime: !!rotRow.info.keyAtTime
+        }
+        }
+        MotionLayers { param: rotRow.param; rotation: true; decimals: rotRow.decimals; step: rotRow.degStep }
+    }
+
+    // The + at the end of a value's label: stacks another track on it.
+    component AddLayer: Item {
+        id: addItem
+        objectName: "addMotionLayer"
+        property string param
+        property string label
+        x: root.keyWidth + root.labelWidth - width - 1
+        width: 14
+        height: 24
+        visible: addItem.param.length > 0 && !!root.paramInfo(addItem.param).canStack
+        Icon {
+            anchors.centerIn: parent
+            name: "plus"
+            size: 10
+            color: addMouse.containsMouse ? Theme.cameraRig : Theme.textDisabled
+        }
+        MouseArea {
+            id: addMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            onClicked: root.addMotionLayer(addItem.param)
+            ToolTip.visible: containsMouse
+            ToolTip.delay: 400
+            ToolTip.text: qsTr("Add a motion layer to %1: more keyframes on top of the ones it has, as parenting to "
+                               + "another null would. As many as you like; each has its own curve.").arg(addItem.label)
+        }
+    }
+
+    // The motion layers stacked on a value, one row each: on/off, name
+    // (double-click renames), its own stopwatch, numbers and keys, delete.
+    // Rows are told apart by position, so a refresh keeps the one in use.
+    component MotionLayers: Column {
+        id: stack
+        property string param
+        property bool rotation: false
+        property int decimals: 1
+        property real step: 1
+        property string unit
+        readonly property var info: root.paramInfo(stack.param)
+        readonly property var layers: stack.param.length > 0 ? stack.info.layers || [] : []
+        width: root.width
+        Repeater {
+            model: stack.layers.length
+            delegate: Item {
+                id: layerRow
+                required property int index
+                readonly property var entry: stack.layers[index] || ({ track: "", name: "", enabled: true, value: [] })
+                readonly property bool keyed: !!entry.animated
+                readonly property real fieldsWidth: root.width - root.keyWidth - root.labelWidth - root.navWidth - 16
+                                                    - Theme.spacingXxs
+                property real startTotal: 0
+                function field(d) { return "track:" + layerRow.entry.track + ":" + d }
+                objectName: "motionLayerRow"
+                width: root.width
+                height: 24
+                HoverHandler { id: rowHover }
+                Rectangle { // ties the rows to the value above them
+                    x: root.keyWidth / 2 - 1
+                    width: 2
+                    height: parent.height
+                    color: Theme.cameraRig
+                    opacity: layerRow.entry.enabled ? 0.45 : 0.15
+                }
+                Item {
+                    id: eye
+                    objectName: "motionLayerEye"
+                    x: root.keyWidth
+                    width: 14
+                    height: parent.height
+                    Icon {
+                        anchors.centerIn: parent
+                        name: layerRow.entry.enabled ? "eye" : "eyeOff"
+                        size: 12
+                        color: eyeMouse.containsMouse ? Theme.textPrimary
+                             : layerRow.entry.enabled ? Theme.textSecondary : Theme.textDisabled
+                    }
+                    MouseArea {
+                        id: eyeMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: root.report(root.rigs.setMotionLayerEnabled(root.rigId, layerRow.entry.track,
+                                                                               !layerRow.entry.enabled))
+                        ToolTip.visible: containsMouse
+                        ToolTip.delay: 500
+                        ToolTip.text: layerRow.entry.enabled ? qsTr("Turn off: it adds nothing, and Commit leaves it out")
+                                                             : qsTr("Turn on")
+                    }
+                }
+                Item {
+                    id: layerWatch
+                    anchors.left: eye.right
+                    width: 14
+                    height: parent.height
+                    Icon {
+                        anchors.centerIn: parent
+                        name: "stopwatch"
+                        size: 12
+                        color: layerRow.keyed ? Theme.keyframeAnimated
+                             : layerWatchMouse.containsMouse ? Theme.textPrimary : Theme.textDisabled
+                    }
+                    MouseArea {
+                        id: layerWatchMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: root.report(root.rigs.setRigAnimated(root.rigId, layerRow.entry.track, !layerRow.keyed))
+                        ToolTip.visible: containsMouse
+                        ToolTip.delay: 500
+                        ToolTip.text: layerRow.keyed
+                                      ? qsTr("Stop animating %1: its %n key(s) go (Undo brings them back)", "",
+                                             layerRow.entry.keyCount || 0).arg(layerRow.entry.name)
+                                      : qsTr("Animate %1: keys it at the playhead; changing it at other times keys it there")
+                                            .arg(layerRow.entry.name)
+                    }
+                }
+                Text {
+                    id: layerName
+                    objectName: "motionLayerName"
+                    anchors.left: layerWatch.right
+                    anchors.leftMargin: 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: root.keyWidth + root.labelWidth - x - 2
+                    visible: !renameLayer.visible
+                    text: layerRow.entry.name
+                    elide: Text.ElideLeft // the number at the end tells them apart
+                    color: layerRow.entry.enabled ? Theme.textSecondary : Theme.textDisabled
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeXs
+                    MouseArea {
+                        id: nameMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onDoubleClicked: {
+                            renameLayer.text = layerRow.entry.name
+                            renameLayer.visible = true
+                            renameLayer.forceActiveFocus()
+                            renameLayer.selectAll()
+                        }
+                        ToolTip.visible: containsMouse
+                        ToolTip.delay: 500
+                        ToolTip.text: qsTr("%1 (double-click to rename)").arg(layerRow.entry.name)
+                    }
+                }
+                StyledTextField {
+                    id: renameLayer
+                    anchors.left: layerWatch.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(root.width - x, 180)
+                    height: 22
+                    z: 2
+                    visible: false
+                    selectByMouse: true
+                    maximumLength: 60
+                    color: Theme.textPrimary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeSm
+                    onAccepted: {
+                        visible = false
+                        if (text.trim() !== layerRow.entry.name)
+                            root.report(root.rigs.renameMotionLayer(root.rigId, layerRow.entry.track, text))
+                    }
+                    onActiveFocusChanged: if (!activeFocus) visible = false
+                    Keys.onEscapePressed: visible = false
+                }
+                Row {
+                    visible: !stack.rotation
+                    x: root.keyWidth + root.labelWidth
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Theme.spacingXxs
+                    opacity: layerRow.entry.enabled ? 1 : 0.5
+                    Repeater {
+                        model: stack.rotation ? 0 : stack.info.dimensions || 1
+                        delegate: NumberField {
+                            required property int index
+                            readonly property string field: layerRow.field(index)
+                            property real startValue: 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: (layerRow.fieldsWidth - Theme.spacingXxs * (stack.info.dimensions - 1)) / Math.max(1, stack.info.dimensions)
+                            value: root.valueOf(field)
+                            decimals: stack.decimals
+                            step: stack.step
+                            onCommitted: v => root.flushScrub(field, v)
+                            onScrubStarted: startValue = value
+                            onScrubbed: d => root.setThrottled(field, startValue + d)
+                            onScrubFinished: d => root.flushScrub(field, startValue + d)
+                            onScrubCanceled: root.flushScrub(field, startValue)
+                        }
+                    }
+                }
+                RotationField {
+                    visible: stack.rotation
+                    x: root.keyWidth + root.labelWidth
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: layerRow.fieldsWidth
+                    opacity: layerRow.entry.enabled ? 1 : 0.5
+                    value: stack.rotation ? root.valueOf(layerRow.field(0)) : 0
+                    decimals: stack.decimals
+                    degStep: stack.step
+                    onCommitted: total => root.flushScrub(layerRow.field(0), total)
+                    onScrubStarted: layerRow.startTotal = root.valueOf(layerRow.field(0))
+                    onScrubbed: total => root.setThrottled(layerRow.field(0), total)
+                    onScrubFinished: total => root.flushScrub(layerRow.field(0), total)
+                    onScrubCanceled: root.flushScrub(layerRow.field(0), layerRow.startTotal)
+                }
+                KeyNav {
+                    anchors.right: remove.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: layerRow.keyed
+                    param: layerRow.entry.track
+                    label: layerRow.entry.name
+                    keyAtTime: !!layerRow.entry.keyAtTime
+                }
+                Item {
+                    id: remove
+                    objectName: "motionLayerRemove"
+                    anchors.right: parent.right
+                    width: 16
+                    height: parent.height
+                    Icon {
+                        anchors.centerIn: parent
+                        name: "close"
+                        size: 11
+                        visible: rowHover.hovered
+                        color: removeMouse.containsMouse ? Theme.textPrimary : Theme.textDisabled
+                    }
+                    MouseArea {
+                        id: removeMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: root.report(root.rigs.removeMotionLayer(root.rigId, layerRow.entry.track))
+                        ToolTip.visible: containsMouse
+                        ToolTip.delay: 500
+                        ToolTip.text: qsTr("Delete %1 and its keys (Undo brings them back)").arg(layerRow.entry.name)
+                    }
+                }
+            }
         }
     }
 

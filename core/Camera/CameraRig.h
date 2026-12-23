@@ -32,6 +32,10 @@
 // a time. Keys use the same representation and interpolation rules as After
 // Effects keys (anim::Keyframe).
 //
+// Motion layers (`motionLayers`) stack more tracks on one value, as parented
+// nulls do in After Effects but without the nulls: the value is its own
+// track plus every enabled layer's. Each has its own keys and static value.
+//
 // SpatialAe world conventions (docs/coordinate-systems.md): +Y up, units are AE
 // pixels, a camera looks down its local -Z with +Y up. Angles are degrees.
 //   pan        about world +Y; positive turns left (seen from above, counter-
@@ -78,6 +82,19 @@ struct RigTarget
     bool operator==(const RigTarget &) const = default;
 };
 
+// One extra track stacked on a rig value (RigParam `param`). Its keys are the
+// channel "<param>#<id>" of CameraRig::animation (rigTrackId).
+struct RigMotionLayer
+{
+    QString id;    // unique in the rig, never empty: "m1", "m2", ...
+    QString param; // the value it adds to
+    QString name;
+    bool enabled = true; // off: adds nothing, and a commit leaves it out
+    anim::Value value;   // what it adds while it has no keys
+
+    bool operator==(const RigMotionLayer &) const = default;
+};
+
 struct CameraRig
 {
     QString id; // stable, generated
@@ -120,6 +137,7 @@ struct CameraRig
 
     CameraPath path; // Path mode (id and name follow the rig's)
     anim::AnimationContainer animation; // keyed values, by RigAnimation id
+    QList<RigMotionLayer> motionLayers; // in the order they were added
 
     // Unified rig layer bar span in comp seconds (outPoint < 0 means comp duration).
     double inPoint = 0.0;

@@ -24,6 +24,36 @@ camera rigs; the proofs (D4 to D6) and the store (D7) stay in use.
   commit of that rig.
 - "Write Keys" is gone.
 
+## Revision (2026-12-23): motion layers ("virtual nulls")
+
+Requested by the user: what editors do by parenting a camera to a stack of
+nulls, on one rig layer.
+
+- Every animatable rig value takes any number of extra tracks
+  (`camera::RigMotionLayer`; + beside the value). The value is its own track
+  **plus** the sum of the layers that are on. A layer has a name, an on/off
+  switch, a value or keys, and its own row and curve. Its keys are in the
+  rig's animation container under `<value>#<layer id>`, so undo, retiming,
+  easing and saving treat it like any other track (`cameras.json` version 3).
+- Steering the rig, or typing a whole value, changes the value's own track.
+- Commit (`sync::rigLayerChain`) gives every layer that is on its own null,
+  tagged `spatialae:part=motion` and hidden like the rest of the rig. It sits where
+  adding equals parenting: Position and Point above the root; Azimuth and
+  Elevation above their control null; Distance, Truck and Pedestal above the
+  head; Head Pan, Head Tilt and Tilt above the camera's tilt; Roll next to
+  the camera. The null's keys are the layer's keys, eases included.
+  `tst_nativerigs` compares camera and rig at every frame, for each mode and
+  three pixel aspects.
+- Free and Advanced rigs with Roll layers get one more null ("Tilt"), because
+  the camera's own X and Z Rotation cannot have a null between them.
+- Not carried by nulls, summed on the camera: Zoom, Focus Distance and
+  Aperture, and Point and Roll of a Free rig that looks at its target. Linear
+  tracks keep their keys; two or more eased tracks become one key per frame,
+  and Commit says so. A keyed Progress is baked, as before.
+- The preview keeps a sum inside the value's range (Distance at least 1 px);
+  the nulls in After Effects do not.
+- Not tested in After Effects.
+
 ## Context
 
 User testing of the rig / motion path / keyframe work showed that camera rigs

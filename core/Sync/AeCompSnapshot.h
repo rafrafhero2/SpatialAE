@@ -177,6 +177,11 @@ struct AeLayer
     AeProperty castsShadows;
     AeProperty shadowDarkness;
     AeProperty shadowDiffusion;
+    // Read only (no edit writes them).
+    AeProperty falloffType; // 1 none, 2 smooth, 3 inverse square clamped
+    AeProperty falloffStart;
+    AeProperty falloffDistance;
+    qint64 lightSourceId = 0; // environment lights: the layer their image comes from
 
     // AE's layer-to-comp matrix at the read time, converted to SpatialAe's matrix
     // conventions (column vectors) but still in AE space.

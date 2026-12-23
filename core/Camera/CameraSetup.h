@@ -63,7 +63,7 @@ struct CameraSetup
     bool operator==(const CameraSetup &) const = default;
 };
 
-inline constexpr int kCameraSetupVersion = 2;
+inline constexpr int kCameraSetupVersion = 3; // 3: motion layers
 
 QJsonObject cameraSetupToJson(const CameraSetup &setup);
 

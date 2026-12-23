@@ -4,6 +4,8 @@
 #include "Camera/CameraSetup.h"
 #include "Camera/RigAnimation.h"
 
+#include <QtCore/QJsonArray>
+#include <QtCore/QSet>
 #include <QtTest/QtTest>
 
 #include <cmath>
@@ -35,6 +37,14 @@ bool near(const Vec3 &a, const Vec3 &b, double tolerance)
 bool sameRotation(const math::Quat &a, const math::Quat &b, double tolerance = 1e-6)
 {
     return std::abs(std::abs(a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z) - 1.0) < tolerance;
+}
+
+Keyframe linear(double t, double v)
+{
+    Keyframe k;
+    k.time = t;
+    k.value = Value::scalar(v);
+    return k;
 }
 
 } // namespace
@@ -245,6 +255,167 @@ private slots:
         QVERIFY(keys.aperture.isEmpty());
         QCOMPARE(keys.apertureValue, 12.0);
         QVERIFY(keys.zoom.isEmpty()); // not changing: a static value
+    }
+
+    // --- Motion layers ---------------------------------------------------
+
+    void layersAddToTheValue()
+    {
+        CameraRig r;
+        r.mode = RigMode::Orbit;
+        setRigKey(r, u"azimuth", 0.0, Value::scalar(10));
+        setRigKey(r, u"azimuth", 2.0, Value::scalar(30));
+        const QString a = addRigMotionLayer(r, u"azimuth");
+        const QString b = addRigMotionLayer(r, u"azimuth");
+        QCOMPARE(rigMotionLayer(r, a)->name, QStringLiteral("Azimuth Layer 1"));
+        QCOMPARE(rigMotionLayer(r, b)->name, QStringLiteral("Azimuth Layer 2"));
+        QVERIFY(a != b);
+        QCOMPARE(rigAtTime(r, 1.0).azimuth, 20.0); // new layers change nothing
+        // Each layer has its own keys; the value is the sum.
+        QCOMPARE(setRigKeys(r, a, {linear(0.0, 0.0), linear(1.0, 100.0)}), QString());
+        QCOMPARE(setRigKeys(r, b, {linear(1.0, -5.0), linear(2.0, 5.0)}), QString());
+        QCOMPARE(rigKeys(r, u"azimuth").size(), 2);
+        QCOMPARE(rigAtTime(r, 0.5).azimuth, 15.0 + 50.0 - 5.0);
+        QCOMPARE(rigAtTime(r, 1.5).azimuth, 25.0 + 100.0 + 0.0);
+        QCOMPARE(rigTrackValue(r, u"azimuth", 1.5).v[0], 25.0);
+        QCOMPARE(rigTrackValue(r, a, 0.5).v[0], 50.0);
+        QCOMPARE(rigMotionOffset(r, u"azimuth", 0.5).v[0], 45.0);
+        // Turned off, it adds nothing and keeps its keys.
+        QVERIFY(setRigMotionLayerEnabled(r, a, false));
+        QCOMPARE(rigAtTime(r, 0.5).azimuth, 15.0 - 5.0);
+        QCOMPARE(rigKeys(r, a).size(), 2);
+        QVERIFY(setRigMotionLayerEnabled(r, a, true));
+        // Sampling what was sampled changes nothing.
+        const CameraRig once = rigAtTime(r, 0.7);
+        QCOMPARE(rigAtTime(once, 0.7), once);
+        // Removing one leaves the others' keys.
+        QVERIFY(removeRigMotionLayer(r, a));
+        QVERIFY(!removeRigMotionLayer(r, a));
+        QVERIFY(!r.animation.channel(a));
+        QCOMPARE(rigAtTime(r, 0.5).azimuth, 15.0 - 5.0);
+        QCOMPARE(withoutMotionLayers(r).animation.channels().size(), 1);
+        // Names and what is refused.
+        QVERIFY(!renameRigMotionLayer(r, b, QStringLiteral("  ")).isEmpty());
+        QCOMPARE(renameRigMotionLayer(r, b, QStringLiteral(" Drift ")), QString());
+        QCOMPARE(rigMotionLayer(r, b)->name, QStringLiteral("Drift"));
+        QVERIFY(addRigMotionLayer(r, u"nope").isEmpty());
+        QVERIFY(addRigMotionLayer(r, b).isEmpty()); // no layers on layers
+        QVERIFY(!setRigKeys(r, a, {linear(0.0, 1.0)}).isEmpty()); // a layer that is gone
+    }
+
+    void vectorLayersAndEases()
+    {
+        CameraRig r;
+        r.mode = RigMode::Free;
+        r.position = {10, 20, 30};
+        const QString t = addRigMotionLayer(r, u"position");
+        QVERIFY(setRigParamValue(r, t, Value::vec3({1, 2, 3}))); // a static offset
+        QVERIFY(near(rigAtTime(r, 0.0).position, {11, 22, 33}, 1e-12));
+        Keyframe a, b;
+        a.value = Value::vec3({0, 0, 0});
+        b.time = 1.0;
+        b.value = Value::vec3({100, -50, 0});
+        a.outInterpolation = b.inInterpolation = anim::Interpolation::Bezier;
+        a.outEase = b.inEase = {{0, 80}, {0, 80}, {0, 80}};
+        QCOMPARE(setRigKeys(r, t, {a, b}), QString());
+        QVERIFY(near(rigAtTime(r, 0.5).position, {60, -5, 30}, 1e-6)); // symmetric ease: half way
+        const double early = rigAtTime(r, 0.2).position.x - 10.0;
+        QVERIFY2(early > 0.0 && early < 10.0, qPrintable(QString::number(early))); // the layer's own ease
+    }
+
+    void manyLayers()
+    {
+        // No limit: ids and names stay unique, the sum is right.
+        CameraRig r;
+        r.mode = RigMode::Orbit;
+        r.elevation = 3.0;
+        QSet<QString> ids, names;
+        for (int i = 0; i < 200; ++i) {
+            const QString t = addRigMotionLayer(r, u"elevation");
+            ids << t;
+            names << rigMotionLayer(r, t)->name;
+            QCOMPARE(setRigKeys(r, t, {linear(0.0, 0.0), linear(1.0, 0.1)}), QString());
+        }
+        QCOMPARE(ids.size(), 200);
+        QCOMPARE(names.size(), 200);
+        QVERIFY(std::abs(rigAtTime(r, 1.0).elevation - 23.0) < 1e-9);
+        QVERIFY(std::abs(rigAtTime(r, 0.5).elevation - 13.0) < 1e-9);
+    }
+
+    void editsGoToTheOwnTrack()
+    {
+        // Steering or typing the whole value changes its own track by what is
+        // left after the layers.
+        CameraRig r;
+        r.mode = RigMode::Orbit;
+        r.azimuth = 10.0;
+        const QString t = addRigMotionLayer(r, u"azimuth");
+        QCOMPARE(setRigKeys(r, t, {linear(0.0, 0.0), linear(1.0, 40.0)}), QString());
+        CameraRig e = rigAtTime(r, 0.5);
+        QCOMPARE(e.azimuth, 30.0);
+        QCOMPARE(rigWithEdit(r, e, 0.5), r); // nothing changed
+        e.azimuth = 50.0;
+        CameraRig out = rigWithEdit(r, e, 0.5);
+        QCOMPARE(out.azimuth, 30.0);
+        QCOMPARE(out.motionLayers, r.motionLayers);
+        QCOMPARE(rigKeys(out, t), rigKeys(r, t));
+        QCOMPARE(rigAtTime(out, 0.5).azimuth, 50.0);
+        // Keyed: a key in the own track.
+        setRigKey(r, u"azimuth", 0.0, Value::scalar(10));
+        out = rigWithEdit(r, e, 0.5);
+        QCOMPARE(rigKeys(out, u"azimuth").size(), 2);
+        QCOMPARE(rigAtTime(out, 0.5).azimuth, 50.0);
+        // A mode change or a new target keeps the layers too.
+        CameraRig u = r;
+        QVERIFY(removeRigKey(u, u"azimuth", 0.0));
+        QCOMPARE(rigAtTime(rigWithTracksOf(u, e, 0.5), 0.5).azimuth, 50.0);
+    }
+
+    void progressLayers()
+    {
+        CameraRig r;
+        r.mode = RigMode::Path;
+        QVERIFY(!isPathProgressKeyed(r));
+        const QString t = addRigMotionLayer(r, u"progress");
+        QVERIFY(!isPathProgressKeyed(r)); // an empty layer does not take over
+        QCOMPARE(setRigKeys(r, t, {linear(0.0, 0.0), linear(1.0, 80.0)}), QString());
+        QVERIFY(isPathProgressKeyed(r));
+        QCOMPARE(rigAtTime(r, 0.5).progress, 40.0);
+        QVERIFY(setRigMotionLayerEnabled(r, t, false));
+        QVERIFY(!isPathProgressKeyed(r));
+    }
+
+    void layersAreSaved()
+    {
+        CameraSetup s;
+        CameraRig r;
+        r.id = QStringLiteral("a");
+        r.name = QStringLiteral("Orbit 1");
+        const QString t = addRigMotionLayer(r, u"truck");
+        const QString p = addRigMotionLayer(r, u"targetPoint");
+        QCOMPARE(setRigKeys(r, t, {linear(0.0, 0.0), linear(1.0, 80.0)}), QString());
+        QVERIFY(setRigParamValue(r, p, Value::vec3({1, 2, 3})));
+        QVERIFY(setRigMotionLayerEnabled(r, p, false));
+        QCOMPARE(renameRigMotionLayer(r, t, QStringLiteral("Shake")), QString());
+        s.rigs << r;
+        QJsonObject json = cameraSetupToJson(s);
+        CameraSetupParse back = cameraSetupFromJson(json);
+        QVERIFY2(back.problems.isEmpty(), qPrintable(back.problems.join(QLatin1Char(';'))));
+        QCOMPARE(back.setup.rigs.first(), r);
+        // A damaged layer is left out and said; its keys do not stay behind.
+        QJsonArray rigs = json.value(QStringLiteral("rigs")).toArray();
+        QJsonObject o = rigs[0].toObject();
+        QJsonArray layers = o.value(QStringLiteral("motionLayers")).toArray();
+        QJsonObject bad = layers[0].toObject();
+        bad.insert(QStringLiteral("param"), QStringLiteral("nope"));
+        layers[0] = bad;
+        o.insert(QStringLiteral("motionLayers"), layers);
+        rigs[0] = o;
+        json.insert(QStringLiteral("rigs"), rigs);
+        back = cameraSetupFromJson(json);
+        QCOMPARE(back.problems.size(), 1);
+        QCOMPARE(back.setup.rigs.first().motionLayers.size(), 1);
+        QVERIFY(back.setup.rigs.first().animation.isEmpty());
     }
 };
 

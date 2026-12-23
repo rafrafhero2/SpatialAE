@@ -884,6 +884,7 @@ void SceneViewModel::rebuildTimeline()
             {QStringLiteral("index"), l.index + 1},
             {QStringLiteral("name"), o ? o->name : (l.name.isEmpty() ? l.sourceName : l.name)},
             {QStringLiteral("kind"), o ? objectTypeName(o->type) : QStringLiteral("layer")},
+            {QStringLiteral("flat"), o && o->type == ObjectType::Layer && !o->is3D}, // a 2D layer
             {QStringLiteral("inPoint"), in},
             {QStringLiteral("outPoint"), out},
             {QStringLiteral("shown"), l.videoActive},
@@ -1802,7 +1803,8 @@ void SceneViewModel::commitEdits()
             QString summary;
             qint64 pathCamId = 0;
             const QString why = sync::expandRigForCommit(
-                expanded, rig, m_view->rigs()->targetPoint(rig), comp, write, pathCtx, &summary, &pathCamId);
+                expanded, rig, m_view->rigs()->targetPoint(camera::withoutMotionLayers(rig)), comp, write, pathCtx,
+                &summary, &pathCamId);
             if (!why.isEmpty()) {
                 setCommitReport({QStringLiteral("Not committed: %1").arg(why)}, false);
                 return;
@@ -2351,6 +2353,13 @@ viewport::DrawOptions SceneViewModel::drawOptions() const
     const QList<ObjectId> &sel = m_scene.selection();
     options.selected = QSet<ObjectId>(sel.begin(), sel.end());
     options.hidden = m_hiddenObjects;
+    if (!m_show2DLayers) {
+        for (const ObjectId id : m_scene.depthFirstOrder()) {
+            const SceneObject *o = m_scene.object(id);
+            if (o && !o->is3D && (o->type == ObjectType::Layer || o->type == ObjectType::Null))
+                options.hidden.insert(id);
+        }
+    }
     options.active = sel.isEmpty() ? ObjectId{} : sel.last();
     options.activeCamera = m_activeCamera;
     options.parentLinks = m_parentLinks;
@@ -2440,6 +2449,33 @@ void SceneViewModel::setParentLinks(bool on)
     emit parentLinksChanged();
 }
 
+void SceneViewModel::setShow2DLayers(bool on)
+{
+    if (m_show2DLayers == on)
+        return;
+    m_show2DLayers = on;
+    if (m_assets)
+        m_assets->flatLayersToggled();
+    rebuildDrawing();
+    emit show2DLayersChanged();
+}
+
+bool SceneViewModel::isOutsideItsSpan(ObjectId id) const
+{
+    const AeLayer *l = layerFor(id);
+    return l && !l->spans(m_sampleTime);
+}
+
+QSet<ObjectId> SceneViewModel::objectsOutsideTheirSpan() const
+{
+    QSet<ObjectId> out;
+    for (auto it = m_layerIndex.cbegin(); it != m_layerIndex.cend(); ++it) {
+        if (!m_snapshot.layers[it.value()].spans(m_sampleTime))
+            out.insert(it.key());
+    }
+    return out;
+}
+
 void SceneViewModel::rebuildDrawing()
 {
     m_drawing = viewport::drawScene(m_scene, drawOptions());
@@ -2449,7 +2485,7 @@ void SceneViewModel::rebuildDrawing()
 bool SceneViewModel::selectionBounds(Vec3 *min, Vec3 *max) const
 {
     viewport::DrawOptions options;
-    options.hidden = m_hiddenObjects;
+    options.hidden = drawOptions().hidden; // frames what is shown
     const QList<ObjectId> &sel = m_scene.selection();
     bool any = false;
     Vec3 lo, hi;

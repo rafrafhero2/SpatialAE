@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(SpatialAe
-    VERSION 1.0.1
+    VERSION 1.1.0
     DESCRIPTION "Native 3D editor for Adobe After Effects workflows"
     LANGUAGES CXX)
 

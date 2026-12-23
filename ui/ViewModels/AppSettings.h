@@ -42,6 +42,11 @@ class AppSettings final : public QObject
     Q_PROPERTY(bool showLabels READ showLabels WRITE setShowLabels NOTIFY changed)
     // Viewport shading: Cards (false, default) or Textured.
     Q_PROPERTY(bool texturedView READ texturedView WRITE setTexturedView NOTIFY changed)
+    // 2D layers in the viewport (cards, or snapshots in the textured view).
+    Q_PROPERTY(bool show2DLayers READ show2DLayers WRITE setShow2DLayers NOTIFY changed)
+    // Textured view: the comp's After Effects lights light the models when it
+    // has any (true, default), or always the studio light.
+    Q_PROPERTY(bool useAeLights READ useAeLights WRITE setUseAeLights NOTIFY changed)
     Q_PROPERTY(bool showParentLinks READ showParentLinks WRITE setShowParentLinks NOTIFY changed)
     Q_PROPERTY(bool localAxes READ localAxes WRITE setLocalAxes NOTIFY changed)
     // Gizmo snapping (Ctrl while dragging): px, degrees, percent.
@@ -69,6 +74,10 @@ public:
     [[nodiscard]] bool texturedView() const { return m_texturedView; }
     void setTexturedView(bool on);
     void setShowLabels(bool on);
+    [[nodiscard]] bool show2DLayers() const { return m_show2DLayers; }
+    void setShow2DLayers(bool on);
+    [[nodiscard]] bool useAeLights() const { return m_useAeLights; }
+    void setUseAeLights(bool on);
     [[nodiscard]] bool showParentLinks() const { return m_showParentLinks; }
     void setShowParentLinks(bool on);
     [[nodiscard]] bool localAxes() const { return m_localAxes; }
@@ -106,6 +115,8 @@ private:
     bool m_showGrid = true;
     bool m_showLabels = true;
     bool m_texturedView = false;
+    bool m_show2DLayers = true;
+    bool m_useAeLights = true;
     bool m_showParentLinks = true;
     bool m_localAxes = false;
     double m_snapMove = 10.0;

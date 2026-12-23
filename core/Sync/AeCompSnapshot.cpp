@@ -413,6 +413,10 @@ AeLayer readLayer(Reader &r, const QJsonObject &o, const QString &path, bool nat
         l.castsShadows = readProperty(r, c, QStringLiteral("castsShadows"), cp);
         l.shadowDarkness = readProperty(r, c, QStringLiteral("shadowDarkness"), cp);
         l.shadowDiffusion = readProperty(r, c, QStringLiteral("shadowDiffusion"), cp);
+        l.falloffType = readProperty(r, c, QStringLiteral("falloffType"), cp);
+        l.falloffStart = readProperty(r, c, QStringLiteral("falloffStart"), cp);
+        l.falloffDistance = readProperty(r, c, QStringLiteral("falloffDistance"), cp);
+        l.lightSourceId = r.integer(c, QStringLiteral("sourceLayerId"), cp, 0);
     }
 
     const QList<double> m = r.numbers(o, QStringLiteral("toWorld"), path, 16, 16);

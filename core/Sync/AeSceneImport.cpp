@@ -123,6 +123,14 @@ LightData lightData(const AeLayer &l, const CompFrame &frame, bool parented, QLi
     d.coneAngle = std::clamp(l.coneAngle.scalar(d.coneAngle), 0.0, 180.0);
     d.coneFeather = std::clamp(l.coneFeather.scalar(d.coneFeather), 0.0, 100.0);
     d.castsShadows = l.castsShadows.scalar(0) > 0.5;
+    d.shadowDarkness = std::clamp(l.shadowDarkness.scalar(d.shadowDarkness), 0.0, 100.0);
+    d.shadowDiffusion = std::max(0.0, l.shadowDiffusion.scalar(d.shadowDiffusion));
+    // Measured (AE 26.3): 1 is None, what a new light has.
+    const double falloff = l.falloffType.scalar(1);
+    d.falloff = falloff > 2.5 ? LightFalloff::InverseSquareClamped
+              : falloff > 1.5 ? LightFalloff::Smooth : LightFalloff::None;
+    d.falloffStart = std::max(0.0, l.falloffStart.scalar(d.falloffStart));
+    d.falloffDistance = std::max(0.0, l.falloffDistance.scalar(d.falloffDistance));
     const Vec3 poi = l.anchorPoint.vec3();
     d.pointOfInterest = parented ? math::aeOffsetToSpatial(frame, poi) : math::aeCompPointToSpatial(frame, poi);
     return d;
@@ -219,7 +227,13 @@ AeImportResult importAeComp(const AeCompSnapshot &snap)
         switch (type) {
         case ObjectType::Layer: data = layerData(l, comp, result.issues); break;
         case ObjectType::Camera: data = cameraData(l, comp, frame, parented, result.issues); break;
-        case ObjectType::Light: data = lightData(l, frame, parented, result.issues); break;
+        case ObjectType::Light: {
+            LightData light = lightData(l, frame, parented, result.issues);
+            if (const AeLayer *image = byId.value(l.lightSourceId); image && image->source)
+                light.environmentImage = image->source->path;
+            data = light;
+            break;
+        }
         case ObjectType::Model: {
             ModelData m;
             const QString tagged = assets::modelPathFromTags(l.flags);

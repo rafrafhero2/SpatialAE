@@ -57,12 +57,10 @@ QThreadPool &storePool()
     return pool;
 }
 
-// 3D layers After Effects can render pixels for. 2D layers stay cards: After
-// Effects stacks them by layer order, not depth, so an opaque full-frame 2D
-// background would hide every 3D layer behind the comp plane.
+// Layers After Effects can render pixels for.
 bool hasPixels(const sync::AeLayer &l)
 {
-    if (l.id <= 0 || !l.is3D || l.guide || l.adjustment)
+    if (l.id <= 0 || l.guide || l.adjustment)
         return false;
     switch (l.kind) {
     case sync::AeLayerKind::Av: return !l.isNull && (!l.source || !l.source->missing);
@@ -152,12 +150,35 @@ void ViewportAssets::sceneShown()
     QSet<scene::ObjectId> texturedIds, shownModels;
     if (m_textured && m_scene.hasScene()) {
         const scene::SceneData &s = m_scene.scene();
+        // After Effects draws the stack from the bottom up: a 2D layer below
+        // every 3D layer is behind them all, one above every 3D layer is in
+        // front, wherever they are in depth.
+        const QSet<scene::ObjectId> &generated = m_scene.hiddenObjects();
+        QHash<scene::ObjectId, int> stack; // 1 = top
+        int first3D = 0, last3D = 0, place = 0;
+        for (const sync::AeLayer &l : m_scene.shownComp().layers) {
+            const scene::ObjectId id = m_scene.objectForLayer(l.id);
+            stack.insert(id, ++place);
+            const scene::SceneObject *o = s.object(id);
+            if (o && o->is3D && o->visible && !generated.contains(id) &&
+                (o->type == scene::ObjectType::Layer || o->type == scene::ObjectType::Model)) {
+                first3D = first3D == 0 ? place : first3D;
+                last3D = place;
+            }
+        }
         for (const scene::ObjectId id : s.depthFirstOrder()) {
             const scene::SceneObject *o = s.object(id);
             if (!o || !o->visible)
                 continue;
-            if (const auto *d = std::get_if<scene::LayerData>(&o->data); d && o->is3D && !d->texture.isEmpty()) {
-                layers.append({o->sync.hostLayerId, static_cast<qint64>(id.value), d->texture.file});
+            if (const auto *d = std::get_if<scene::LayerData>(&o->data); d && (o->is3D || m_scene.show2DLayers()) && !d->texture.isEmpty()) {
+                AssetItemModel::Item item{o->sync.hostLayerId, static_cast<qint64>(id.value), d->texture.file, {}, 0};
+                if (!o->is3D) {
+                    item.order = stack.value(id);
+                    item.placement = item.order > last3D    ? QStringLiteral("behind")
+                                     : item.order < first3D ? QStringLiteral("front")
+                                                            : QStringLiteral("plane");
+                }
+                layers.append(item);
                 texturedIds.insert(id);
             } else if (const auto *m = std::get_if<scene::ModelData>(&o->data);
                        m && !m->assetPath.isEmpty() && !m_failedModels.contains(m->assetPath)) {
@@ -170,8 +191,13 @@ void ViewportAssets::sceneShown()
     m_shownModels = shownModels;
     const bool layersChanged = m_layerItems->sync(layers);
     const bool modelsChanged = m_modelItems->sync(models);
-    if (layersChanged || modelsChanged)
+    const bool front = std::any_of(layers.cbegin(), layers.cend(), [](const AssetItemModel::Item &i) {
+        return i.placement == QLatin1String("front");
+    });
+    if (layersChanged || modelsChanged || front != m_pictureInFront) {
+        m_pictureInFront = front;
         emit itemsChanged();
+    }
 
     // The first switch to Textured for a comp without snapshots fetches them.
     const QString key = compKey();
@@ -185,7 +211,21 @@ void ViewportAssets::sceneShown()
     }
 }
 
-QString ViewportAssets::refreshTextures()
+bool ViewportAssets::wantsSnapshot(const sync::AeLayer &layer) const
+{
+    return hasPixels(layer) && (layer.is3D || m_scene.show2DLayers());
+}
+
+void ViewportAssets::flatLayersToggled()
+{
+    if (!m_textured)
+        return;
+    sceneShown();
+    if (m_scene.show2DLayers() && canRefresh() && !refreshing() && m_cache.hasComp(compKey()))
+        refreshTextures(true);
+}
+
+QString ViewportAssets::refreshTextures(bool missingOnly)
 {
     if (refreshing())
         return tr("textures are being refreshed");
@@ -199,12 +239,14 @@ QString ViewportAssets::refreshTextures()
     }
     QList<qint64> queue;
     for (const sync::AeLayer &l : m_scene.shownComp().layers) {
-        if (hasPixels(l))
+        if (wantsSnapshot(l) && !(missingOnly && textureFor(l.id)))
             queue.append(l.id);
     }
+    if (queue.isEmpty() && missingOnly)
+        return {};
     if (queue.isEmpty()) {
-        setStatus(tr("No 3D layers with pixels to snapshot"));
-        return tr("no 3D layers with pixels");
+        setStatus(tr("No layers with pixels to snapshot"));
+        return tr("no layers with pixels");
     }
     ++m_generation;
     m_queue = queue;

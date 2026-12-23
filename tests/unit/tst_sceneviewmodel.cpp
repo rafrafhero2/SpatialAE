@@ -486,6 +486,103 @@ private slots:
         QVERIFY(rigs->editedPath().isEmpty());
     }
 
+    void rigMotionLayers()
+    {
+        SceneViewModel model(nullptr);
+        QVERIFY(model.loadAeComp(withKeyframes()));
+        ViewportController *view = model.view();
+        CameraRigs *rigs = view->rigs();
+        KeyframeEditor *keys = model.keys();
+        view->setViewportSize(1600, 900);
+        const QString id = view->newRig(QStringLiteral("orbit"));
+        const QString az = QStringLiteral("azimuth"), rigTrack = QStringLiteral("R|") + id;
+        const auto total = [&] { return rigs->rig(id).value(az).toDouble(); };
+        const auto info = [&](const QString &param) {
+            for (const QVariant &p : rigs->rig(id).value(QStringLiteral("params")).toList())
+                if (p.toMap().value(QStringLiteral("id")).toString() == param)
+                    return p.toMap();
+            return QVariantMap{};
+        };
+        const auto layers = [&] { return info(az).value(QStringLiteral("layers")).toList(); };
+        QCOMPARE(rigs->setRigValue(id, az, 10.0), QString());
+        // The value is keyed 10 -> 30, a layer on it 0 -> 100.
+        QCOMPARE(rigs->setRigAnimated(id, az, true), QString());
+        model.setTime(2.0);
+        QCOMPARE(rigs->setRigValue(id, az, 30.0), QString());
+        model.setTime(0.0);
+        const QString one = rigs->addMotionLayer(id, az), two = rigs->addMotionLayer(id, az);
+        QCOMPARE(layers().size(), 2);
+        QCOMPARE(layers()[1].toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Azimuth Layer 2"));
+        QCOMPARE(total(), 10.0);
+        QVERIFY(rigs->addMotionLayer(id, QStringLiteral("nope")).isEmpty());
+        QCOMPARE(rigs->setRigAnimated(id, one, true), QString());
+        model.setTime(2.0);
+        QCOMPARE(rigs->setTrackValue(id, one, 0, 100.0), QString());
+        QCOMPARE(rigs->setTrackValue(id, two, 0, 7.0), QString()); // no keys: a fixed offset
+        QCOMPARE(total(), 137.0);
+        QCOMPARE(info(az).value(QStringLiteral("value")).toList(), (QVariantList{30.0}));
+        model.setTime(1.0);
+        QCOMPARE(total(), 20.0 + 50.0 + 7.0);
+        QCOMPARE(rigs->rigKeys(id, az).size(), 2);
+        QCOMPARE(rigs->rigKeys(id, one).size(), 2);
+        // The view looks from the sum.
+        const QVector3D eye = view->position();
+        QCOMPARE(rigs->setMotionLayerEnabled(id, one, false), QString());
+        QCOMPARE(total(), 27.0);
+        QVERIFY((view->position() - eye).length() > 1.0);
+        QCOMPARE(rigs->setMotionLayerEnabled(id, one, true), QString());
+
+        // Steering changes the value's own track, never a layer.
+        const auto layerKeys = rigs->rigKeys(id, one);
+        view->orbit(50, 0);
+        QCOMPARE(rigs->rigKeys(id, one), layerKeys);
+        QCOMPARE(rigs->rigKeys(id, az).size(), 3);
+        model.undoEdit();
+        QCOMPARE(rigs->rigKeys(id, az).size(), 2);
+
+        // The Timeline: one row each, also for a layer without keys; the
+        // Graph Editor: one curve each.
+        const QVariantList rows = keys->rows(rigTrack);
+        QCOMPARE(rows.size(), 3);
+        QCOMPARE(rows[1].toMap().value(QStringLiteral("label")).toString(), QStringLiteral("Azimuth Layer 1"));
+        QCOMPARE(rows[1].toMap().value(QStringLiteral("keys")).toList().size(), 2);
+        QCOMPARE(rows[2].toMap().value(QStringLiteral("keys")).toList().size(), 0);
+        const QString ch0 = rigTrack + QStringLiteral("|azimuth"), ch1 = rigTrack + QLatin1Char('|') + one;
+        QCOMPARE(rows[1].toMap().value(QStringLiteral("channel")).toString(), ch1);
+        keys->setGraphChannels({ch0, ch1});
+        const QVariantList curves = keys->graph(QStringLiteral("value"), 0.0, 2.0, 32).value(QStringLiteral("curves")).toList();
+        QCOMPARE(curves.size(), 2);
+        QVERIFY(curves[0].toMap().value(QStringLiteral("points")) != curves[1].toMap().value(QStringLiteral("points")));
+        // Easing a layer's key leaves the value's own keys alone.
+        const auto own = rigs->rigKeys(id, az);
+        keys->select({keys->rows(rigTrack)[1].toMap().value(QStringLiteral("keys")).toList()[1].toMap()
+                          .value(QStringLiteral("id")).toString()}, QStringLiteral("replace"));
+        QCOMPARE(keys->applyEase(QStringLiteral("easyEase")), QString());
+        QCOMPARE(rigs->rigKeys(id, one)[1].inInterpolation, spatialae::anim::Interpolation::Bezier);
+        QCOMPARE(rigs->rigKeys(id, az), own);
+
+        // Rename, delete, undo.
+        QCOMPARE(rigs->renameMotionLayer(id, one, QStringLiteral("Drift")), QString());
+        QVERIFY(!rigs->renameMotionLayer(id, one, QString()).isEmpty());
+        QCOMPARE(keys->rows(rigTrack)[1].toMap().value(QStringLiteral("label")).toString(), QStringLiteral("Drift"));
+        const double before = total();
+        QCOMPARE(rigs->removeMotionLayer(id, one), QString());
+        QCOMPARE(layers().size(), 1);
+        QCOMPARE(keys->rows(rigTrack).size(), 2);
+        model.undoEdit();
+        QCOMPARE(layers().size(), 2);
+        QCOMPARE(total(), before);
+        // Another mode sees the same picture, and keeps the layers.
+        const QVector3D at = view->position();
+        QCOMPARE(rigs->setRigMode(id, QStringLiteral("free")), QString());
+        QVERIFY((view->position() - at).length() < 1e-3);
+        QCOMPARE(layers().size(), 2);
+        const QString p = rigs->addMotionLayer(id, QStringLiteral("position"));
+        QCOMPARE(rigs->setTrackValue(id, p, 1, 40.0), QString());
+        const double y = rigs->rig(id).value(QStringLiteral("position")).toList()[1].toDouble();
+        QCOMPARE(info(QStringLiteral("position")).value(QStringLiteral("value")).toList()[1].toDouble(), y - 40.0);
+    }
+
     void rigKeyframesAndKeyEditor()
     {
         SceneViewModel model(nullptr);

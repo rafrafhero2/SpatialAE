@@ -382,6 +382,7 @@ int Application::exec(int &argc, char **argv)
         ui::SceneViewModel *scene = m_sceneViewModel.get();
         auto apply = [settings, scene] {
             scene->setParentLinks(settings->showParentLinks());
+            scene->setShow2DLayers(settings->show2DLayers());
             scene->setOffsetNulls(settings->offsetNulls());
             scene->view()->setSnapSteps(settings->snapMove(), settings->snapRotate(), settings->snapScale());
         };
@@ -773,10 +774,13 @@ void Application::smokeTestTexturedView(QQuickWindow *window)
     QTimer::singleShot(600, &loop, &QEventLoop::quit);
     window->update();
     loop.exec();
+    const auto *lights = window->findChild<QObject *>(QStringLiteral("aeLights"));
     qCInfo(lcApp).nospace() << "Smoke test textured: cardsEmpty=" << cardsEmpty << " snapshots="
                             << assets.layerItems()->rowCount() << " models=" << shown.values().count(true) << " failed="
                             << shown.values().count(false) << " boxesShown="
-                            << files.size() - assets.modelItems()->rowCount();
+                            << files.size() - assets.modelItems()->rowCount() << " aeLights="
+                            << (lights ? lights->property("count").toInt() : -1) << " spot=" << (lights ? lights->property("spotCount").toInt() : -1)
+                            << " point=" << (lights ? lights->property("pointCount").toInt() : -1);
 }
 
 int Application::runSmokeTest()

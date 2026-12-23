@@ -68,8 +68,8 @@ solids and precomps start at (0, 0) with the source size; text and shape layers
 use their content bounds, which can start anywhere.
 
 Camera and light data use After Effects semantics (camera Zoom in pixels,
-two-node point of interest, light intensity in percent, cone angle and
-feather). Field-of-view conversion and projection are in the camera math
+two-node point of interest, light intensity in percent, cone angle, feather,
+falloff, shadows, and the file of an environment light's source layer). Field-of-view conversion and projection are in the camera math
 module (`core/Camera`, see [coordinate-systems.md](coordinate-systems.md)).
 
 ## Transform conventions

@@ -46,6 +46,8 @@ void AppSettings::load()
     m_offsetNulls = flag("animation/offsetNulls", true);
     m_showGrid = flag("viewport/showGrid", true);
     m_showLabels = flag("viewport/showLabels", true);
+    m_show2DLayers = flag("viewport/show2DLayers", true);
+    m_useAeLights = flag("viewport/useAeLights", true);
     m_texturedView = flag("viewport/textured", false);
     m_showParentLinks = flag("viewport/showParentLinks", true);
     m_localAxes = flag("viewport/localAxes", false);
@@ -76,6 +78,8 @@ void AppSettings::setLiveSync(bool on) { assign(m_liveSync, on, "general/liveSyn
 void AppSettings::setParentKeepsPosition(bool on) { assign(m_parentKeepsPosition, on, "general/parentKeepsPosition"); }
 void AppSettings::setOffsetNulls(bool on) { assign(m_offsetNulls, on, "animation/offsetNulls"); }
 void AppSettings::setShowGrid(bool on) { assign(m_showGrid, on, "viewport/showGrid"); }
+void AppSettings::setShow2DLayers(bool on) { assign(m_show2DLayers, on, "viewport/show2DLayers"); }
+void AppSettings::setUseAeLights(bool on) { assign(m_useAeLights, on, "viewport/useAeLights"); }
 void AppSettings::setShowLabels(bool on) { assign(m_showLabels, on, "viewport/showLabels"); }
 void AppSettings::setTexturedView(bool on) { assign(m_texturedView, on, "viewport/textured"); }
 void AppSettings::setShowParentLinks(bool on) { assign(m_showParentLinks, on, "viewport/showParentLinks"); }

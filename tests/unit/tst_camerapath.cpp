@@ -299,9 +299,9 @@ private slots:
         QCOMPARE(r.name, QStringLiteral("Old Orbit"));
         QCOMPARE(r.mode, RigMode::Path);
         QCOMPARE(r.path, p);
-        // Written back as version 2: no "paths" list.
+        // Written back as the current version: no "paths" list.
         const QJsonObject v2 = cameraSetupToJson(back.setup);
-        QCOMPARE(v2.value(QStringLiteral("version")).toInt(), 2);
+        QCOMPARE(v2.value(QStringLiteral("version")).toInt(), kCameraSetupVersion);
         QVERIFY(!v2.contains(QStringLiteral("paths")));
         QCOMPARE(cameraSetupFromJson(v2).setup, back.setup);
     }

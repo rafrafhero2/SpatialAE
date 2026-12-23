@@ -126,15 +126,28 @@ enum class LightType {
 QString lightTypeName(LightType type);
 bool lightTypeFromName(QStringView name, LightType *out);
 
+// How a light weakens with distance (AE's Falloff: 1, 2, 3).
+enum class LightFalloff {
+    None,
+    Smooth,
+    InverseSquareClamped,
+};
+
 struct LightData
 {
     LightType type = LightType::Point;
-    math::Vec3 color{1.0, 1.0, 1.0}; // linear 0-1 per channel
+    math::Vec3 color{1.0, 1.0, 1.0}; // as in AE's colour picker, 0-1 per channel
     double intensity = 100.0;        // percent
     double coneAngle = 90.0;         // degrees, spot only
     double coneFeather = 50.0;       // percent, spot only
     bool castsShadows = false;
+    double shadowDarkness = 100.0;  // percent
+    double shadowDiffusion = 0.0;   // pixels
+    LightFalloff falloff = LightFalloff::None;
+    double falloffStart = 500.0;    // pixels, AE's Radius
+    double falloffDistance = 500.0; // pixels, Smooth only
     math::Vec3 pointOfInterest; // parallel and spot; parent space
+    QString environmentImage;   // environment only: the file of its source layer
     bool operator==(const LightData &) const = default;
 };
 

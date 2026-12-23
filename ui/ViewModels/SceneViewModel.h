@@ -452,6 +452,12 @@ public:
     [[nodiscard]] int selectionCount() const { return static_cast<int>(m_scene.selection().size()); }
     [[nodiscard]] bool parentLinks() const { return m_parentLinks; }
     void setParentLinks(bool on);
+    // 2D layers drawn in the viewport (the panels always list them).
+    [[nodiscard]] bool show2DLayers() const { return m_show2DLayers; }
+    void setShow2DLayers(bool on);
+    // Objects whose layer is not between its in and out points at the playhead.
+    [[nodiscard]] QSet<scene::ObjectId> objectsOutsideTheirSpan() const;
+    [[nodiscard]] bool isOutsideItsSpan(scene::ObjectId id) const;
     [[nodiscard]] viewport::DrawOptions drawOptions() const;
 
     // --- Viewport transforms (gizmo drags) --------------------------------------
@@ -480,6 +486,7 @@ signals:
     void selectionChanged();
     void selectedItemsChanged();
     void parentLinksChanged();
+    void show2DLayersChanged();
     void inspectorChanged();
     void drawingChanged();
     void editsChanged();
@@ -596,6 +603,7 @@ private:
     scene::SceneData m_scene;
     bool m_hasScene = false;
     bool m_parentLinks = true;
+    bool m_show2DLayers = true;
     // A gizmo drag: the scene and values it started from, and the layers it changes.
     bool m_transforming = false;
     // An Inspector scrub in progress.

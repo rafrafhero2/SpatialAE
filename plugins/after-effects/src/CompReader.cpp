@@ -534,6 +534,14 @@ Json readLayer(AEGP_CompH comp, A_long index, const A_Time &t)
             default: break;
             }
             light.set("lightType", name);
+            // The layer an environment light takes its image from.
+            AEGP_LayerH image = nullptr;
+            if (type == AEGP_LightType_ENVIRONMENT &&
+                NOTE_OK(notes, S().lights->AEGP_GetLightSource(layer, &image)) && image) {
+                AEGP_LayerIDVal imageId = 0;
+                if (NOTE_OK(notes, S().layers->AEGP_GetLayerID(image, &imageId)))
+                    light.set("sourceLayerId", static_cast<std::int64_t>(imageId));
+            }
         }
         L.set("light", std::move(light));
     }

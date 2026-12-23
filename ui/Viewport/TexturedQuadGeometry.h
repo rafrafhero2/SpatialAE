@@ -14,7 +14,10 @@ namespace spatialae::ui {
 // of its texture rectangle (viewport::textureQuad, from SceneData) with
 // texture coordinates, so the plane follows the layer's exact world matrix
 // (shear included) without a node transform. Rebuilt only when the corners
-// or the layer's opacity change, never per frame.
+// or the layer's opacity change, never per frame. A 2D layer's plane is only
+// valid between its in and out points, so that the one shown is the one After
+// Effects shows, and all 2D planes sort from the same point: their depth bias
+// alone orders them.
 class TexturedQuadGeometry : public QQuick3DGeometry
 {
     Q_OBJECT
@@ -52,6 +55,7 @@ private:
     bool m_valid = false;
     std::array<float, 12> m_corners{};
     bool m_uploaded = false;
+    bool m_flat = false;
 };
 
 } // namespace spatialae::ui

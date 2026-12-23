@@ -180,8 +180,12 @@ PanelFrame {
             antialiasingQuality: SceneEnvironment.High
             // Something neutral for metals and glossy materials to reflect
             // (not drawn; snapshots and overlays are unlit).
-            lightProbe: root.textured ? studioProbe : null
-            probeExposure: 0.7
+            lightProbe: !root.textured ? null
+                        : !root.aeLit ? studioProbe
+                        : !aeLights.hasEnvironment ? null
+                        : aeLights.environmentImage.toString().length > 0 ? environmentProbe : tintedProbe
+            probeExposure: root.aeLit ? aeLights.environmentExposure : 0.7
+            probeOrientation: root.aeLit ? aeLights.environmentRotation : Qt.vector3d(0, 0, 0)
             effects: root.focusAids && focusAssist.ready ? [focusAssist] : []
         }
 
@@ -218,6 +222,7 @@ PanelFrame {
             property alias part: lineGeometry.part
             property alias opacityValue: lineMaterial.opacity
             pickable: false
+            castsShadows: false
             geometry: DrawingGeometry {
                 id: lineGeometry
                 sceneModel: root.sceneModel
@@ -265,14 +270,89 @@ PanelFrame {
             }
         }
         DirectionalLight {
-            visible: root.textured
+            visible: root.textured && !root.aeLit
             eulerRotation: Qt.vector3d(-40, -35, 0)
             brightness: 0.85
         }
         DirectionalLight {
-            visible: root.textured
+            visible: root.textured && !root.aeLit
             eulerRotation: Qt.vector3d(-15, 145, 0)
             brightness: 0.3
+        }
+
+        // The comp's own lights instead, when it has any that are on
+        // (scene::sceneLighting converts them).
+        Texture {
+            id: tintedProbe // an environment light without a readable image
+            textureData: ProceduralSkyTextureData {
+                textureQuality: ProceduralSkyTextureData.SkyTextureQualityLow
+                skyTopColor: root.tinted("#f2f3f5")
+                skyHorizonColor: root.tinted("#9a9ca2")
+                groundHorizonColor: root.tinted("#6c6d72")
+                groundBottomColor: root.tinted("#3a3b3f")
+                sunEnergy: 0
+            }
+        }
+        Texture {
+            id: environmentProbe
+            source: aeLights.environmentImage
+            mappingMode: Texture.LightProbe
+        }
+        DirectionalLight { // carries the ambient lights
+            visible: root.aeLit
+            brightness: 0
+            ambientColor: aeLights.ambient
+        }
+        Repeater3D {
+            model: aeLights.directionalCount
+            delegate: DirectionalLight {
+                required property int index
+                readonly property var light: aeLights.directional[index] || root.noLight
+                rotation: light.rotation
+                color: light.color
+                brightness: light.brightness
+                castsShadow: light.castsShadow
+                shadowFactor: light.shadowFactor
+                shadowMapQuality: Light.ShadowMapQualityMedium
+                shadowMapFar: root.shadowReach
+            }
+        }
+        Repeater3D {
+            model: aeLights.pointCount
+            delegate: PointLight {
+                required property int index
+                readonly property var light: aeLights.point[index] || root.noLight
+                position: light.position
+                color: light.color
+                brightness: light.brightness
+                constantFade: light.constantFade
+                linearFade: light.linearFade
+                quadraticFade: light.quadraticFade
+                castsShadow: light.castsShadow
+                shadowFactor: light.shadowFactor
+                shadowMapQuality: Light.ShadowMapQualityMedium
+                shadowMapFar: root.shadowReach
+            }
+        }
+        Repeater3D {
+            model: aeLights.spotCount
+            delegate: SpotLight {
+                required property int index
+                readonly property var light: aeLights.spot[index] || root.noLight
+                position: light.position
+                rotation: light.rotation
+                color: light.color
+                brightness: light.brightness
+                coneAngle: light.coneAngle
+                innerConeAngle: light.innerConeAngle
+                constantFade: light.constantFade
+                linearFade: light.linearFade
+                quadraticFade: light.quadraticFade
+                castsShadow: light.castsShadow
+                shadowFactor: light.shadowFactor
+                shadowMapQuality: Light.ShadowMapQualityMedium
+                shadowMapFar: root.shadowReach
+            }
         }
 
         // Layer snapshots on their layers' planes (world-space corners from
@@ -283,28 +363,46 @@ PanelFrame {
                 id: plane
                 required property double objectId
                 required property string file
+                required property string placement // 2D layers: "behind", "front" or "plane"
+                required property int order
+                readonly property bool stacked: placement === "behind" || placement === "front"
                 pickable: false
+                castsShadows: false
                 visible: quad.valid && snapshot.ready
+                // Drawn from the largest to the smallest.
+                depthBias: placement === "behind" ? 1e7 + order * 1000
+                         : placement === "front" ? -1e7 + order * 1000
+                         : placement === "plane" ? order * 0.01 : 0
                 geometry: TexturedQuadGeometry {
                     id: quad
                     sceneModel: root.sceneModel
                     objectId: plane.objectId
                 }
-                materials: PrincipledMaterial {
+                Texture {
+                    id: picture
+                    textureData: CachedTexture {
+                        id: snapshot
+                        file: plane.file
+                    }
+                    generateMipmaps: true
+                    mipFilter: Texture.Linear
+                }
+                PrincipledMaterial {
+                    id: planeMaterial
                     lighting: PrincipledMaterial.NoLighting
                     cullMode: Material.NoCulling
                     alphaMode: PrincipledMaterial.Blend
                     opacity: quad.layerOpacity
                     baseColor: "white"
-                    baseColorMap: Texture {
-                        textureData: CachedTexture {
-                            id: snapshot
-                            file: plane.file
-                        }
-                        generateMipmaps: true
-                        mipFilter: Texture.Linear
-                    }
+                    baseColorMap: picture
                 }
+                FlatCardMaterial {
+                    id: cardMaterial
+                    image: picture
+                    cardOpacity: quad.layerOpacity
+                    cardDepth: plane.placement === "front" ? 0.00001 : 0.99999
+                }
+                materials: plane.stacked ? cardMaterial : planeMaterial
             }
         }
 
@@ -354,7 +452,32 @@ PanelFrame {
                 depthDrawMode: Material.NeverDepthDraw
             }
         }
-        LineModel { part: DrawingGeometry.ObjectLines }
+        // Drawn last while a 2D picture lies in front of everything, so the
+        // outlines stay in sight.
+        LineModel {
+            part: DrawingGeometry.ObjectLines
+            opacityValue: root.assets.pictureInFront ? 0.999 : 1
+            depthBias: root.assets.pictureInFront ? -2e7 : 0
+        }
+    }
+
+    // The comp's After Effects lights; idle in Cards mode.
+    SceneLights {
+        id: aeLights
+        objectName: "aeLights"
+        sceneModel: root.sceneModel
+        active: root.textured && root.settings.useAeLights
+    }
+    // They light the models: some are on at the playhead.
+    readonly property bool aeLit: root.textured && aeLights.count > 0
+    // How far shadow maps reach, in pixels.
+    readonly property real shadowReach: 10000
+    readonly property var noLight: ({ position: Qt.vector3d(0, 0, 0), rotation: Qt.quaternion(1, 0, 0, 0), color: "white",
+                                      brightness: 0, coneAngle: 90, innerConeAngle: 45, constantFade: 1, linearFade: 0,
+                                      quadraticFade: 0, castsShadow: false, shadowFactor: 0 })
+    function tinted(sky) {
+        const c = Qt.color(sky), t = aeLights.environmentColor
+        return Qt.rgba(c.r * t.r, c.g * t.g, c.b * t.b, 1)
     }
 
     // The shading mode follows the saved preference.
@@ -876,8 +999,33 @@ PanelFrame {
             ToolbarButton {
                 iconName: "textured"
                 checked: root.textured
-                toolTipText: qsTr("Textured: layer snapshots from After Effects and 3D models with materials and studio light%1").arg(Keymap.hint("view.textured"))
+                toolTipText: qsTr("Textured: layer snapshots from After Effects and 3D models with materials and light%1").arg(Keymap.hint("view.textured"))
                 onClicked: root.setTextured(true)
+            }
+            ToolbarButton {
+                objectName: "aeLightsButton"
+                visible: root.textured
+                iconName: "light"
+                checked: root.settings.useAeLights
+                toolTipText: (!root.settings.useAeLights
+                              ? qsTr("Studio light: the comp's After Effects lights are not used. Click to use them%1")
+                              : aeLights.count === 0
+                              ? qsTr("After Effects lights: none are on here, so models have the studio light%1")
+                              : aeLights.leftOut > 0
+                              ? qsTr("After Effects lights light the models (%2 of %3: more than the renderer can use). Click for the studio light%1")
+                                    .arg("%1").arg(aeLights.count - aeLights.leftOut).arg(aeLights.count)
+                              : qsTr("After Effects lights light the models (%n on). Click for the studio light%1", "", aeLights.count))
+                             .arg(Keymap.hint("view.aeLights"))
+                onClicked: root.settings.useAeLights = !root.settings.useAeLights
+            }
+            ToolbarButton {
+                objectName: "show2DButton"
+                iconName: "layer2d"
+                checked: root.settings.show2DLayers
+                toolTipText: (root.settings.show2DLayers ? qsTr("2D layers are shown. Click to hide them from the viewport%1")
+                                                         : qsTr("2D layers are hidden from the viewport. Click to show them%1"))
+                             .arg(Keymap.hint("view.show2D"))
+                onClicked: root.settings.show2DLayers = !root.settings.show2DLayers
             }
             ToolbarButton {
                 visible: root.textured

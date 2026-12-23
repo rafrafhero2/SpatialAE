@@ -466,6 +466,62 @@ private slots:
         QCOMPARE(s.model.commitCount(), 0);
     }
 
+    void motionLayersCommitAsHiddenNulls()
+    {
+        Session s;
+        QVERIFY(s.read());
+        const QStringList before = s.ae.names();
+        const int tracks = s.visibleTracks();
+        const QString id = s.model.view()->newRig(QStringLiteral("orbit"));
+        QCOMPARE(s.rigs().renameRig(id, QStringLiteral("Hero")), QString());
+        // Three layers, the last turned off.
+        QStringList layers;
+        for (int i = 0; i < 3; ++i) {
+            const QString t = s.rigs().addMotionLayer(id, QStringLiteral("elevation"));
+            s.model.setTime(1.0);
+            QCOMPARE(s.rigs().setRigAnimated(id, t, true), QString());
+            s.model.setTime(2.0 + i);
+            QCOMPARE(s.rigs().setTrackValue(id, t, 0, 10.0 * (i + 1)), QString());
+            layers << t;
+        }
+        QCOMPARE(s.rigs().setMotionLayerEnabled(id, layers[2], false), QString());
+        QCOMPARE(s.model.commitCount(), 1);
+        QVERIFY(s.commit());
+        QCOMPARE(s.ae.transactions.load(), 1);
+        // Root, Azimuth, Elevation, the camera and one null per layer.
+        QCOMPARE(s.ae.names().size(), before.size() + 4 + 2);
+        const QJsonObject one = s.ae.layerNamed(QStringLiteral("Hero Elevation Layer 1"));
+        const QJsonObject two = s.ae.layerNamed(QStringLiteral("Hero Elevation Layer 2"));
+        const QJsonObject own = s.ae.layerNamed(QStringLiteral("Hero Elevation"));
+        QVERIFY(!one.isEmpty() && !two.isEmpty() && !own.isEmpty());
+        QVERIFY(s.ae.layerNamed(QStringLiteral("Hero Elevation Layer 3")).isEmpty());
+        QCOMPARE(two.value("parentId").toInteger(), one.value("id").toInteger());
+        QCOMPARE(own.value("parentId").toInteger(), two.value("id").toInteger());
+        const auto keysOf = [](const QJsonObject &l) {
+            return l.value("transform").toObject().value("rotationX").toObject().value("keyframes").toArray();
+        };
+        QCOMPARE(keysOf(one).size(), 2);
+        QCOMPARE(keysOf(two).size(), 2);
+        QCOMPARE(keysOf(own).size(), 0);
+        QCOMPARE(keysOf(two)[1].toObject().value("value").toDouble(), -20.0);
+        // Hidden in SpatialAe, and the rig still has its layers.
+        QVERIFY(s.committed(id));
+        QCOMPARE(s.visibleTracks(), tracks);
+        QCOMPARE(s.rigs().find(id)->motionLayers.size(), 3);
+        QCOMPARE(s.rigs().rigKeys(id, layers[0]).size(), 2);
+        // One more: the nulls are replaced, not added to.
+        s.rigs().addMotionLayer(id, QStringLiteral("distance"));
+        QCOMPARE(s.model.commitCount(), 1);
+        QVERIFY(s.commit());
+        QCOMPARE(s.ae.names().size(), before.size() + 4 + 3);
+        QCOMPARE(s.visibleTracks(), tracks);
+        // Deleting the rig takes all of them.
+        s.rigs().setSelectedRig(id);
+        QCOMPARE(s.model.deleteSelected(), QString());
+        QVERIFY(s.commit());
+        QCOMPARE(s.ae.names(), before);
+    }
+
     void everyKindOfRig()
     {
         Session s;

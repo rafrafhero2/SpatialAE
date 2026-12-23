@@ -1,5 +1,6 @@
 #include "Camera/CameraSetup.h"
 
+#include "Camera/RigAnimation.h"
 #include "Serialization/SceneSerializer.h"
 
 #include <QtCore/QJsonArray>
@@ -119,6 +120,20 @@ QJsonObject cameraSetupToJson(const CameraSetup &setup)
         }
         if (!r.animation.isEmpty())
             o.insert(QStringLiteral("animation"), scene::SceneSerializer::animationToJson(r.animation));
+        if (!r.motionLayers.isEmpty()) {
+            QJsonArray layers;
+            for (const RigMotionLayer &l : r.motionLayers) {
+                QJsonArray value;
+                for (int d = 0; d < l.value.dimensions; ++d)
+                    value.append(l.value.v[d]);
+                layers.append(QJsonObject{{QStringLiteral("id"), l.id},
+                                          {QStringLiteral("param"), l.param},
+                                          {QStringLiteral("name"), l.name},
+                                          {QStringLiteral("enabled"), l.enabled},
+                                          {QStringLiteral("value"), value}});
+            }
+            o.insert(QStringLiteral("motionLayers"), layers);
+        }
         rigs.append(o);
     }
     QJsonArray bookmarks;
@@ -214,6 +229,38 @@ CameraSetupParse cameraSetupFromJson(const QJsonObject &json)
             else
                 out.problems << QStringLiteral("rig %1: its keyframes could not be read (%2)").arg(label(o, i), problem);
         }
+        for (const QJsonValue &x : o.value(QStringLiteral("motionLayers")).toArray()) {
+            const QJsonObject lo = x.toObject();
+            RigMotionLayer l;
+            l.id = lo.value(QStringLiteral("id")).toString();
+            l.param = lo.value(QStringLiteral("param")).toString();
+            l.name = lo.value(QStringLiteral("name")).toString().trimmed().left(kRigMaxLayerName);
+            l.enabled = lo.value(QStringLiteral("enabled")).toBool(true);
+            const RigParam *p = isMotionTrack(l.param) ? nullptr : rigParam(l.param);
+            const bool taken = std::any_of(r.motionLayers.cbegin(), r.motionLayers.cend(),
+                                           [&](const RigMotionLayer &y) { return y.id == l.id; });
+            if (!p || l.id.isEmpty() || isMotionTrack(l.id) || taken) {
+                out.problems << QStringLiteral("rig %1: a motion layer of \"%2\" could not be read")
+                                    .arg(label(o, i), l.param);
+                continue;
+            }
+            if (l.name.isEmpty())
+                l.name = QStringLiteral("%1 Layer").arg(p->label);
+            const QJsonArray value = lo.value(QStringLiteral("value")).toArray();
+            anim::Value v;
+            v.dimensions = p->dimensions;
+            for (int axis = 0; axis < v.dimensions; ++axis)
+                v.v[axis] = value.at(axis).toDouble(0.0);
+            r.motionLayers << l;
+            setRigParamValue(r, rigTrackId(l.param, l.id), v);
+        }
+        // Keys of a layer that is not there would never show.
+        QStringList orphans;
+        for (const anim::Channel &c : r.animation.channels())
+            if (isMotionTrack(c.property) && !hasRigTrack(r, c.property))
+                orphans << c.property;
+        for (const QString &track : std::as_const(orphans))
+            r.animation.removeChannel(track);
         clampRig(r);
         ids << r.id;
         out.setup.rigs << r;

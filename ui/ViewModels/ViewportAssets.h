@@ -35,6 +35,9 @@ class AeRouter;
 namespace spatialae::scene {
 class SceneData;
 }
+namespace spatialae::sync {
+struct AeLayer;
+}
 
 namespace spatialae::ui {
 
@@ -50,6 +53,8 @@ class ViewportAssets : public QObject
     // Empty in Cards mode.
     Q_PROPERTY(AssetItemModel *layerItems READ layerItems CONSTANT)
     Q_PROPERTY(AssetItemModel *modelItems READ modelItems CONSTANT)
+    // A 2D snapshot is composited in front of the 3D layers.
+    Q_PROPERTY(bool pictureInFront READ pictureInFront NOTIFY itemsChanged)
     Q_PROPERTY(bool refreshing READ refreshing NOTIFY statusChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     // After Effects can render snapshots now (the Bridge lists ae.renderLayerFrame).
@@ -64,6 +69,7 @@ public:
     void setTextured(bool on);
     [[nodiscard]] AssetItemModel *layerItems() const { return m_layerItems; }
     [[nodiscard]] AssetItemModel *modelItems() const { return m_modelItems; }
+    [[nodiscard]] bool pictureInFront() const { return m_pictureInFront; }
     [[nodiscard]] bool refreshing() const { return !m_queue.isEmpty() || m_inFlight != 0; }
     [[nodiscard]] QString status() const { return m_status; }
     [[nodiscard]] bool canRefresh() const;
@@ -75,8 +81,9 @@ public:
     [[nodiscard]] const assets::TextureCache &cache() const { return m_cache; }
 
     // Asks After Effects for a snapshot of every layer with pixels in the
-    // shown comp. Returns why it cannot start (empty when started).
-    Q_INVOKABLE QString refreshTextures();
+    // shown comp (2D layers only while they are shown). `missingOnly`: those
+    // without one. Returns why it cannot start (empty when started).
+    Q_INVOKABLE QString refreshTextures(bool missingOnly = false);
     Q_INVOKABLE void cancelRefresh();
     // Deletes every cached snapshot (all comps) and the decoded images.
     Q_INVOKABLE void clearCache();
@@ -91,6 +98,9 @@ public:
     // After the scene was rebuilt: recompute what is shown (cheap; emits
     // only when the sets change). First switch: starts a refresh.
     void sceneShown();
+    // 2D layers were shown or hidden: in Textured mode, showing them fetches
+    // the snapshots they lack.
+    void flatLayersToggled();
     // Objects drawn without their flat card / box (SceneDrawing options).
     [[nodiscard]] const QSet<scene::ObjectId> &texturedObjects() const { return m_texturedIds; }
     [[nodiscard]] const QSet<scene::ObjectId> &shownModels() const { return m_shownModels; }
@@ -115,12 +125,14 @@ private:
                 const QString &error);
     void finishRun();
 
+    [[nodiscard]] bool wantsSnapshot(const sync::AeLayer &layer) const;
     void logAeModelSize(const QString &file) const;
 
     SceneViewModel &m_scene;
     QPointer<ae::AeRouter> m_router;
     assets::TextureCache m_cache;
     bool m_textured = false;
+    bool m_pictureInFront = false;
     int m_maxSize = 1024;
     AssetItemModel *m_layerItems; // children of this
     AssetItemModel *m_modelItems;

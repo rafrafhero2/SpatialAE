@@ -343,7 +343,21 @@ ApplicationWindow {
                 checked: window.settings.showLabels
                 onTriggered: window.settings.showLabels = !window.settings.showLabels
             }
+            CommandAction {
+                text: qsTr("Show &2D Layers")
+                command: "view.show2D"
+                checkable: true
+                checked: window.settings.show2DLayers
+                onTriggered: window.settings.show2DLayers = !window.settings.show2DLayers
+            }
             StyledMenuSeparator {}
+            CommandAction {
+                text: qsTr("Use &After Effects Lights")
+                command: "view.aeLights"
+                checkable: true
+                checked: window.settings.useAeLights
+                onTriggered: window.settings.useAeLights = !window.settings.useAeLights
+            }
             CommandAction {
                 text: qsTr("&Textured View")
                 command: "view.textured"

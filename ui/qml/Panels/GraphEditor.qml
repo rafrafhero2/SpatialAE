@@ -103,11 +103,17 @@ Item {
         const c = curves[index]
         if (!c)
             return Theme.textSecondary
+        // The same axis of another channel (a stacked motion layer): lighter.
+        let same = 0
+        for (let i = 0; i < index; ++i)
+            if (curves[i].color === c.color && curves[i].channel !== c.channel)
+                ++same
+        const shade = 1 + 0.3 * (same % 4)
         switch (c.color) {
-        case "x": return Theme.axisX
-        case "y": return Theme.axisY
-        case "z": return Theme.axisZ
-        case "w": return Theme.graphW
+        case "x": return Qt.lighter(Theme.axisX, shade)
+        case "y": return Qt.lighter(Theme.axisY, shade)
+        case "z": return Qt.lighter(Theme.axisZ, shade)
+        case "w": return Qt.lighter(Theme.graphW, shade)
         }
         // One-dimensional curves: told apart when there are several.
         let ordinal = 0, count = 0

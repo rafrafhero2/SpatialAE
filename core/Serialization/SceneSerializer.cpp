@@ -169,6 +169,12 @@ QJsonObject writeData(const ObjectData &data)
                 {QStringLiteral("coneAngle"), light->coneAngle},
                 {QStringLiteral("coneFeather"), light->coneFeather},
                 {QStringLiteral("castsShadows"), light->castsShadows},
+                {QStringLiteral("shadowDarkness"), light->shadowDarkness},
+                {QStringLiteral("shadowDiffusion"), light->shadowDiffusion},
+                {QStringLiteral("falloff"), static_cast<int>(light->falloff)},
+                {QStringLiteral("falloffStart"), light->falloffStart},
+                {QStringLiteral("falloffDistance"), light->falloffDistance},
+                {QStringLiteral("environmentImage"), light->environmentImage},
                 {QStringLiteral("pointOfInterest"), toArray(light->pointOfInterest)}};
     }
     return {};
@@ -567,6 +573,14 @@ ObjectData readData(Reader &r, ObjectType type, const QJsonObject &o, const QStr
         d.coneAngle = r.number(o, QStringLiteral("coneAngle"), path, d.coneAngle);
         d.coneFeather = r.number(o, QStringLiteral("coneFeather"), path, d.coneFeather);
         d.castsShadows = r.boolean(o, QStringLiteral("castsShadows"), path, d.castsShadows);
+        // Absent in older files: the defaults.
+        d.shadowDarkness = r.number(o, QStringLiteral("shadowDarkness"), path, d.shadowDarkness);
+        d.shadowDiffusion = r.number(o, QStringLiteral("shadowDiffusion"), path, d.shadowDiffusion);
+        d.falloff = static_cast<LightFalloff>(
+            std::clamp(static_cast<int>(r.integer(o, QStringLiteral("falloff"), path, 0)), 0, 2));
+        d.falloffStart = r.number(o, QStringLiteral("falloffStart"), path, d.falloffStart);
+        d.falloffDistance = r.number(o, QStringLiteral("falloffDistance"), path, d.falloffDistance);
+        d.environmentImage = r.string(o, QStringLiteral("environmentImage"), path, QString());
         d.pointOfInterest = r.vec3(o, QStringLiteral("pointOfInterest"), path, d.pointOfInterest);
         return d;
     }

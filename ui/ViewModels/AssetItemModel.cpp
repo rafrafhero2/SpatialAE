@@ -11,12 +11,16 @@ QVariant AssetItemModel::data(const QModelIndex &index, int role) const
     const Item &i = m_items[index.row()];
     if (role == ObjectIdRole)
         return i.objectId;
+    if (role == PlacementRole)
+        return i.placement;
+    if (role == OrderRole)
+        return i.order;
     return role == FileRole ? QVariant(i.file) : QVariant();
 }
 
 QHash<int, QByteArray> AssetItemModel::roleNames() const
 {
-    return {{ObjectIdRole, "objectId"}, {FileRole, "file"}};
+    return {{ObjectIdRole, "objectId"}, {FileRole, "file"}, {PlacementRole, "placement"}, {OrderRole, "order"}};
 }
 
 bool AssetItemModel::sync(const QList<Item> &items)
@@ -40,9 +44,16 @@ bool AssetItemModel::sync(const QList<Item> &items)
             m_items.append(want);
             endInsertRows();
             changed = true;
-        } else if (it->objectId != want.objectId) {
-            it->objectId = want.objectId;
-            emit dataChanged(index(row), index(row), {ObjectIdRole});
+        } else if (it->objectId != want.objectId || it->placement != want.placement || it->order != want.order) {
+            QList<int> roles;
+            if (it->objectId != want.objectId)
+                roles << ObjectIdRole;
+            if (it->placement != want.placement)
+                roles << PlacementRole;
+            if (it->order != want.order)
+                roles << OrderRole;
+            *it = want;
+            emit dataChanged(index(row), index(row), roles);
         }
     }
     return changed;

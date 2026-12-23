@@ -40,7 +40,8 @@ spatialae_add_unit_test(tst_aeedits unit/tst_aeedits.cpp)
 spatialae_add_unit_test(tst_aesync unit/tst_aesync.cpp)
 spatialae_add_unit_test(tst_aetransformedits unit/tst_aetransformedits.cpp)
 spatialae_add_unit_test(tst_aetimesampling unit/tst_aetimesampling.cpp)
-foreach(test IN ITEMS tst_aesceneimport tst_aeedits tst_aesync tst_aetransformedits tst_aetimesampling)
+spatialae_add_unit_test(tst_scenelighting unit/tst_scenelighting.cpp)
+foreach(test IN ITEMS tst_scenelighting tst_aesceneimport tst_aeedits tst_aesync tst_aetransformedits tst_aetimesampling)
     target_compile_definitions(${test} PRIVATE
         SPATIALAE_AE_COMPS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-comps")
 endforeach()
@@ -211,11 +212,24 @@ set_tests_properties(app_smoke_test_textured PROPERTIES
     LABELS "smoke"
     PASS_REGULAR_EXPRESSION "cardsEmpty=true snapshots=0 models=4 failed=1 boxesShown=1.*Smoke test PASSED")
 
+# A comp with a spot and a point light: they light the models in place of the
+# studio light, in the real renderer.
+add_test(NAME app_smoke_test_ae_lights
+    COMMAND spatialae --smoke-test --log-stderr
+            --log-dir "${CMAKE_CURRENT_BINARY_DIR}/smoke-logs"
+            --ae-comp "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-comps/live-ae26.3-read-test-hd.json"
+            --smoke-model "${_models}/box.obj")
+set_tests_properties(app_smoke_test_ae_lights PROPERTIES
+    TIMEOUT 60
+    LABELS "smoke"
+    PASS_REGULAR_EXPRESSION "models=1 failed=0 boxesShown=0 aeLights=2 spot=1 point=1.*Smoke test PASSED")
+
 # The applications start from their own folder, as by a double-click: with
 # Qt's bin folder on PATH a DLL missing from the deployment goes unnoticed.
 if(SPATIALAE_DEPLOY_ON_BUILD)
     set(_clean_path "PATH=set:$ENV{SystemRoot}\\System32")
     set_tests_properties(app_smoke_test app_smoke_test_ae_comp app_smoke_test_ae_edits app_smoke_test_textured
+                         app_smoke_test_ae_lights
         PROPERTIES ENVIRONMENT_MODIFICATION "${_clean_path}")
 endif()
 

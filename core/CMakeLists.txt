@@ -76,6 +76,8 @@ qt_add_library(spatialae_core STATIC
     Sync/NativeRigs.h
     Sync/NativeStore.cpp
     Sync/NativeStore.h
+    Scene/SceneLighting.cpp
+    Scene/SceneLighting.h
     Assets/ModelAssets.cpp
     Assets/ModelAssets.h
     Assets/ModelScale.cpp

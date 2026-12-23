@@ -79,7 +79,10 @@ public:
     // degrees, as AE shows it), focalLength (mm, AE's 36 mm film),
     // depthOfField, focusDistance, aperture, progress, all at the playhead;
     // params: [{id, label, dimensions, unit, used, animated, keyAtTime,
-    // keyCount}] (camera::rigParams, keyed state at the playhead);
+    // keyCount, value, layers}] (camera::rigParams, keyed state at the
+    // playhead; `value`: the value's own track as a list, the fields above
+    // are with its motion layers; `layers`: [{track, name, enabled, value,
+    // animated, keyAtTime, keyCount}], canStack: false for old layer rigs);
     // hasPath, animated. Empty for an unknown id.
     Q_INVOKABLE QVariantMap rig(const QString &id) const;
     // Sets one value (a name from rig(), with positionX/Y/Z and
@@ -87,6 +90,18 @@ public:
     // zoom). Kept within range; a keyed value is keyed at the playhead.
     // Returns why not, or empty.
     Q_INVOKABLE QString setRigValue(const QString &id, const QString &field, const QVariant &value);
+    // --- Motion layers: more tracks stacked on a value (camera::RigMotionLayer).
+    // A track is a value's id ("azimuth") or a layer of it ("azimuth#m1"); the
+    // key functions below take either.
+    // One number of a track, alone (not the sum): keyed at the playhead when
+    // the track is keyed.
+    Q_INVOKABLE QString setTrackValue(const QString &id, const QString &track, int dimension, double value);
+    // Adds a layer to a value; returns its track, or empty when refused.
+    Q_INVOKABLE QString addMotionLayer(const QString &id, const QString &param);
+    Q_INVOKABLE QString removeMotionLayer(const QString &id, const QString &track);
+    Q_INVOKABLE QString renameMotionLayer(const QString &id, const QString &track, const QString &name);
+    // Off: the layer adds nothing and the next commit leaves it out.
+    Q_INVOKABLE QString setMotionLayerEnabled(const QString &id, const QString &track, bool enabled);
     // Trims the unified rig layer bar's in/out points (comp seconds; outPoint
     // < 0 resets to comp duration). One undo step per drag.
     Q_INVOKABLE QString setRigSpan(const QString &id, double inPoint, double outPoint, const QString &mergeKey = {});
@@ -290,6 +305,8 @@ signals:
 
 private:
     void changed(bool rigList, bool bookmarkList);
+    // Replaces a stored rig as one undo step (nothing when equal).
+    void replaceRig(const camera::CameraRig &next, const QString &mergeKey = {});
     // Keeps the setup as it is now as an undo step, before a change. A
     // change with the same non-empty `mergeKey` soon after joins the last
     // step instead.

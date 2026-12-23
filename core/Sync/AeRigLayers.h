@@ -32,7 +32,10 @@
 
 namespace spatialae::sync {
 
-enum class RigPart { Root, Pan, Azimuth, Elevation, Head, Camera };
+// Tilt: a null that carries the camera's X rotation, only in the chain of a
+// rig with roll layers (roll is innermost: a null above the camera's tilt
+// would not turn about the view axis). Motion: one motion layer of the rig.
+enum class RigPart { Root, Pan, Azimuth, Elevation, Head, Tilt, Motion, Camera };
 QString rigPartName(RigPart part); // "root", "pan", ...
 
 // The rig's own transform: the Root null's Rotation and Scale (its Position
@@ -57,6 +60,8 @@ struct RigChainLayer
     math::AeTransformValues values;
     math::Vec3 pointOfInterest; // two-node camera: same space as Position
     double zoom = 0.0;          // camera
+    QString motionTrack;        // RigPart::Motion: the rig's track ("azimuth#m1")
+    QString name;               // RigPart::Motion: the layer's name
 };
 
 struct RigChain
@@ -66,7 +71,19 @@ struct RigChain
 };
 
 // The chain for a rig's current values (camera::rigAtTime for a time).
-// `targetWorld` is the rig's resolved target in SpatialAe world (camera::resolveTarget).
+// `targetWorld` is the rig's resolved target in SpatialAe world (camera::resolveTarget),
+// without what the rig's motion layers add to it.
+//
+// Motion layers (camera::RigMotionLayer): each enabled one of a value the mode
+// uses is a null of its own at its static value, placed where adding it to
+// the hierarchy adds it to the value: next to the part that carries the
+// value, whose rotation or offset it commutes with. Exact, for any number:
+//   position, target      above the Root
+//   pan, azimuth, elevation   above the part of that name
+//   distance, truck, pedestal above the Head (Orbit: the camera)
+//   head pan, (head) tilt     above the camera's tilt
+//   roll                      between the tilt (RigPart::Tilt) and the camera
+// Values only the camera layer has (isRigMotionOnCamera) are summed there.
 // Path rigs are not handled here (ok = false).
 RigChain rigLayerChain(const camera::CameraRig &rig, const math::Vec3 &targetWorld, const math::CompFrame &comp,
                        const RigRootTransform &root = {});
@@ -93,6 +110,14 @@ struct RigControlMap
     double a = 1.0;
     double b = 0.0;
 };
+
+// Where a motion layer's null keeps its value: one map (ae = a * value) per
+// dimension of the value. Empty for values no null can carry.
+QList<RigControlMap> rigMotionMaps(const QString &param, const math::CompFrame &comp);
+// Whether the layers of a value cannot be nulls and are summed on the camera
+// layer: the lens values, and the target and roll of a Free rig that looks
+// at its target (a two-node camera aims in its parent's space).
+bool isRigMotionOnCamera(camera::RigMode mode, bool lookAt, QStringView param);
 
 // The maps of a mode's controls (Free with look-at: `lookAt`).
 QList<RigControlMap> rigControlMaps(camera::RigMode mode, bool lookAt, const math::CompFrame &comp);

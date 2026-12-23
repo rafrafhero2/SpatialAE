@@ -42,7 +42,9 @@ void TexturedQuadGeometry::rebuild()
 {
     const scene::SceneObject *o =
         m_model && m_objectId > 0 ? m_model->scene().object(scene::ObjectId{static_cast<quint64>(m_objectId)}) : nullptr;
-    const auto quad = o ? viewport::textureQuad(m_model->scene(), *o) : std::nullopt;
+    const bool flat = o && !o->is3D;
+    const auto quad = o && !(flat && m_model->isOutsideItsSpan(o->id)) ? viewport::textureQuad(m_model->scene(), *o)
+                                                                      : std::nullopt;
 
     const double opacity = o ? std::clamp(m_model->layerOpacity(m_objectId), 0.0, 1.0) : 1.0;
     if (opacity != m_opacity) {
@@ -62,9 +64,10 @@ void TexturedQuadGeometry::rebuild()
         corners[i * 3 + 1] = static_cast<float>((*quad)[i].y);
         corners[i * 3 + 2] = static_cast<float>((*quad)[i].z);
     }
-    if (m_uploaded && corners == m_corners)
+    if (m_uploaded && corners == m_corners && flat == m_flat)
         return;
     m_corners = corners;
+    m_flat = flat;
     m_uploaded = true;
 
     // Corners: layer left-top, right-top, right-bottom, left-bottom.
@@ -104,6 +107,11 @@ void TexturedQuadGeometry::rebuild()
     addAttribute(Attribute::IndexSemantic, 0, Attribute::U16Type);
     setVertexData(vertices);
     setIndexData(QByteArray(reinterpret_cast<const char *>(kIndices), sizeof(kIndices)));
+    if (flat) {
+        hi = QVector3D(std::max(std::abs(lo.x()), std::abs(hi.x())), std::max(std::abs(lo.y()), std::abs(hi.y())),
+                       std::max(std::abs(lo.z()), std::abs(hi.z())));
+        lo = -hi;
+    }
     setBounds(lo, hi);
     update();
 }
