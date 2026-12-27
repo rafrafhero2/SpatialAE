@@ -42,7 +42,7 @@ QString tagValue(const AeLayer &l, const char *prefix)
 std::optional<RigPart> partFromName(const QString &name)
 {
     for (const RigPart p : {RigPart::Root, RigPart::Pan, RigPart::Azimuth, RigPart::Elevation, RigPart::Head,
-                            RigPart::Tilt, RigPart::Camera})
+                            RigPart::Tilt, RigPart::Mount, RigPart::Camera})
         if (rigPartName(p) == name)
             return p;
     return std::nullopt;
@@ -321,6 +321,12 @@ QList<RigControlMap> controlMaps(const NativeRig &info, const math::CompFrame &c
         for (RigControlMap &m : maps)
             if (m.part == RigPart::Camera && m.property == AeEditProperty::RotationX)
                 m.part = RigPart::Tilt;
+    if (info.layer(RigPart::Mount) != 0) // it has what the camera would have
+        for (RigControlMap &m : maps)
+            if (m.part == RigPart::Camera
+                && (m.property == AeEditProperty::Position || m.property == AeEditProperty::RotationX
+                    || m.property == AeEditProperty::RotationZ))
+                m.part = RigPart::Mount;
     return maps;
 }
 
@@ -615,6 +621,8 @@ QList<NativeRig> nativeRigs(const AeCompSnapshot &snapshot)
         QList<RigPart> wanted = chainParts(r.mode, r.lookAt);
         if (have.contains(RigPart::Tilt))
             wanted.insert(wanted.size() - 1, RigPart::Tilt);
+        if (have.contains(RigPart::Mount))
+            wanted.insert(wanted.size() - 1, RigPart::Mount);
         for (const RigPart p : std::as_const(wanted)) {
             const qint64 id = have.value(p);
             const AeLayer *l = id ? layerById(snapshot, id) : nullptr;
@@ -860,15 +868,173 @@ QString trimNewLayers(AeEditSession &s, const CameraRig &rig, const QList<qint64
 
 } // namespace
 
+namespace {
+
+// Where the frames of the rig's bar are, for a motion baked frame by frame.
+QList<AeTime> bakeFrames(const AeEditSession &s, const CameraRig &rig, const NativeRigWrite &w, QString *why)
+{
+    const double fd = w.frameDuration ? w.frameDuration->seconds() : 0.0;
+    if (!(fd > 0.0)) {
+        *why = QStringLiteral("a baked shake needs the comp's exact frame rate: read it with the current Bridge");
+        return {};
+    }
+    const auto [in, out] = camera::rigSpan(rig, s.base().comp.duration);
+    const auto first = static_cast<qint64>(std::ceil(in / fd - 1e-6));
+    const auto last = static_cast<qint64>(std::floor(out / fd + 1e-6));
+    if (last <= first) {
+        *why = QStringLiteral("\"%1\" is shorter than a frame").arg(rig.name);
+        return {};
+    }
+    if (last - first > kMaxBakedFrames) {
+        *why = QStringLiteral("the shake of \"%1\" would be %2 frames; %3 is the most a commit bakes. Trim the rig, or "
+                              "commit the shake as a wiggle() expression")
+                   .arg(rig.name)
+                   .arg(last - first + 1)
+                   .arg(kMaxBakedFrames);
+        return {};
+    }
+    QList<AeTime> times;
+    times.reserve(last - first + 1);
+    for (qint64 f = first; f <= last; ++f)
+        times << AeTime{f * w.frameDuration->value, w.frameDuration->scale};
+    return times;
+}
+
+// Far below what is visible, and it keeps a long bake's request small.
+double rounded(double v)
+{
+    return std::round(v * 1e5) / 1e5;
+}
+
+const AeEditProperty kShakeRotations[] = {AeEditProperty::RotationX, AeEditProperty::RotationY, AeEditProperty::RotationZ};
+
+// wiggle() on the camera's Position and X/Y/Z Rotation. With a seed, each
+// property gets its own: seedRandom(n, true) with one n would make After
+// Effects move them all alike.
+QString writeWiggle(AeEditSession &s, qint64 camId, const camera::CameraShake &shake)
+{
+    if (shake.amplitude > 0.0)
+        if (const QString why = s.setWiggle({camId, AeEditProperty::Position, -1},
+                                            {shake.frequency, shake.amplitude, shake.seed * 4});
+            !why.isEmpty())
+            return why;
+    if (shake.rotation > 0.0)
+        for (int i = 0; i < 3; ++i)
+            if (const QString why = s.setWiggle({camId, kShakeRotations[i], -1},
+                                                {shake.frequency, shake.rotation, shake.seed > 0 ? shake.seed * 4 + i + 1 : 0});
+                !why.isEmpty())
+                return why;
+    return {};
+}
+
+// The shake of a camera under its Mount: keys on every frame, or wiggle().
+QString writeShake(AeEditSession &s, qint64 camId, const CameraRig &rig, const NativeRigWrite &w)
+{
+    if (rig.shake.commit == camera::ShakeCommit::Wiggle)
+        return writeWiggle(s, camId, rig.shake);
+    QString why;
+    const QList<AeTime> times = bakeFrames(s, rig, w, &why);
+    if (!why.isEmpty())
+        return why;
+    QList<std::pair<AeTime, QList<double>>> position, rotation[3];
+    for (const AeTime &t : times) {
+        const camera::ShakeOffset o = camera::shakeAt(rig.shake, t.seconds());
+        position.append({t, {rounded(o.position.x), rounded(o.position.y), rounded(o.position.z)}});
+        const double r[3] = {o.rotation.x, o.rotation.y, o.rotation.z};
+        for (int i = 0; i < 3; ++i)
+            rotation[i].append({t, {rounded(r[i])}});
+    }
+    if (rig.shake.amplitude > 0.0)
+        why = s.setLinearKeys({camId, AeEditProperty::Position, -1}, position);
+    for (int i = 0; i < 3 && why.isEmpty() && rig.shake.rotation > 0.0; ++i)
+        why = s.setLinearKeys({camId, kShakeRotations[i], -1}, rotation[i]);
+    return why;
+}
+
+// A shaken rig whose camera has a Point of Interest (a path, a Free rig that
+// looks at its target): a null cannot carry the shake for it, so the whole
+// motion is baked onto the camera, one key per frame.
+QString writeBakedCamera(AeEditSession &s, qint64 camId, const CameraRig &rig, const Vec3 &targetWorld,
+                         const camera::PathContext &context, const NativeRigWrite &w)
+{
+    QString why;
+    const QList<AeTime> times = bakeFrames(s, rig, w, &why);
+    if (!why.isEmpty())
+        return why;
+    CameraRig placed = rig; // aimed as createLayers() aims it
+    if (rig.target.layerId != 0 && !rig.target.placed)
+        placed.target.point = targetWorld;
+    const camera::PathKeys keys = camera::bakePoseKeys(
+        [&](double t) -> std::optional<camera::BakeSample> {
+            const CameraRig at = camera::rigAtTime(placed, t);
+            return camera::BakeSample{camera::rigShownPoseAt(placed, at.target.point, t, context), at.focusDistance,
+                                      at.aperture};
+        },
+        false, context, times.first().seconds(), times.last().seconds());
+    if (keys.position.size() != times.size())
+        return QStringLiteral("the motion of \"%1\" could not be sampled").arg(rig.name);
+    const auto write = [&](AeEditProperty property, const QList<Keyframe> &track, double fixed) -> QString {
+        const AeTarget target{camId, property, -1};
+        if (track.isEmpty())
+            return s.setValue(target, {fixed});
+        QList<std::pair<AeTime, QList<double>>> out;
+        out.reserve(track.size());
+        for (qsizetype i = 0; i < track.size(); ++i) {
+            QList<double> v;
+            for (int d = 0; d < track[i].value.dimensions; ++d)
+                v << rounded(track[i].value.v[d]);
+            out.append({times[i], v});
+        }
+        return s.setLinearKeys(target, out);
+    };
+    why = write(AeEditProperty::Position, keys.position, 0.0);
+    if (why.isEmpty())
+        why = write(AeEditProperty::AnchorPoint, keys.pointOfInterest, 0.0);
+    if (why.isEmpty())
+        why = write(AeEditProperty::Zoom, keys.zoom, keys.zoomValue);
+    if (why.isEmpty())
+        why = write(AeEditProperty::RotationZ, keys.roll, keys.rollValue);
+    if (why.isEmpty() && w.notes)
+        *w.notes << QStringLiteral("\"%1\" was baked with its shake, one key per frame: its camera aims at a Point of "
+                                   "Interest, which a shake on a null would not move")
+                        .arg(rig.name);
+    return why;
+}
+
+} // namespace
+
 QString expandRigForCommit(AeEditSession &session, const CameraRig &rig, const Vec3 &targetWorld,
                            const math::CompFrame &comp, const NativeRigWrite &write,
                            const camera::PathContext &pathContext, QString *outSummary, qint64 *outPathCameraId)
 {
     if (outPathCameraId)
         *outPathCameraId = 0;
+    const bool wiggles = rig.shake.enabled && rig.shake.commit == camera::ShakeCommit::Wiggle;
+    if ((rig.mode == RigMode::Path || (rig.mode == RigMode::Free && rig.lookAt)) && rig.shake.enabled && !wiggles) {
+        QString why;
+        const qint64 camId = session.createLayer(
+            AeNewLayerKind::Camera, rig.name.trimmed().isEmpty() ? QStringLiteral("Camera Rig") : rig.name, &why);
+        if (camId == 0)
+            return why;
+        why = writeBakedCamera(session, camId, rig, targetWorld, pathContext, write);
+        if (why.isEmpty())
+            why = writePathLens(session, camId, rig, write);
+        if (why.isEmpty())
+            why = trimNewLayers(session, rig, {camId}, write);
+        if (!why.isEmpty())
+            return why;
+        if (outPathCameraId)
+            *outPathCameraId = camId;
+        if (outSummary)
+            *outSummary = QStringLiteral("expanded rig \"%1\" (%2) to a two-node AE camera with its shake baked")
+                              .arg(rig.name, camera::rigModeName(rig.mode));
+        return {};
+    }
     if (rig.mode != RigMode::Path) {
         const qint64 firstId = write.nextId ? *write.nextId : 0;
         QString why = createNativeRig(session, rig, targetWorld, comp, write);
+        if (why.isEmpty() && rig.shake.enabled)
+            why = writeShake(session, *write.nextId + 1, rig, write);
         if (why.isEmpty()) {
             QList<qint64> ids;
             for (qint64 id = firstId; id > *write.nextId; --id)
@@ -917,8 +1083,19 @@ QString expandRigForCommit(AeEditSession &session, const CameraRig &rig, const V
         if (const QString e = session.setInterpolation(k.target, k.time, k.interpolation); !e.isEmpty())
             return e;
     }
+    // A lens or roll the path does not animate: After Effects' own defaults for
+    // a new camera are not the rig's.
+    if (keys.zoom.isEmpty() && keys.zoomValue > 0.0)
+        if (const QString e = session.setValue({camId, AeEditProperty::Zoom, -1}, {keys.zoomValue}); !e.isEmpty())
+            return e;
+    if (keys.roll.isEmpty() && std::abs(keys.rollValue) > 1e-9)
+        if (const QString e = session.setValue({camId, AeEditProperty::RotationZ, -1}, {keys.rollValue}); !e.isEmpty())
+            return e;
     if (const QString e = writePathLens(session, camId, rig, write); !e.isEmpty())
         return e;
+    if (wiggles)
+        if (const QString e = writeWiggle(session, camId, rig.shake); !e.isEmpty())
+            return e;
     if (const QString e = trimNewLayers(session, rig, {camId}, write); !e.isEmpty())
         return e;
     if (outPathCameraId)

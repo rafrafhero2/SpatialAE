@@ -229,6 +229,10 @@ private slots:
     void motionLayersBecomeNulls();
     void motionLayersWithoutLimit();
     void motionLayersOnTheCamera();
+    void shakeIsBakedOnItsOwnCamera_data();
+    void shakeIsBakedOnItsOwnCamera();
+    void shakeAsWiggle_data();
+    void shakeAsWiggle();
 };
 
 void TestNativeRigs::rigRoundTrip_data()
@@ -1075,6 +1079,149 @@ void TestNativeRigs::motionLayersBecomeNulls()
     QList<qint64> gone;
     QCOMPARE(sync::deleteLayersWithRigs(f.session, {tags.firstKey()}, &gone), QString());
     QCOMPARE(gone.size(), hidden);
+}
+
+void TestNativeRigs::shakeIsBakedOnItsOwnCamera_data()
+{
+    rigRoundTrip_data();
+}
+
+void TestNativeRigs::shakeIsBakedOnItsOwnCamera()
+{
+    // What After Effects gets shows the shaken rig on every frame, the rig's
+    // own keys stay apart from it, and one op per property carries the bake.
+    QFETCH(double, par);
+    QFETCH(int, mode);
+    QFETCH(bool, lookAt);
+    Fixture f(par);
+    CameraRig rig = testRig(static_cast<RigMode>(mode), lookAt);
+    const QString animated = rig.mode == RigMode::Free ? QStringLiteral("position") : QStringLiteral("azimuth");
+    if (rig.mode == RigMode::Free) {
+        anim::Keyframe a = key(0.0, 0.0), b = key(3.0, 0.0);
+        a.value = anim::Value::vec3({150, -220, 1800});
+        b.value = anim::Value::vec3({-400, 60, 1500});
+        a.inEase = a.outEase = b.inEase = b.outEase = {{0.0, 40.0}, {0.0, 40.0}, {0.0, 40.0}};
+        QCOMPARE(camera::setRigKeys(rig, animated, {a, b}), QString());
+    } else {
+        QCOMPARE(camera::setRigKeys(rig, animated, {key(0.0, -60.0), key(3.0, 400.0)}), QString());
+    }
+    rig.shake = {true, 2.2, 18.0, 1.5, 7, camera::ShakeCommit::Bake};
+    camera::PathContext ctx;
+    ctx.frame = f.comp;
+    ctx.frameDuration = 0.04;
+    const CameraRig before = rig;
+    qint64 cam = 0;
+    const QString why = sync::expandRigForCommit(f.session, rig, rig.target.point, f.comp, f.write(), ctx, nullptr, &cam);
+    QVERIFY2(why.isEmpty(), qPrintable(why));
+    QCOMPARE(rig, before);
+
+    const sync::AeEditSession view = f.session.withNativeAsNew();
+    QHash<qint64, qint64> created;
+    const sync::AeCompSnapshot after = simulatedAe(view, &created);
+    const sync::AeVerification ver = view.verify(after, created);
+    QVERIFY2(ver.ok, qPrintable((ver.notApplied + ver.unexpected).join(QStringLiteral("; "))));
+    qint64 aeCam = 0;
+    for (const sync::AeLayer &l : after.layers)
+        if (l.isCamera())
+            aeCam = l.id;
+    QVERIFY(aeCam > 0);
+    QCOMPARE(cam != 0, lookAt); // a camera that aims by itself is baked whole
+    for (int frame = 0; frame <= 250; frame += 5) {
+        const double t = frame * 0.04;
+        const sync::AeImportResult scene = sync::importAeComp(sync::aeSnapshotAtTime(after, t).snapshot);
+        QVERIFY(scene.ok());
+        const std::optional<Mat4> got = scene.scene.worldMatrix(scene.objectForLayer.value(aeCam));
+        QVERIFY(got);
+        const Mat4 want = poseMatrix(camera::rigShownPoseAt(rig, rig.target.point, t, ctx));
+        // Baked numbers are rounded to 1e-5.
+        const QString diff = compare(want, *got, 2e-3);
+        QVERIFY2(diff.isEmpty(), qPrintable(QStringLiteral("frame %1: %2").arg(frame).arg(diff)));
+    }
+
+    // Without setKeys the bake is far over the limit; with it, a few ops.
+    QVERIFY(view.plan(QStringLiteral("x")).opCount > 1000);
+    const sync::AeCommitPlan plan = view.plan(QStringLiteral("x"), {.bulkKeys = true});
+    QVERIFY2(plan.opCount < 100, qPrintable(QString::number(plan.opCount)));
+    int bulk = 0;
+    for (const QJsonValue &v : plan.params.value(QStringLiteral("ops")).toArray()) {
+        const QJsonObject o = v.toObject();
+        if (o.value(QStringLiteral("op")) != QLatin1String("setKeys"))
+            continue;
+        ++bulk;
+        QCOMPARE(o.value(QStringLiteral("values")).toArray().size(), 251);
+        QCOMPARE(o.value(QStringLiteral("start")).toArray(), (QJsonArray{0, 25}));
+        QCOMPARE(o.value(QStringLiteral("step")).toArray(), (QJsonArray{1, 25}));
+    }
+    QVERIFY(bulk >= 3);
+
+    // Off again: the commit is the rig's, exactly as if it never had a shake.
+    CameraRig off = rig, never = rig;
+    off.shake.enabled = false;
+    never.shake = {};
+    Fixture a(par), b(par);
+    QCOMPARE(sync::expandRigForCommit(a.session, off, rig.target.point, a.comp, a.write(), ctx), QString());
+    QCOMPARE(sync::expandRigForCommit(b.session, never, rig.target.point, b.comp, b.write(), ctx), QString());
+    QCOMPARE(a.session.withNativeAsNew().plan(QStringLiteral("x")).params,
+             b.session.withNativeAsNew().plan(QStringLiteral("x")).params);
+}
+
+void TestNativeRigs::shakeAsWiggle_data()
+{
+    rigRoundTrip_data();
+}
+
+void TestNativeRigs::shakeAsWiggle()
+{
+    QFETCH(double, par);
+    QFETCH(int, mode);
+    QFETCH(bool, lookAt);
+    Fixture f(par);
+    CameraRig rig = testRig(static_cast<RigMode>(mode), lookAt);
+    rig.shake = {true, 2.5, 12.0, 0.75, 3, camera::ShakeCommit::Wiggle};
+    camera::PathContext ctx;
+    ctx.frame = f.comp;
+    ctx.frameDuration = 0.04;
+    QCOMPARE(sync::expandRigForCommit(f.session, rig, rig.target.point, f.comp, f.write(), ctx), QString());
+    const sync::AeEditSession view = f.session.withNativeAsNew();
+    QVERIFY(view.hasWiggles());
+    const sync::AeCommitPlan plan = view.plan(QStringLiteral("x"), {.bulkKeys = true});
+    QStringList wiggles;
+    QSet<double> seeds;
+    for (const QJsonValue &v : plan.params.value(QStringLiteral("ops")).toArray()) {
+        const QJsonObject o = v.toObject();
+        QVERIFY(o.value(QStringLiteral("op")) != QLatin1String("setKeys"));
+        if (o.value(QStringLiteral("op")) != QLatin1String("setWiggle"))
+            continue;
+        const QString property = o.value(QStringLiteral("property")).toString();
+        wiggles << property;
+        seeds << o.value(QStringLiteral("seed")).toDouble();
+        QCOMPARE(o.value(QStringLiteral("frequency")).toDouble(), 2.5);
+        QCOMPARE(o.value(QStringLiteral("amplitude")).toDouble(), property == u"position" ? 12.0 : 0.75);
+    }
+    QCOMPARE(wiggles.size(), 4); // Position, X/Y/Z Rotation
+    QCOMPARE(seeds.size(), 4);   // each its own, or they would all move alike
+    QCOMPARE(sync::aeWiggleExpression({2.5, 12.0, 0}), QStringLiteral("wiggle(2.5, 12)"));
+    QCOMPARE(sync::aeWiggleExpression({2.5, 0.75, 13}), QStringLiteral("seedRandom(13, true); wiggle(2.5, 0.75)"));
+
+    // The commit counts as done only when After Effects has the expressions.
+    QHash<qint64, qint64> created;
+    sync::AeCompSnapshot after = simulatedAe(view, &created);
+    const sync::AeVerification missing = view.verify(after, created);
+    QVERIFY(!missing.ok);
+    QCOMPARE(missing.notApplied.size(), 4);
+    for (sync::AeLayer &l : after.layers) {
+        if (!l.isCamera())
+            continue;
+        for (sync::AeProperty *p : {&l.position, &l.rotationX, &l.rotationY, &l.rotationZ}) {
+            p->hasExpression = p->expressionEnabled = true;
+            p->expression = QStringLiteral("wiggle(2.5, 1)");
+            p->preExpressionValue = p->value;
+            for (double &v : p->value)
+                v += 3.0; // what the wiggle adds now
+        }
+    }
+    const sync::AeVerification ver = view.verify(after, created);
+    QVERIFY2(ver.ok, qPrintable((ver.notApplied + ver.unexpected).join(QStringLiteral("; "))));
 }
 
 void TestNativeRigs::motionLayersWithoutLimit()

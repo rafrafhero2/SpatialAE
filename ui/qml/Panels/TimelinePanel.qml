@@ -17,6 +17,7 @@ PanelFrame {
     id: root
 
     required property SceneViewModel sceneModel
+    signal filesDropped(var files)
     readonly property var timeline: sceneModel.timeline
     readonly property real duration: Math.max(timeline.duration || 0, 1e-3)
     readonly property real frameRate: timeline.frameRate || 0
@@ -1343,5 +1344,11 @@ PanelFrame {
         visible: !root.sceneModel.hasScene
         title: qsTr("No timeline")
         message: qsTr("Layer spans and keyframes of the After Effects comp appear here.")
+    }
+    FileDrop {
+        objectName: "timelineDrop"
+        anchors.fill: parent
+        enabled: root.sceneModel.hasScene
+        onFilesDropped: files => root.filesDropped(files)
     }
 }

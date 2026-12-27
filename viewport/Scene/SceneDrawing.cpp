@@ -347,13 +347,18 @@ std::optional<std::array<Vec3, 4>> textureQuad(const SceneData &scene, const Sce
 
 ModelPlacement modelPlacement(const SceneData &scene, const SceneObject &o)
 {
-    ModelPlacement p;
     if (o.type != ObjectType::Model || !isDrawn(scene, o))
-        return p;
+        return {};
     const auto world = scene.worldMatrix(o.id);
-    if (!world || !world->isFinite())
+    return world ? placementOf(*world) : ModelPlacement{};
+}
+
+ModelPlacement placementOf(const math::Mat4 &world)
+{
+    ModelPlacement p;
+    if (!world.isFinite())
         return p;
-    const math::DecomposeResult r = math::decompose(*world);
+    const math::DecomposeResult r = math::decompose(world);
     if (!r.ok)
         return p;
     p.ok = true;

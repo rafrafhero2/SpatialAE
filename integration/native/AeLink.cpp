@@ -94,6 +94,20 @@ bool AeLink::supports(const QString &method) const
     return false;
 }
 
+bool AeLink::supportsEdit(const QString &op) const
+{
+    if (m_state != State::Connected)
+        return false;
+    const ipc::Json &edits = m_serverHello["server"]["edits"];
+    if (!edits.isArray())
+        return false;
+    const std::string name = op.toStdString();
+    for (const ipc::Json &e : edits.asArray())
+        if (e.asString() == name)
+            return true;
+    return false;
+}
+
 QString AeLink::hostDisplayName() const
 {
     if (m_state != State::Connected)

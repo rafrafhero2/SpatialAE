@@ -80,7 +80,8 @@ struct LayerData
 struct ModelData
 {
     // Built-in primitive ("#Cube", "#Sphere", ...) or an asset reference
-    // ("ae-item:<id>" for an After Effects 3D model layer).
+    // ("ae-item:<id>" for an After Effects 3D model layer), or an image made
+    // into a solid: its settings (assets::extrusionTag).
     QString mesh = QStringLiteral("#Cube");
     // A local model file the textured viewport loads (.glb, .gltf, .obj,
     // .fbx); empty when there is none (drawn as a box).

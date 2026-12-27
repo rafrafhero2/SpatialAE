@@ -7,6 +7,7 @@
 #include "Application/AeWriteSelfTest.h"
 #include "Application/CrashHandler.h"
 #include "Application/FatalError.h"
+#include "Application/OpenFiles.h"
 #include "Diagnostics/ErrorReporter.h"
 #include "Diagnostics/Logging.h"
 #include "Serialization/LegacyData.h"
@@ -279,6 +280,13 @@ int Application::exec(int &argc, char **argv)
         return EXIT_SUCCESS;
     }
 
+    // After Effects talks to one SpatialAe: a running one takes the files.
+    const CommandLineOptions &start = m_commandLine.options;
+    if (!start.files.isEmpty() && !start.smokeTest && !start.noAeLink && OpenFiles::sendToRunning(start.files)) {
+        qCInfo(lcApp) << "Files given to the SpatialAe that runs.";
+        return EXIT_SUCCESS;
+    }
+
     m_errorReporter = std::make_unique<ErrorReporter>();
 
     ae::AeLink::Options linkOptions;
@@ -375,6 +383,9 @@ int Application::exec(int &argc, char **argv)
     m_sceneViewModel->setNativeStore(keep.isEmpty() ? QString() : QDir(keep).filePath(QStringLiteral("native")));
     // Layer snapshots of the textured view (docs/textured-view.md).
     m_sceneViewModel->setTextureCache(keep.isEmpty() ? QString() : QDir(keep).filePath(QStringLiteral("textures")));
+    // Camera rig presets (.spae) the preset browser lists.
+    m_sceneViewModel->view()->rigPresets()->setFolder(
+        keep.isEmpty() ? QString() : QDir(keep).filePath(QStringLiteral("rig-presets")));
     m_sceneViewModel->view()->setCameraStorage(keep.isEmpty() ? QString()
                                                               : QDir(keep).filePath(QStringLiteral("cameras.json")));
     {
@@ -438,6 +449,15 @@ int Application::exec(int &argc, char **argv)
     if (m_commandLine.options.smokeTest)
         return runSmokeTest();
 
+    if (!m_commandLine.options.files.isEmpty())
+        openFiles(m_commandLine.options.files);
+    if (!testRun) {
+        m_openFiles = std::make_unique<OpenFiles>();
+        QObject::connect(m_openFiles.get(), &OpenFiles::received, m_openFiles.get(),
+                         [this](const QStringList &files) { openFiles(files); });
+        m_openFiles->listen();
+    }
+
     // Once the window is up; a failure at start stays quiet.
     if (!testRun && m_settings->checkForUpdates())
         QTimer::singleShot(3000, m_updater.get(), [this] { m_updater->check(/*quiet=*/true); });
@@ -457,6 +477,21 @@ int Application::exec(int &argc, char **argv)
     }
     qCInfo(lcApp) << "Event loop finished with exit code" << exitCode;
     return exitCode;
+}
+
+void Application::openFiles(const QStringList &files)
+{
+    auto *window = qobject_cast<QQuickWindow *>(m_engine->rootObjects().constFirst());
+    if (!window)
+        return;
+    QVariantList urls;
+    for (const QString &file : files)
+        urls << QUrl::fromLocalFile(file);
+    if (window->windowStates().testFlag(Qt::WindowMinimized))
+        window->setWindowStates(window->windowStates() & ~Qt::WindowMinimized);
+    window->raise();
+    window->requestActivate();
+    QMetaObject::invokeMethod(window, "openFiles", Q_ARG(QVariant, urls));
 }
 
 bool Application::loadUserInterface()
@@ -728,6 +763,46 @@ void Application::profileInteractions(QQuickWindow *window)
     }
 }
 
+// --smoke-image: images made 3D and changed as from the Inspector, in the
+// real renderer; reports them for CTest to check.
+void Application::smokeTestImageSolids(QQuickWindow *window)
+{
+    ui::SceneViewModel &scene = *m_sceneViewModel;
+    ui::ImageSolids &solids = *scene.solids();
+    int refused = 0;
+    qsizetype vertices = 0;
+    for (const QString &file : m_commandLine.options.smokeImages) {
+        const QUrl url = QUrl::fromLocalFile(QFileInfo(file).absoluteFilePath());
+        if (const QString why = solids.importImages({url}); !why.isEmpty()) {
+            ++refused;
+            qCInfo(lcApp).noquote() << "Smoke test image" << QFileInfo(file).fileName() << "not made 3D:" << why;
+            continue;
+        }
+        const qint64 id = scene.selectedId();
+        scene.setComponent(id, QStringLiteral("position"), -1, 0, 960.0 + 520.0 * (solids.count() - 1));
+        solids.setValue(scene.selectedId(), QStringLiteral("depth"), 60.0);
+        solids.setValue(scene.selectedId(), QStringLiteral("bevel"), 4.0);
+        solids.setValue(scene.selectedId(), QStringLiteral("stroke"), solids.count() % 2 == 0);
+        if (const auto shown = solids.shown(scene.selectedId()); shown.solid)
+            vertices += static_cast<qsizetype>(shown.solid->fill.vertices.size() + shown.solid->lines.vertices.size() +
+                                               shown.solid->stroke.vertices.size());
+    }
+    // For --smoke-screenshot: a closer view, from the side.
+    scene.select(0);
+    for (const ui::AssetItemModel::Item &i : solids.items()->items())
+        scene.selectObject(i.objectId, ui::SceneViewModel::Add);
+    scene.view()->resetToComp();
+    scene.view()->orbit(-110, 60);
+    scene.view()->frameSelection();
+    scene.select(0);
+    QEventLoop loop;
+    QTimer::singleShot(400, &loop, &QEventLoop::quit);
+    window->update();
+    loop.exec();
+    qCInfo(lcApp).nospace() << "Smoke test images: solids=" << solids.count() << " refused=" << refused
+                            << " drawn=" << (vertices > 0);
+}
+
 // The textured view in the real renderer: nothing in Cards mode, then each
 // --smoke-model file imported (side by side) and loaded; reports what the
 // models did, for CTest to check.
@@ -923,6 +998,8 @@ int Application::runSmokeTest()
         view.orbit(-100, -40);
         view.frameSelection();
         scene.select(keep != 0 ? keep : (order.isEmpty() ? 0 : static_cast<qint64>(order.first().value)));
+        if (!m_commandLine.options.smokeImages.isEmpty())
+            smokeTestImageSolids(window);
         if (!m_commandLine.options.smokeModels.isEmpty())
             smokeTestTexturedView(window);
         if (m_commandLine.options.smokeProfile)

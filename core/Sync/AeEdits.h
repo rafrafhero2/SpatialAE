@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Assets/ImageExtrusion.h"
 #include "Sync/AeCompSnapshot.h"
 
 #include <QtCore/QHash>
@@ -156,6 +157,35 @@ enum class AeParentMode {
     KeepPosition,
 };
 
+// After Effects' wiggle() on a property of a new layer, from numbers only: the
+// Bridge writes the expression (docs/ipc-protocol.md, setWiggle).
+struct AeWiggle
+{
+    double frequency = 1.0; // per second
+    double amplitude = 0.0; // the property's unit
+    int seed = 0;           // 0: none; else seedRandom(seed, true) before it
+    bool operator==(const AeWiggle &) const = default;
+};
+// The expression the Bridge writes for it.
+QString aeWiggleExpression(const AeWiggle &wiggle);
+
+// What the connected Bridge accepts besides the ops every Bridge has.
+struct AePlanOptions
+{
+    bool bulkKeys = false; // setKeys: many linear keys of a new layer in one op
+    // The shapes of new layers that are images made 3D (aeExtrusionShape), by
+    // layer id. One without is not created.
+    QHash<qint64, QJsonObject> extrusions;
+};
+
+// What the Bridge builds an image's shape layer from (docs/ipc-protocol.md,
+// createLayer kind "extrusion"): the groups with their colour and paths, and
+// the settings its sliders start at.
+QJsonObject aeExtrusionShape(const assets::ImageTrace &trace, const assets::ExtrusionSettings &settings);
+
+// The most ops one ae.applyEdits request may have (the Bridge refuses more).
+inline constexpr int kAeMaxOps = 2000;
+
 // A layer the commit creates.
 enum class AeNewLayerKind { Camera, Null };
 
@@ -199,6 +229,7 @@ struct AeVerification
     int checked = 0;
     QStringList notApplied; // a requested change is not what AE holds
     QStringList unexpected; // something SpatialAe did not change differs
+    int unlisted = 0; // keys past what a read lists: only the Bridge's own read-back saw them
 };
 
 class AeEditSession
@@ -227,6 +258,14 @@ public:
     QString setKey(const AeTarget &target, AeTime time, const QList<double> &value);
     QString deleteKey(const AeTarget &target, AeTime time);
     QString setInterpolation(const AeTarget &target, AeTime time, const AeKeyInterpolation &interpolation);
+    // Straight keys on a property of a new layer that has none, as one edit
+    // (a baked motion: thousands of keys): comp times ascending.
+    QString setLinearKeys(const AeTarget &target, const QList<std::pair<AeTime, QList<double>>> &keys);
+    // wiggle() on a property of a new layer, on top of its value and keys.
+    // The preview does not evaluate it.
+    QString setWiggle(const AeTarget &target, const AeWiggle &wiggle);
+    [[nodiscard]] std::optional<AeWiggle> wiggle(const AeTarget &target) const;
+    [[nodiscard]] bool hasWiggles() const { return !m_state.wiggles.isEmpty(); }
     QString setParent(qint64 layerId, qint64 parentId, AeParentMode mode);
     // The layer's name. An empty name is refused (AE then shows the source
     // name, which SpatialAe cannot set back reliably).
@@ -373,7 +412,7 @@ public:
     [[nodiscard]] bool previewApproximate(const AeTarget &target) const;
 
     // The ae.applyEdits request. `label` names the AE undo step.
-    [[nodiscard]] AeCommitPlan plan(const QString &label) const;
+    [[nodiscard]] AeCommitPlan plan(const QString &label, const AePlanOptions &options = {}) const;
     // Compares a read made after the commit with the request and with
     // everything SpatialAe did not change.
     // `created` maps the temporary ids of new layers to the ids After
@@ -431,6 +470,7 @@ private:
     {
         QMap<AeTarget, QList<double>> values;
         QMap<AeTarget, QMap<AeTime, AeKeyEdit>> keys;
+        QMap<AeTarget, AeWiggle> wiggles; // new layers only
         QMap<qint64, qint64> parents;
         QMap<qint64, AeParentMode> parentModes;
         QMap<qint64, QString> names;

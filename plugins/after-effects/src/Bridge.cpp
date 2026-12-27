@@ -343,6 +343,9 @@ A_Err EntryPointFunc(struct SPBasicSuite *pica_basicP, A_long major_versionL, A_
         server.set("name", ipc::kServerName);
         server.set("version", spatialae::build::kVersion);
         server.set("pid", static_cast<std::int64_t>(GetCurrentProcessId()));
+        // ae.applyEdits ops newer than the first ones, so a client asks only
+        // for what this Bridge has (docs/ipc-protocol.md).
+        server.set("edits", Json(Json::Array{Json("setKeys"), Json("setWiggle"), Json("extrusion")}));
         config.session.serverInfo = server;
         Json host(Json::Object{});
         host.set("application", "After Effects");

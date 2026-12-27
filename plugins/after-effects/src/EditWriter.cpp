@@ -1,5 +1,6 @@
 #include "EditWriter.h"
 
+#include "ShapeScript.h"
 #include "Streams.h"
 
 #ifndef NOMINMAX
@@ -34,6 +35,7 @@ const Suites &S()
 }
 
 constexpr std::size_t kMaxOps = 2000;
+constexpr std::size_t kMaxBulkKeys = 20000; // one setKeys op
 constexpr std::size_t kMaxLabel = 63;
 
 // Ranges SpatialAe writes. Far beyond any real scene; they stop a corrupt or
@@ -93,7 +95,9 @@ enum class Kind {
     SetSwitch,
     SetOrder,
     CreateLayer,
-    DeleteLayer
+    DeleteLayer,
+    SetKeys,  // many straight keys on a property of a new layer
+    SetWiggle // wiggle() on a property of a new layer
 };
 
 struct Op
@@ -129,11 +133,17 @@ struct Op
     std::vector<AEGP_LayerH> orderLayers;
     std::set<A_long> lockedAtOrder;    // SetOrder: layers locked when it runs (not moved)
     bool applied = false;
+    // SetKeys: one value every `step` from `time`.
+    std::optional<A_Time> step;
+    std::vector<std::array<double, 4>> values;
+    std::wstring expression; // SetWiggle: built here, from numbers
     // CreateLayer: the client's temporary id (negative) and what to create.
     A_long tempId = 0;
     bool camera = false;
     bool twoNode = true;           // a camera aims at its Point of Interest
     bool separatePosition = false; // X, Y and Z Position separated
+    std::string script;            // an image's shape layer: what makes it
+    double extrusion = 0.0;        // ... and its depth
     std::optional<A_Time> inPoint, duration; // both or neither: trimmed
     A_FloatPoint center{};
     // An op naming a layer this request creates: parsed once it exists.
@@ -144,7 +154,7 @@ struct Op
         if (kind == Kind::SetOrder)
             return "the layer order";
         if (kind == Kind::CreateLayer)
-            return std::string("new ") + (camera ? "camera" : "null") + " layer";
+            return std::string("new ") + (camera ? "camera" : !script.empty() ? "3D shape" : "null") + " layer";
         if (kind == Kind::DeleteLayer)
             return "layer \"" + layerName + "\" (delete)";
         if (deferred)
@@ -159,6 +169,8 @@ struct Op
             if (dimension >= 0)
                 t += std::string(" ") + "XYZ"[dimension];
         }
+        if (kind == Kind::SetWiggle)
+            t += " expression";
         return t;
     }
 };
@@ -374,6 +386,10 @@ Kind kindFromName(const std::string &name, const std::string &path)
         return Kind::CreateLayer;
     if (name == "deleteLayer")
         return Kind::DeleteLayer;
+    if (name == "setKeys")
+        return Kind::SetKeys;
+    if (name == "setWiggle")
+        return Kind::SetWiggle;
     bad(path + ".op", "unknown op \"" + name + "\"");
 }
 
@@ -386,7 +402,10 @@ const PropertySpec *propertyFromName(const std::string &name, const std::string 
 }
 
 // Opens the target stream: the property, or one separated dimension of it.
-void openStream(Op &op, const Json &j, AEGP_LayerFlags flags)
+std::pair<std::string, bool> expressionOf(const Op &op);
+
+// `fresh`: a layer this request made.
+void openStream(Op &op, const Json &j, AEGP_LayerFlags flags, bool fresh)
 {
     if (!(flags & AEGP_LayerFlag_LAYER_IS_3D) && !op.property->flat && op.property->owner == Owner::Any)
         throw Rejected{op.target() + ": a 2D layer only uses Position, Anchor Point, Scale, Rotation and Opacity"};
@@ -443,7 +462,8 @@ void openStream(Op &op, const Json &j, AEGP_LayerFlags flags)
     op.count = valueCount(op.type);
     if (op.count < 1 || op.count > 4)
         throw Rejected{op.target() + ": unsupported value type"};
-    if (expressionEnabled(op.stream.get()))
+    // Its own expression on a new shape layer keeps the value written here.
+    if (expressionEnabled(op.stream.get()) && !(fresh && expressionOf(op).first == kSpinOnOwnRotation))
         throw Rejected{op.target() + ": it is driven by an enabled expression; SpatialAe does not write under it"};
 }
 
@@ -569,6 +589,88 @@ StreamKey keyOf(const Op &op)
 }
 
 
+// The comp time of key `i` of a SetKeys op.
+A_Time keyTime(const Op &op, std::size_t i)
+{
+    A_Time t = *op.time; // the same scale as step (checked while parsing)
+    t.value += static_cast<A_long>(i) * op.step->value;
+    return t;
+}
+
+// Ends a batch of added keys however it goes: EndAddKeyframes(FALSE) drops
+// them, so a failure leaves the property as it was.
+class KeyBatch
+{
+public:
+    explicit KeyBatch(AEGP_StreamRefH stream) { AE_CHECK(S().keys->AEGP_StartAddKeyframes(stream, &m_batch)); }
+    ~KeyBatch()
+    {
+        if (m_batch)
+            S().keys->AEGP_EndAddKeyframes(FALSE, m_batch);
+    }
+    KeyBatch(const KeyBatch &) = delete;
+    KeyBatch &operator=(const KeyBatch &) = delete;
+    void add(const A_Time &t, const AEGP_StreamValue2 &v)
+    {
+        A_long index = 0;
+        AE_CHECK(S().keys->AEGP_AddKeyframes(m_batch, AEGP_LTimeMode_CompTime, &t, &index));
+        AE_CHECK(S().keys->AEGP_SetAddKeyframe(m_batch, index, &v));
+    }
+    void finish()
+    {
+        const AEGP_AddKeyframesInfoH batch = m_batch;
+        m_batch = nullptr;
+        AE_CHECK(S().keys->AEGP_EndAddKeyframes(TRUE, batch));
+    }
+
+private:
+    AEGP_AddKeyframesInfoH m_batch = nullptr;
+};
+
+// The expression's text now, and whether it is on.
+std::pair<std::string, bool> expressionOf(const Op &op)
+{
+    AEGP_MemHandle text = nullptr;
+    AE_CHECK(S().streams->AEGP_GetExpression(S().id, op.stream.get(), &text));
+    std::string t = takeString(text);
+    A_Boolean on = FALSE;
+    AE_CHECK(S().streams->AEGP_GetExpressionState(S().id, op.stream.get(), &on));
+    return {std::move(t), on != FALSE};
+}
+
+// Runs a script; its result or error as text (UTF-8).
+std::string runScript(const std::string &script)
+{
+    // AE_GeneralPlug.h, UtilitySuite6: the result and the error are strings
+    // in the encoding asked for (FALSE: UTF-8), both optional.
+    A_Boolean available = FALSE;
+    AE_CHECK(S().util->AEGP_IsScriptingAvailable(&available));
+    if (!available)
+        throw HostFailure{"After Effects' scripting is not available"};
+    AEGP_MemHandle result = nullptr, error = nullptr;
+    const A_Err err = S().util->AEGP_ExecuteScript(S().id, script.c_str(), FALSE, &result, &error);
+    const auto take = [](AEGP_MemHandle handle) {
+        std::string out;
+        if (!handle)
+            return out;
+        void *p = nullptr;
+        AEGP_MemSize size = 0;
+        if (S().memory->AEGP_GetMemHandleSize(handle, &size) == A_Err_NONE &&
+            S().memory->AEGP_LockMemHandle(handle, &p) == A_Err_NONE && p) {
+            const char *text = static_cast<const char *>(p);
+            out.assign(text, strnlen(text, static_cast<std::size_t>(size)));
+            S().memory->AEGP_UnlockMemHandle(handle);
+        }
+        S().memory->AEGP_FreeMemHandle(handle);
+        return out;
+    };
+    const std::string text = take(result), why = take(error);
+    if (!why.empty())
+        return "ERROR:" + why;
+    check("AEGP_ExecuteScript", err);
+    return text;
+}
+
 // --- Writing and reading back --------------------------------------------------
 
 void write(Op &op)
@@ -582,6 +684,11 @@ void write(Op &op)
             // Two-node: Auto-Orient towards Point of Interest; one-node: off.
             if (flagOf(layer, AEGP_LayerFlag_LOOK_AT_POI) != op.twoNode)
                 AE_CHECK(S().layers->AEGP_SetLayerFlag(layer, AEGP_LayerFlag_LOOK_AT_POI, op.twoNode ? TRUE : FALSE));
+        } else if (!op.script.empty()) {
+            const ShapeScriptResult made = readShapeScriptResult(runScript(op.script));
+            if (!made.error.empty() || made.layerId > std::numeric_limits<A_long>::max())
+                throw HostFailure{made.error};
+            layer = layerById(op.comp, static_cast<A_long>(made.layerId));
         } else {
             AE_CHECK(S().comps->AEGP_CreateNullInComp(name, op.comp, nullptr, &layer));
             AE_CHECK(S().layers->AEGP_SetLayerFlag(layer, AEGP_LayerFlag_LAYER_IS_3D, TRUE));
@@ -624,6 +731,38 @@ void write(Op &op)
         AE_CHECK(S().keys->AEGP_SetKeyframeValue(op.stream.get(), *index, &v));
         break;
     }
+    case Kind::SetKeys: {
+        {
+            KeyBatch batch(op.stream.get());
+            for (std::size_t i = 0; i < op.values.size(); ++i)
+                batch.add(keyTime(op, i), makeValue(op.stream.get(), op.type, op.values[i].data()));
+            batch.finish();
+        }
+        const A_long n = keyCount(op.stream.get());
+        if (n != static_cast<A_long>(op.values.size()))
+            throw HostFailure{op.target() + format(": After Effects made %ld of %zu keyframes", static_cast<long>(n),
+                                                   op.values.size())};
+        // Straight between frames, whatever this After Effects' defaults for
+        // new keyframes are.
+        const bool spatial = op.type == AEGP_StreamType_TwoD_SPATIAL || op.type == AEGP_StreamType_ThreeD_SPATIAL;
+        const std::array<double, 4> none{};
+        for (A_long k = 0; k < n; ++k) {
+            AE_CHECK(S().keys->AEGP_SetKeyframeInterpolation(op.stream.get(), k, AEGP_KeyInterp_LINEAR,
+                                                             AEGP_KeyInterp_LINEAR));
+            if (!spatial)
+                continue;
+            AE_CHECK(S().keys->AEGP_SetKeyframeFlag(op.stream.get(), k, AEGP_KeyframeFlag_SPATIAL_AUTOBEZIER, FALSE));
+            AE_CHECK(S().keys->AEGP_SetKeyframeFlag(op.stream.get(), k, AEGP_KeyframeFlag_SPATIAL_CONTINUOUS, FALSE));
+            const AEGP_StreamValue2 zero = makeValue(op.stream.get(), op.type, none.data());
+            AE_CHECK(S().keys->AEGP_SetKeyframeSpatialTangents(op.stream.get(), k, &zero, &zero));
+        }
+        break;
+    }
+    case Kind::SetWiggle:
+        AE_CHECK(S().streams->AEGP_SetExpression(S().id, op.stream.get(),
+                                                 reinterpret_cast<const A_UTF16Char *>(op.expression.c_str())));
+        AE_CHECK(S().streams->AEGP_SetExpressionState(S().id, op.stream.get(), TRUE));
+        break;
     case Kind::DeleteKey: {
         const std::optional<A_long> index = keyIndexAt(op.stream.get(), *op.time);
         if (!index)
@@ -722,6 +861,16 @@ Json readBack(const Op &op, const A_Time &now)
         const AEGP_LayerH layer = layerById(op.comp, op.layerId);
         ok = flagOf(layer, AEGP_LayerFlag_LAYER_IS_3D) &&
              (!op.camera || flagOf(layer, AEGP_LayerFlag_LOOK_AT_POI) == op.twoNode);
+        if (ok && !op.script.empty()) {
+            // The depth its expression gives: the renderer extrudes it.
+            Stream depth;
+            AE_CHECK(S().streams->AEGP_GetNewLayerStream(S().id, layer, AEGP_LayerStream_EXTRUSION_DEPTH, depth.out()));
+            AEGP_StreamValue2 v = {};
+            AE_CHECK(S().streams->AEGP_GetNewStreamValue(S().id, depth.get(), AEGP_LTimeMode_CompTime, &now, FALSE, &v));
+            r.set("extrusionDepth", v.val.one_d);
+            ok = std::abs(v.val.one_d - op.extrusion) < 1e-3;
+            S().streams->AEGP_DisposeStreamValue(&v);
+        }
         if (ok && op.separatePosition) {
             Stream position;
             AE_CHECK(S().streams->AEGP_GetNewLayerStream(S().id, layer, AEGP_LayerStream_POSITION, position.out()));
@@ -761,6 +910,30 @@ Json readBack(const Op &op, const A_Time &now)
             r.set("value", valueOut(op, actual));
             ok = sameValue(op, actual, op.value);
         }
+        break;
+    }
+    case Kind::SetKeys: {
+        const A_long n = keyCount(op.stream.get());
+        r.set("keys", static_cast<std::int64_t>(n));
+        ok = n == static_cast<A_long>(op.values.size());
+        for (A_long k = 0; ok && k < n; ++k) {
+            A_Time t{};
+            AE_CHECK(S().keys->AEGP_GetKeyframeTime(op.stream.get(), k, AEGP_LTimeMode_CompTime, &t));
+            AEGP_KeyframeInterpolationType in = AEGP_KeyInterp_NONE, out = AEGP_KeyInterp_NONE;
+            AE_CHECK(S().keys->AEGP_GetKeyframeInterpolation(op.stream.get(), k, &in, &out));
+            ok = sameTime(t, keyTime(op, static_cast<std::size_t>(k))) && in == AEGP_KeyInterp_LINEAR &&
+                 out == AEGP_KeyInterp_LINEAR &&
+                 sameValue(op, keyValue(op, k), op.values[static_cast<std::size_t>(k)]);
+            if (!ok)
+                r.set("firstDifference", seconds(t));
+        }
+        break;
+    }
+    case Kind::SetWiggle: {
+        const auto [text, on] = expressionOf(op);
+        r.set("expression", text);
+        r.set("enabled", on);
+        ok = on && wideName(text) == op.expression;
         break;
     }
     case Kind::DeleteKey:
@@ -843,6 +1016,13 @@ Json readBack(const Op &op, const A_Time &now)
     }
     r.set("ok", ok);
     return r;
+}
+
+// Ops of different passes on one target do not replace each other: a key's
+// value and its interpolation, a property's value and its expression.
+int passOf(const Op &op)
+{
+    return op.kind == Kind::SetInterpolation ? 1 : op.kind == Kind::SetWiggle ? 2 : 0;
 }
 
 class UndoGroup
@@ -1026,7 +1206,7 @@ Json applyEdits(const Json &params)
             parents[op.layerId] = op.parentId;
         } else {
             op.property = propertyFromName(j["property"].asString(), op.path);
-            openStream(op, j, flags);
+            openStream(op, j, flags, newLayers.count(op.layerId) != 0);
         }
 
         if (op.kind == Kind::SetKey || op.kind == Kind::DeleteKey || op.kind == Kind::SetInterpolation) {
@@ -1109,10 +1289,53 @@ Json applyEdits(const Json &params)
             }
             break;
         }
+        case Kind::SetKeys: {
+            if (!newLayers.count(op.layerId))
+                bad(op.path + ".layerId", "setKeys names a layer this request creates");
+            op.time = timeFromJson(j["start"]);
+            op.step = timeFromJson(j["step"]);
+            if (!op.time || !op.step || op.time->value < 0 || op.step->value <= 0 || op.time->scale != op.step->scale)
+                bad(op.path, "start and step must be [value, scale] with one scale, step above 0");
+            const Json &values = j["values"];
+            if (!values.isArray() || values.asArray().size() < 2 || values.asArray().size() > kMaxBulkKeys)
+                bad(op.path + ".values", format("must list 2-%zu values", kMaxBulkKeys));
+            const std::size_t n = values.asArray().size();
+            const std::int64_t end = static_cast<std::int64_t>(op.time->value) +
+                                     static_cast<std::int64_t>(op.step->value) * static_cast<std::int64_t>(n - 1);
+            if (end > std::numeric_limits<A_long>::max() || seconds(keyTime(op, n - 1)) > seconds(duration) + 1e-9)
+                throw Rejected{op.target() + ": its keyframes end outside the composition"};
+            for (std::size_t k = 0; k < n; ++k)
+                op.values.push_back(numbers(values.asArray()[k], op.count, op.property->min, op.property->max,
+                                            op.property->integer, op.path + format(".values[%zu]", k)));
+            A_Boolean canVary = FALSE;
+            AE_CHECK(S().streams->AEGP_CanVaryOverTime(op.stream.get(), &canVary));
+            if (!canVary)
+                throw Rejected{op.target() + ": After Effects does not allow keyframes on it"};
+            if (keyCount(op.stream.get()) > 0)
+                throw Rejected{op.target() + ": it already has keyframes"};
+            break;
+        }
+        case Kind::SetWiggle: {
+            if (!newLayers.count(op.layerId))
+                bad(op.path + ".layerId", "setWiggle names a layer this request creates");
+            const double frequency = j["frequency"].asNumber(std::numeric_limits<double>::quiet_NaN());
+            const double amplitude = j["amplitude"].asNumber(std::numeric_limits<double>::quiet_NaN());
+            const std::int64_t seed = j.contains("seed") ? integerField(j, "seed", op.path, 0, 1'000'000) : 0;
+            if (!(frequency > 0.0 && frequency <= 1000.0))
+                bad(op.path + ".frequency", "must be above 0, at most 1000");
+            if (!(amplitude >= 0.0 && amplitude <= kMaxCoordinate))
+                bad(op.path + ".amplitude", format("must be 0..%g", kMaxCoordinate));
+            std::string text = format("wiggle(%.6g, %.6g)", frequency, amplitude);
+            if (seed > 0)
+                text = format("seedRandom(%lld, true); ", static_cast<long long>(seed)) + text;
+            op.expression = *wideName(text); // ASCII
+            break;
+        }
         case Kind::SetParent:
         case Kind::SetName:
         case Kind::SetSwitch:
         case Kind::DeleteLayer:
+        case Kind::CreateLayer:
         case Kind::SetOrder: break;
         }
 
@@ -1139,8 +1362,8 @@ Json applyEdits(const Json &params)
                 bad(path + ".tempId", "must be a negative id, once per request");
             op.tempId = static_cast<A_long>(*temp);
             const std::string &kind = j["kind"].asString();
-            if (kind != "camera" && kind != "null")
-                bad(path + ".kind", "must be \"camera\" or \"null\"");
+            if (kind != "camera" && kind != "null" && kind != "extrusion")
+                bad(path + ".kind", "must be \"camera\", \"null\" or \"extrusion\"");
             op.camera = kind == "camera";
             const std::optional<std::wstring> name = wideName(j["name"].asString());
             if (!name || name->empty() || name->size() > kMaxName ||
@@ -1151,6 +1374,22 @@ Json applyEdits(const Json &params)
                     bad(path + ".name", "must not contain control characters");
             op.name = *name;
             op.center = {compWidth / 2.0, compHeight / 2.0};
+            if (kind == "extrusion") {
+                for (const char *key : {"twoNode", "separatePosition", "inPoint", "duration"})
+                    if (j.contains(key))
+                        bad(path + "." + key, "is not for an extrusion layer");
+                A_long above = 0;
+                if (j.contains("aboveLayer")) {
+                    above = static_cast<A_long>(
+                        integerField(j, "aboveLayer", path, 1, std::numeric_limits<A_long>::max()));
+                    layerById(comp, above); // it must be there
+                }
+                ShapeScript shape = buildShapeScript(j["shape"], j["name"].asString(), compId, above);
+                if (!shape.error.empty())
+                    bad(path, shape.error);
+                op.script = std::move(shape.script);
+                op.extrusion = shape.depth;
+            }
             if (j.contains("twoNode")) {
                 if (!j["twoNode"].isBool() || !op.camera)
                     bad(path + ".twoNode", "must be true or false, on a camera");
@@ -1241,7 +1480,7 @@ Json applyEdits(const Json &params)
     bool verified = true;
     std::map<std::tuple<StreamKey, int, TimeKey>, std::size_t> last;
     for (const Op &op : ops)
-        last[{keyOf(op), static_cast<int>(op.kind == Kind::SetInterpolation), timeKey(op.time)}] = op.index;
+        last[{keyOf(op), passOf(op), timeKey(op.time)}] = op.index;
     for (const Op &op : ops) {
         Json r(Json::Object{});
         try {
@@ -1251,7 +1490,7 @@ Json applyEdits(const Json &params)
             r.set("error", f.message);
         }
         const bool final =
-            last[{keyOf(op), static_cast<int>(op.kind == Kind::SetInterpolation), timeKey(op.time)}] == op.index;
+            last[{keyOf(op), passOf(op), timeKey(op.time)}] == op.index;
         r.set("final", final);
         if (final && !r["ok"].asBool())
             verified = false;

@@ -10,7 +10,9 @@
 #include "Feedback.h"
 #include "Updater.h"
 #include "FocusTools.h"
+#include "ImageSolids.h"
 #include "KeyframeEditor.h"
+#include "RigPresets.h"
 #include "SceneViewModel.h"
 #include "ShortcutRegistry.h"
 #include "ViewportController.h"
@@ -19,6 +21,7 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QPointer>
 #include <QtCore/QRegularExpression>
+#include <QtCore/QTemporaryDir>
 #include <QtQml/QQmlApplicationEngine>
 #include <QtQml/QQmlExtensionPlugin>
 #include <QtQuick/QQuickItem>
@@ -55,6 +58,28 @@ class TestShortcutsApp : public QObject
                 return item;
         return nullptr;
     }
+    // By the visual tree: a Repeater's rows are not QObject children.
+    QQuickItem *shown(const QString &name)
+    {
+        QList<QQuickItem *> todo{m_window->contentItem()};
+        while (!todo.isEmpty()) {
+            QQuickItem *i = todo.takeFirst();
+            if (!i->isVisible())
+                continue;
+            if (i->objectName() == name)
+                return i;
+            todo << i->childItems();
+        }
+        return nullptr;
+    }
+    static QPoint middle(const QQuickItem *i) { return i->mapToScene({i->width() / 2, i->height() / 2}).toPoint(); }
+    void picture(const QString &name)
+    {
+        const QString shot = qEnvironmentVariable("SPATIALAE_SHORTCUTS_SHOT");
+        QTest::qWait(shot.isEmpty() ? 20 : 400);
+        if (!shot.isEmpty())
+            m_window->grabWindow().save(shot + u"/new-"_s + name + u".png"_s);
+    }
     // A press on a panel's title: it gets the keyboard, nothing else changes.
     void activate(const QString &title)
     {
@@ -75,7 +100,6 @@ private slots:
         m_registry = std::make_unique<ui::ShortcutRegistry>(QString());
         QFile file(QStringLiteral(SPATIALAE_AE_COMPS_DIR "/live-ae26.3-read-test-hd.json"));
         QVERIFY(file.open(QIODevice::ReadOnly));
-        QVERIFY(m_scene->loadAeComp(QJsonDocument::fromJson(file.readAll()).object()));
 
         m_engine = std::make_unique<QQmlApplicationEngine>();
         connect(m_engine.get(), &QQmlEngine::warnings, this, [this](const QList<QQmlError> &list) {
@@ -92,6 +116,22 @@ private slots:
         QVERIFY2(!m_engine->rootObjects().isEmpty(), qPrintable(m_warnings.join(u'\n')));
         m_window = qobject_cast<QQuickWindow *>(m_engine->rootObjects().first());
         QVERIFY(QTest::qWaitForWindowActive(m_window));
+        QTest::qWait(100);
+
+        // A preset opened before there is a comp waits for it.
+        QTemporaryDir dir;
+        QFile preset(dir.filePath(u"waits.spae"_s));
+        QVERIFY(preset.open(QIODevice::WriteOnly));
+        preset.write(R"({"format": "spatialae.rig-preset", "version": 1, "name": "Waits", "rig": {"mode": "orbit"}})");
+        preset.close();
+        QMetaObject::invokeMethod(m_window, "openFiles", Q_ARG(QVariant, QVariantList{QUrl::fromLocalFile(preset.fileName())}));
+        ui::CameraRigs *rigs = m_scene->view()->rigs();
+        QCOMPARE(rigs->rigs().size(), 0);
+        QVERIFY(m_scene->loadAeComp(QJsonDocument::fromJson(file.readAll()).object()));
+        QTRY_COMPARE(rigs->rigs().size(), 1);
+        QCOMPARE(rigs->rigs().first().toMap().value(u"name"_s).toString(), u"Waits"_s);
+        QVERIFY(rigs->deleteRig(rigs->selectedRig()));
+        m_scene->view()->freeView();
         QTest::qWait(100);
     }
 
@@ -175,6 +215,132 @@ private slots:
 
     // The Inspector's motion layer rows, by mouse: + adds one, the eye turns
     // it off, a double-click renames, x deletes.
+    void imageMade3DInTheInspector()
+    {
+        ui::ImageSolids &solids = *m_scene->solids();
+        const int edits = m_scene->editCount();
+        QVERIFY(!shown(u"solidSlider_depth"_s));
+        QCOMPARE(solids.importImages({QUrl::fromLocalFile(QStringLiteral(SPATIALAE_AE_COMPS_DIR "/../images/outlined.png"))}), QString());
+        m_scene->view()->resetToComp();
+        m_scene->view()->orbit(-90, 40);
+        m_scene->view()->frameSelection();
+        QTRY_VERIFY(shown(u"solidSlider_depth"_s));
+        const auto depth = [&] { return solids.settings(m_scene->selectedId()).value(u"depth"_s).toDouble(); };
+        QCOMPARE(depth(), 30.0);
+        QTest::qWait(100); // laid out
+        // Dragged: seen at once, one undo step when let go.
+        QQuickItem *slider = shown(u"solidSlider_depth"_s);
+        const QPoint from = slider->mapToScene({slider->width() * 25.0 / 145.0, slider->height() / 2}).toPoint();
+        QTest::mousePress(m_window, Qt::LeftButton, {}, from);
+        for (int i = 1; i <= 5; ++i)
+            QTest::mouseMove(m_window, from + QPoint(8 * i, 0));
+        QVERIFY2(depth() > 40.0, qPrintable(u"%1, slider %2 wide"_s.arg(depth()).arg(slider->width())));
+        QCOMPARE(solids.shown(m_scene->selectedId()).depth, depth());
+        const double at = depth();
+        QTest::mouseRelease(m_window, Qt::LeftButton, {}, from + QPoint(40, 0));
+        QVERIFY(std::abs(depth() - at) < 3.0);
+        m_scene->undoEdit();
+        QCOMPARE(depth(), 30.0);
+        m_scene->redoEdit();
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, middle(shown(u"solidStroke"_s)));
+        QVERIFY(solids.settings(m_scene->selectedId()).value(u"stroke"_s).toBool());
+        QTRY_VERIFY(shown(u"solidSlider_strokeWidth"_s));
+        picture(u"solid-cards"_s);
+        m_settings->setTexturedView(true);
+        picture(u"solid-textured"_s);
+        m_settings->setTexturedView(false);
+        while (solids.count() > 0 && m_scene->canUndoEdit())
+            m_scene->undoEdit();
+        QCOMPARE(m_scene->editCount(), edits);
+        QTRY_VERIFY(!shown(u"solidSlider_depth"_s));
+        m_scene->view()->resetToComp();
+    }
+
+    void shakeGuidesAndPresets()
+    {
+        QTemporaryDir dir;
+        ui::RigPresets &presets = *m_scene->view()->rigPresets();
+        presets.setFolder(dir.path());
+        ui::CameraRigs *rigs = m_scene->view()->rigs();
+        const QString id = m_scene->view()->newRig(u"orbit"_s);
+        QTRY_VERIFY(shown(u"shakeSwitch"_s));
+        // Below the rig's values: into view first.
+        QQuickItem *flick = shown(u"shakeSwitch"_s);
+        while (flick && !flick->property("contentY").isValid())
+            flick = flick->parentItem();
+        QVERIFY(flick);
+        const auto reveal = [&](const QString &name) {
+            QQuickItem *i = shown(name);
+            const double y = flick->mapFromItem(i, QPointF{}).y() + flick->property("contentY").toDouble();
+            const double most = std::max(0.0, flick->property("contentHeight").toDouble() - flick->height());
+            flick->setProperty("contentY", std::clamp(y - 40.0, 0.0, most));
+            QTest::qWait(30);
+            return shown(name);
+        };
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, middle(reveal(u"shakeSwitch"_s)));
+        QVERIFY(rigs->find(id)->shake.enabled);
+        QTRY_VERIFY(shown(u"shakeSlider_amplitude"_s));
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, middle(reveal(u"shakeRoll"_s)));
+        QVERIFY(rigs->find(id)->shake.seed != camera::CameraShake{}.seed);
+        reveal(u"shakeSwitch"_s);
+
+        // The guides: only an overlay, on the frame of the camera looked through.
+        const auto drawn = m_scene->solids()->count();
+        QVERIFY(!shown(u"guideThirds"_s));
+        QVERIFY(m_scene->view()->rigs()->selectedRig() == id);
+        QVERIFY(m_scene->view()->lookThroughCamera());
+        m_settings->setGuideThirds(true);
+        m_settings->setGuideSafeAreas(true);
+        m_settings->setGuideCenter(true);
+        QTRY_VERIFY(shown(u"guideThirds"_s) && shown(u"guideAction"_s) && shown(u"guideTitle"_s) && shown(u"guideCenter"_s));
+        const QQuickItem *frame = shown(u"guideFrame"_s), *action = shown(u"guideAction"_s), *title = shown(u"guideTitle"_s);
+        QVERIFY(std::abs(frame->width() / frame->height() - 16.0 / 9.0) < 0.02);
+        QVERIFY(std::abs(action->width() - 0.9 * frame->width()) < 2.0);
+        QVERIFY(std::abs(title->width() - 0.8 * frame->width()) < 2.0);
+        QCOMPARE(m_scene->solids()->count(), drawn);
+        picture(u"shake-guides"_s);
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, middle(shown(u"overlaysButton"_s)));
+        picture(u"overlays-menu"_s);
+        QObject *popup = m_window->findChild<QObject *>(u"overlaysPopup"_s);
+        QVERIFY(popup && popup->property("visible").toBool());
+        QTest::keyClick(m_window, Qt::Key_Escape);
+        QTRY_VERIFY(!popup->property("visible").toBool());
+        m_settings->setGuideThirds(false);
+        m_settings->setGuideSafeAreas(false);
+        m_settings->setGuideCenter(false);
+        QTRY_VERIFY(!shown(u"guideThirds"_s));
+
+        // Saved to the library, and listed.
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, middle(reveal(u"saveRigPreset"_s)));
+        QTRY_VERIFY(shown(u"saveToLibrary"_s));
+        picture(u"preset-save"_s);
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, middle(shown(u"saveToLibrary"_s)));
+        QTRY_COMPARE(presets.presets().size(), 1);
+        QTRY_VERIFY(!shown(u"saveToLibrary"_s));
+        for (QObject *o : m_window->findChildren<QObject *>())
+            if (o->property("command").toString() == u"camera.presets"_s)
+                QMetaObject::invokeMethod(o, "trigger");
+        QTRY_VERIFY(shown(u"presetList"_s));
+        picture(u"preset-browser"_s);
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, shown(u"presetList"_s)->mapToScene({60, 20}).toPoint());
+        const auto count = rigs->rigs().size();
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, middle(shown(u"presetAdd"_s)));
+        QTRY_COMPARE(rigs->rigs().size(), count + 1);
+        QTRY_VERIFY(!shown(u"presetList"_s));
+        QCOMPARE(rigs->find(rigs->selectedRig())->shake, rigs->find(id)->shake);
+        QVERIFY(rigs->deleteRig(rigs->selectedRig()));
+        // Double-clicked in Explorer.
+        const auto before = rigs->rigs().size();
+        const QVariantList files{presets.presets().first().toMap().value(u"file"_s)};
+        QMetaObject::invokeMethod(m_window, "openFiles", Q_ARG(QVariant, files));
+        QCOMPARE(rigs->rigs().size(), before + 1);
+        QVERIFY(rigs->deleteRig(rigs->selectedRig()));
+        QVERIFY(rigs->deleteRig(id));
+        m_scene->view()->freeView();
+        m_window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(m_window));
+    }
+
     void motionLayersInTheInspector()
     {
         const QString id = m_scene->view()->newRig(u"orbit"_s);

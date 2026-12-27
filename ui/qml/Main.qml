@@ -225,6 +225,12 @@ ApplicationWindow {
                 enabled: window.sceneModel.selectionCount === 1
                 onTriggered: hierarchyPanel.renameSelection()
             }
+            CommandAction {
+                text: qsTr("&Convert to 3D")
+                command: "layer.convertTo3D"
+                enabled: window.sceneModel.solids.canConvert
+                onTriggered: window.convertTo3D()
+            }
             StyledMenuSeparator {}
             CommandAction {
                 text: qsTr("&Video (Show)")
@@ -349,6 +355,30 @@ ApplicationWindow {
                 checkable: true
                 checked: window.settings.show2DLayers
                 onTriggered: window.settings.show2DLayers = !window.settings.show2DLayers
+            }
+            StyledMenu {
+                title: qsTr("Camera &Overlays")
+                CommandAction {
+                    text: qsTr("Rule of &Thirds")
+                    command: "view.guideThirds"
+                    checkable: true
+                    checked: window.settings.guideThirds
+                    onTriggered: window.settings.guideThirds = !window.settings.guideThirds
+                }
+                CommandAction {
+                    text: qsTr("Title / Action &Safe")
+                    command: "view.guideSafe"
+                    checkable: true
+                    checked: window.settings.guideSafeAreas
+                    onTriggered: window.settings.guideSafeAreas = !window.settings.guideSafeAreas
+                }
+                CommandAction {
+                    text: qsTr("&Center Crosshair")
+                    command: "view.guideCenter"
+                    checkable: true
+                    checked: window.settings.guideCenter
+                    onTriggered: window.settings.guideCenter = !window.settings.guideCenter
+                }
             }
             StyledMenuSeparator {}
             CommandAction {
@@ -602,6 +632,19 @@ ApplicationWindow {
                 onTriggered: viewportPanel.newRig("advanced")
             }
             CommandAction {
+                text: qsTr("Rig Prese&ts\u2026")
+                command: "camera.presets"
+                enabled: window.sceneModel.hasScene
+                onTriggered: rigPresetsDialog.open()
+            }
+            CommandAction {
+                text: qsTr("Sa&ve Rig Preset\u2026")
+                command: "camera.savePreset"
+                readonly property string rig: window.sceneModel.view.rigs.selectedRig || window.sceneModel.view.activeRig
+                enabled: window.sceneModel.hasScene && rig.length > 0 && window.sceneModel.view.rigPresets.canSave(rig)
+                onTriggered: saveRigPresetDialog.openFor(rig)
+            }
+            CommandAction {
                 text: qsTr("Aim Rig at &Selection")
                 command: "camera.aimAtSelection"
                 enabled: window.sceneModel.hasScene && window.sceneModel.view.activeRig.length > 0
@@ -797,6 +840,10 @@ ApplicationWindow {
             onApplyRig: (rigId, layerId) => viewportPanel.applyRig(rigId, layerId)
             onNewRig: mode => viewportPanel.newRig(mode)
             onNewPath: preset => viewportPanel.newPath(preset)
+            onSavePreset: rigId => saveRigPresetDialog.openFor(rigId)
+            onBrowsePresets: rigPresetsDialog.open()
+            onConvertTo3D: window.convertTo3D()
+            onFilesDropped: files => window.openDropped(files)
             SplitView.preferredWidth: Theme.sidePanelWidth
             SplitView.minimumWidth: Theme.sidePanelMinWidth
         }
@@ -811,6 +858,7 @@ ApplicationWindow {
                 id: viewportPanel
                 sceneModel: window.sceneModel
                 settings: window.settings
+                onFilesDropped: files => window.openDropped(files)
                 SplitView.fillHeight: true
                 SplitView.minimumHeight: 200
             }
@@ -819,6 +867,7 @@ ApplicationWindow {
                 id: timelinePanel
                 visible: !window.viewportMaximized
                 sceneModel: window.sceneModel
+                onFilesDropped: files => window.openDropped(files)
                 SplitView.preferredHeight: Theme.timelineHeight
                 SplitView.minimumHeight: Theme.timelineMinHeight
             }
@@ -828,10 +877,74 @@ ApplicationWindow {
             id: inspectorPanel
             visible: !window.viewportMaximized
             sceneModel: window.sceneModel
+            onSavePreset: rigId => saveRigPresetDialog.openFor(rigId)
             settings: window.settings
             SplitView.preferredWidth: Theme.sidePanelWidth
             SplitView.minimumWidth: Theme.sidePanelMinWidth
         }
+    }
+
+    // A preset into the comp; looks through its rig, as a new rig does.
+    function loadPreset(file, atPlayhead) {
+        const r = window.sceneModel.view.rigPresets.load(file, atPlayhead)
+        if (!r.ok) {
+            errorToast.show(errorToast.severityWarning, qsTr("Rig Preset"), r.message)
+            return
+        }
+        viewportPanel.openRig(r.rigId)
+        viewportPanel.flash(r.message)
+    }
+    function convertTo3D() {
+        window.reportSolid(window.sceneModel.solids.convertSelection())
+    }
+    function reportSolid(why) {
+        if (why.length > 0)
+            errorToast.show(errorToast.severityWarning, qsTr("Convert to 3D"), why)
+        else
+            viewportPanel.flash(qsTr("Made 3D: change its depth, bevel and spin in the Inspector"))
+    }
+    // Files opened from Explorer. They need a comp to go into: without one yet,
+    // they wait for it.
+    property var waitingFiles: []
+    readonly property bool hasScene: window.sceneModel.hasScene
+    onHasSceneChanged: if (window.hasScene) Qt.callLater(window.openWaiting)
+    function openFiles(files) {
+        const known = files.filter(f => window.sceneModel.view.rigPresets.isPresetFile(f))
+        if (known.length === 0) {
+            errorToast.show(errorToast.severityWarning, qsTr("Open"), qsTr("SpatialAe opens camera rig presets (.spae)."))
+            return
+        }
+        window.waitingFiles = window.waitingFiles.concat(known)
+        if (window.hasScene)
+            window.openWaiting()
+        else
+            errorToast.show(errorToast.severityWarning, qsTr("Rig Preset"),
+                            qsTr("It is added as soon as a composition is open: open one in After Effects."))
+    }
+    function openWaiting() {
+        const files = window.waitingFiles
+        window.waitingFiles = []
+        window.openDropped(files)
+    }
+    // Files dragged onto the viewport, the Timeline or the Scene panel.
+    function openDropped(files) {
+        for (const file of files)
+            if (window.sceneModel.view.rigPresets.isPresetFile(file))
+                window.loadPreset(file, true)
+        const images = files.filter(f => window.sceneModel.solids.isImageFile(f))
+        if (images.length > 0)
+            window.reportSolid(window.sceneModel.solids.importImages(images))
+    }
+    RigPresetsDialog {
+        id: rigPresetsDialog
+        sceneModel: window.sceneModel
+        onChosen: (file, atPlayhead) => window.loadPreset(file, atPlayhead)
+    }
+    SaveRigPresetDialog {
+        id: saveRigPresetDialog
+        sceneModel: window.sceneModel
+        settings: window.settings
+        onSaved: message => viewportPanel.flash(message)
     }
 
     // File > Import 3D Model: the system's file dialog.

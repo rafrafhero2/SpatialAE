@@ -45,11 +45,16 @@ set(SPATIALAE_QML_FILES
     qml/Panels/MainToolbar.qml
     qml/Panels/SceneHierarchyPanel.qml
     qml/Panels/RigInspector.qml
+    qml/Panels/RigPresetsDialog.qml
+    qml/Panels/SaveRigPresetDialog.qml
+    qml/Panels/SolidInspector.qml
     qml/Panels/GraphEditor.qml
     qml/Panels/ViewportPanel.qml
     qml/Panels/FocusPanel.qml
     qml/Components/FlatCardMaterial.qml
     qml/Components/FocusAssist.qml
+    qml/Components/SafeGuides.qml
+    qml/Components/FileDrop.qml
     qml/Panels/InspectorPanel.qml
     qml/Panels/TimelinePanel.qml
     qml/Panels/StatusBar.qml
@@ -112,6 +117,10 @@ qt_add_qml_module(spatialae_ui
         ViewModels/Updater.cpp
         ViewModels/Updater.h
         ViewModels/FocusTools.cpp
+        ViewModels/ImageSolids.cpp
+        ViewModels/ImageSolids.h
+        ViewModels/RigPresets.cpp
+        ViewModels/RigPresets.h
         ViewModels/FocusTools.h
         ViewModels/KeyframeEditor.cpp
         ViewModels/KeyframeEditor.h
@@ -130,6 +139,8 @@ qt_add_qml_module(spatialae_ui
         Viewport/SceneLights.h
         Viewport/ObjectPlacement.cpp
         Viewport/ObjectPlacement.h
+        Viewport/SolidGeometry.cpp
+        Viewport/SolidGeometry.h
         Viewport/TexturedQuadGeometry.cpp
         Viewport/TexturedQuadGeometry.h
         Viewport/DrawingGeometry.cpp

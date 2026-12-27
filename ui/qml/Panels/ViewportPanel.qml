@@ -55,6 +55,8 @@ PanelFrame {
         }
     ]
 
+    signal filesDropped(var files)
+    function flash(message) { hint.flash(message, true) }
     function lookThrough() {
         if (root.view.lookThroughCamera())
             root.presetName = ""
@@ -270,12 +272,14 @@ PanelFrame {
             }
         }
         DirectionalLight {
-            visible: root.textured && !root.aeLit
+            visible: root.textured ? !root.aeLit : root.sceneModel.solids.count > 0
             eulerRotation: Qt.vector3d(-40, -35, 0)
             brightness: 0.85
+            // Without the Textured view there is no environment to light the sides.
+            ambientColor: root.textured ? "black" : "#5a5a5e"
         }
         DirectionalLight {
-            visible: root.textured && !root.aeLit
+            visible: root.textured ? !root.aeLit : root.sceneModel.solids.count > 0
             eulerRotation: Qt.vector3d(-15, 145, 0)
             brightness: 0.3
         }
@@ -428,6 +432,52 @@ PanelFrame {
                     surfacePicking: root.focusPicking
                     onFinished: (file, ok, error) => root.assets.modelFinished(file, ok, error)
                 }
+            }
+        }
+
+        // Images made 3D (ImageSolids), in both shading modes.
+        component SolidPart: Model {
+            id: solidPart
+            property alias part: solidGeometry.part
+            required property double solidId
+            property real layerOpacity: 1
+            visible: !solidGeometry.empty
+            pickable: root.focusPicking
+            geometry: SolidGeometry {
+                id: solidGeometry
+                sceneModel: root.sceneModel
+                objectId: solidPart.solidId
+            }
+            materials: PrincipledMaterial {
+                baseColor: solidGeometry.color
+                opacity: solidPart.layerOpacity
+                roughness: 0.55
+                metalness: 0
+                cullMode: Material.NoCulling // a mirrored layer turns its faces around
+            }
+        }
+        Repeater3D {
+            model: root.sceneModel.solids.items
+            delegate: Node {
+                id: solidNode
+                required property double objectId
+                readonly property double modelObjectId: objectId
+                readonly property real shownOpacity: {
+                    root.sceneModel.time // keyed Opacity
+                    return root.sceneModel.layerOpacity(objectId)
+                }
+                ObjectPlacement {
+                    id: solidPlacement
+                    sceneModel: root.sceneModel
+                    objectId: solidNode.objectId
+                }
+                visible: solidPlacement.valid
+                position: solidPlacement.position
+                rotation: solidPlacement.rotation
+                scale: solidPlacement.scale
+                SolidPart { part: SolidGeometry.Fill; solidId: solidNode.objectId; layerOpacity: solidNode.shownOpacity }
+                SolidPart { part: SolidGeometry.Lines; solidId: solidNode.objectId; layerOpacity: solidNode.shownOpacity }
+                SolidPart { part: SolidGeometry.Stroke; solidId: solidNode.objectId; layerOpacity: solidNode.shownOpacity }
             }
         }
 
@@ -628,6 +678,16 @@ PanelFrame {
     }
 
     // --- Overlays ------------------------------------------------------------
+
+    // Framing guides in the camera view.
+    SafeGuides {
+        objectName: "safeGuides"
+        anchors.fill: view3d
+        guides: root.view.frameGuides
+        thirds: root.settings.guideThirds
+        safeAreas: root.settings.guideSafeAreas
+        crosshair: root.settings.guideCenter
+    }
 
     // Names of cameras, lights and the active object.
     Repeater {
@@ -1070,6 +1130,64 @@ PanelFrame {
                 }
             }
             ToolbarButton {
+                id: overlaysButton
+                objectName: "overlaysButton"
+                iconName: "guides"
+                checked: overlaysPopup.visible || root.settings.guideThirds || root.settings.guideSafeAreas || root.settings.guideCenter
+                toolTipText: qsTr("Overlays: framing guides over the camera view (never in After Effects' output)")
+                onClicked: overlaysPopup.visible ? overlaysPopup.close() : overlaysPopup.open()
+
+                Popup {
+                    id: overlaysPopup
+                    objectName: "overlaysPopup"
+                    y: overlaysButton.height + 4
+                    x: overlaysButton.width - width
+                    width: 250
+                    padding: Theme.spacingMd
+                    focus: true // for Escape
+                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                    background: Rectangle {
+                        radius: Theme.radiusMd
+                        color: Theme.panelBackground
+                        border.width: 1
+                        border.color: Theme.border
+                    }
+                    contentItem: Column {
+                        spacing: Theme.spacingSm
+                        Text {
+                            text: qsTr("Overlays")
+                            color: Theme.textPrimary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fontSizeMd
+                        }
+                        StyledSwitch {
+                            text: qsTr("Rule of Thirds")
+                            checked: root.settings.guideThirds
+                            onToggled: root.settings.guideThirds = checked
+                        }
+                        StyledSwitch {
+                            text: qsTr("Title / Action Safe")
+                            checked: root.settings.guideSafeAreas
+                            onToggled: root.settings.guideSafeAreas = checked
+                        }
+                        StyledSwitch {
+                            text: qsTr("Center Crosshair")
+                            checked: root.settings.guideCenter
+                            onToggled: root.settings.guideCenter = checked
+                        }
+                        Text {
+                            visible: root.view.frameGuides.visible !== true
+                            width: parent.width
+                            wrapMode: Text.Wrap
+                            text: qsTr("Shown when you look through a camera or a camera rig%1.").arg(Keymap.hint("view.lookThrough"))
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fontSizeSm
+                        }
+                    }
+                }
+            }
+            ToolbarButton {
                 id: showButton
                 iconName: "eye"
                 checked: showMenu.visible
@@ -1394,5 +1512,12 @@ PanelFrame {
                : root.sceneModel.readFailed ? root.sceneModel.readStatus
                : root.sceneModel.canRead ? qsTr("Open a composition in After Effects, then click Read Comp%1.").arg(Keymap.hint("file.read"))
                : qsTr("Start After Effects with the SpatialAe plug-in installed. Its active composition appears here.")
+    }
+
+    FileDrop {
+        objectName: "viewportDrop"
+        anchors.fill: parent
+        enabled: root.sceneModel.hasScene
+        onFilesDropped: files => root.filesDropped(files)
     }
 }

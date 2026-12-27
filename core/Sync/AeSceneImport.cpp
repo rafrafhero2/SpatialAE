@@ -1,5 +1,6 @@
 #include "Sync/AeSceneImport.h"
 
+#include "Assets/ImageTraces.h"
 #include "Assets/ModelAssets.h"
 #include "Math/AeCoordinates.h"
 
@@ -19,6 +20,9 @@ namespace {
 
 ObjectType objectTypeFor(const AeLayer &l)
 {
+    // An image made 3D: SpatialAe's own layer, or the shape layer it became.
+    if (!l.isCamera() && !l.isLight() && assets::extrusionFromTags(l.flags))
+        return ObjectType::Model;
     switch (l.kind) {
     case AeLayerKind::Camera: return ObjectType::Camera;
     case AeLayerKind::Light: return ObjectType::Light;
@@ -236,6 +240,15 @@ AeImportResult importAeComp(const AeCompSnapshot &snap)
         }
         case ObjectType::Model: {
             ModelData m;
+            if (std::optional<assets::ExtrusionSettings> solid = assets::extrusionFromTags(l.flags)) {
+                // After Effects' own depth, once the layer is there.
+                if (!l.isNative() && l.extrusionDepth.present && l.extrusionDepth.scalar() > 0.0)
+                    solid->depth = l.extrusionDepth.scalar();
+                m.mesh = assets::extrusionTag(*solid);
+                m.box = assets::extrusionBox(*solid, l.isNative());
+                data = m;
+                break;
+            }
             const QString tagged = assets::modelPathFromTags(l.flags);
             if (!tagged.isEmpty()) { // SpatialAe's own model layer
                 m.mesh = QStringLiteral("file");

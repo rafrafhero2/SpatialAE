@@ -149,6 +149,12 @@ camera::RigPose CameraRigs::pose(const CameraRig &rig) const
     return camera::rigPoseAt(rig, targetPoint(rig), m_scene.time(), pathContext());
 }
 
+camera::RigPose CameraRigs::shownPose(const CameraRig &rig) const
+{
+    const camera::RigPose p = pose(rig);
+    return isNative(rig.id) ? p : camera::shakenPose(p, rig.shake, m_scene.time(), compFrame());
+}
+
 CameraRig CameraRigs::now(const CameraRig &stored) const
 {
     // Native rigs are read at the playhead (refreshNative).
@@ -291,6 +297,14 @@ QVariantMap CameraRigs::rig(const QString &id) const
         {QStringLiteral("progress"), r->progress},
         {QStringLiteral("inPoint"), inP},
         {QStringLiteral("outPoint"), outP},
+        {QStringLiteral("shake"),
+         QVariantMap{{QStringLiteral("available"), !isNative(id)},
+                     {QStringLiteral("enabled"), r->shake.enabled},
+                     {QStringLiteral("frequency"), r->shake.frequency},
+                     {QStringLiteral("amplitude"), r->shake.amplitude},
+                     {QStringLiteral("rotation"), r->shake.rotation},
+                     {QStringLiteral("seed"), r->shake.seed},
+                     {QStringLiteral("commit"), camera::shakeCommitName(r->shake.commit)}}},
         {QStringLiteral("committedToAe"), !isNative(id) && !isPending(*stored)},
         {QStringLiteral("params"), params},
         {QStringLiteral("hasPath"), r->mode == RigMode::Path},
@@ -415,6 +429,48 @@ QString CameraRigs::setTrackValue(const QString &id, const QString &track, int d
     *m_setup.rig(id) = next;
     emit rigChanged(id);
     changed(keyed || wasPending != isPending(next), false);
+    return {};
+}
+
+QString CameraRigs::setShakeValue(const QString &id, const QString &field, const QVariant &value)
+{
+    CameraRig *stored = m_setup.rig(id);
+    if (!stored)
+        return tr("no such rig");
+    if (isNative(id))
+        return tr("this rig is a set of layers: it has no shake");
+    camera::CameraShake next = stored->shake;
+    if (field == QLatin1String("enabled")) {
+        next.enabled = value.toBool();
+    } else if (field == QLatin1String("commit")) {
+        if (!camera::shakeCommitFromName(value.toString(), &next.commit))
+            return tr("unknown commit mode");
+    } else {
+        bool ok = false;
+        const double v = value.toDouble(&ok);
+        if (!ok || !std::isfinite(v))
+            return tr("type a number");
+        if (field == QLatin1String("frequency"))
+            next.frequency = v;
+        else if (field == QLatin1String("amplitude"))
+            next.amplitude = v;
+        else if (field == QLatin1String("rotation"))
+            next.rotation = v;
+        else if (field == QLatin1String("seed"))
+            next.seed = static_cast<int>(std::lround(std::clamp(v, 0.0, double(camera::kShakeMaxSeed))));
+        else
+            return tr("unknown shake value \"%1\"").arg(field);
+    }
+    camera::clampShake(next);
+    if (next == stored->shake)
+        return {};
+    const bool wasPending = isPending(*stored);
+    remember(QStringLiteral("shake:%1:%2").arg(id, field));
+    stored = m_setup.rig(id);
+    stored->shake = next;
+    const bool pending = isPending(*stored);
+    emit rigChanged(id);
+    changed(wasPending != pending, false);
     return {};
 }
 
@@ -850,6 +906,23 @@ QString CameraRigs::duplicateRig(const QString &id)
     return copy.id;
 }
 
+QString CameraRigs::insertRig(CameraRig rig)
+{
+    camera::clampRig(rig);
+    rig.id = camera::newCameraId();
+    const QStringList names = rigNames();
+    const QString name = rig.name.trimmed().isEmpty() ? tr("Rig") : rig.name.trimmed();
+    rig.name = names.contains(name) ? camera::nextFreeName(names, name) : name;
+    rig.path.id = rig.id;
+    rig.path.name = rig.name;
+    remember();
+    m_setup.rigs << rig;
+    changed(true, false);
+    if (rig.mode == RigMode::Path)
+        emit pathChanged(rig.id);
+    return rig.id;
+}
+
 bool CameraRigs::deleteRig(const QString &id)
 {
     return deleteRigs({id}) == 1;
@@ -1079,7 +1152,9 @@ void CameraRigs::rebuildDrawing()
             continue;
         const CameraRig now = camera::rigAtTime(r, m_scene.time());
         const camera::ResolvedTarget t = camera::resolveTarget(now.target, &m_scene.scene());
-        viewport::drawCameraRig(m_drawing, camera::rigPose(now, t.point), frame, t.found);
+        viewport::drawCameraRig(m_drawing,
+                                camera::shakenPose(camera::rigPose(now, t.point), r.shake, m_scene.time(), frame),
+                                frame, t.found);
     }
     drawPaths();
     emit drawingChanged();
@@ -1102,7 +1177,7 @@ void CameraRigs::sceneChanged()
 void CameraRigs::timeChanged()
 {
     for (const CameraRig &r : std::as_const(m_setup.rigs))
-        if (!isNative(r.id) && (!r.animation.isEmpty() || r.mode == RigMode::Path))
+        if (!isNative(r.id) && (!r.animation.isEmpty() || r.mode == RigMode::Path || r.shake.enabled))
             emit rigChanged(r.id); // seen at the new time (native rigs: refreshNative)
     rebuildDrawing();
 }

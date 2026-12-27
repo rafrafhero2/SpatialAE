@@ -21,7 +21,7 @@ Tested with After Effects 2026 (26.3) only. SpatialAe finds new versions itself
 and installs them when you press *Update Now* ([docs/updates.md](docs/updates.md)).
 Uninstall it in Windows' *Settings → Apps*.
 
-> **Status:** version 1.1.0.
+> **Status:** version 1.2.0.
 >
 > - **Works, checked in After Effects 26.3 (2026):** the connection, reading the
 >   active comp (layers, cameras, lights), live sync, and committing
@@ -29,8 +29,10 @@ Uninstall it in Windows' *Settings → Apps*.
 >   and light values.
 > - **Built and tested by the automated suites, not yet verified in After
 >   Effects:** committing camera rigs, their motion layers and motion paths,
->   offset nulls, Timeline and Graph Editor keyframe edits, focus keys, and
->   the Textured view's layer snapshots and light matching.
+>   offset nulls, Timeline and Graph Editor keyframe edits, focus keys,
+>   the Textured view's layer snapshots and light matching, camera shake and
+>   rig presets ([docs/rig-presets.md](docs/rig-presets.md)), and images made
+>   3D ([docs/image-to-3d.md](docs/image-to-3d.md)).
 > - **Known gaps:** auto-orient along a path or towards the camera is not
 >   reproduced, expressions are not evaluated (the value read is kept), and
 >   After Effects' rendered depth of field is not shown.
@@ -115,10 +117,11 @@ Then start After Effects and SpatialAe, in either order. By hand, and removing i
 ## Running
 
 ```text
-SpatialAe.exe [--verbose] [--log-stderr] [--log-dir <dir>] [--smoke-test [--smoke-screenshot <png>]]
+SpatialAe.exe [<file.spae>...] [--verbose] [--log-stderr] [--log-dir <dir>] [--smoke-test [--smoke-screenshot <png>]]
           [--no-ae-link] [--check-for-updates] [--ae-link-test [--ae-link-soak <seconds>]]
           [--ae-write-test] [--ae-cep-test] [--ae-comp <file>] [--save-ae-comp <file or folder>]
-          [--data-dir <dir>] [--smoke-layer <id>] [--smoke-model <file>] [--smoke-profile]
+          [--data-dir <dir>] [--smoke-layer <id>] [--smoke-model <file>] [--smoke-image <file>]
+          [--smoke-profile]
 ```
 
 | Option | Effect |
@@ -137,6 +140,7 @@ SpatialAe.exe [--verbose] [--log-stderr] [--log-dir <dir>] [--smoke-test [--smok
 | `--save-ae-comp <file or folder>` | Save each composition read from After Effects as JSON (in a folder: `<comp name>.json`) |
 | `--smoke-screenshot <png>` | With `--smoke-test`: save the rendered window |
 | `--smoke-model <file>` | With `--smoke-test` and `--ae-comp`: show the Textured view with this model file (repeat for more) |
+| `--smoke-image <file>` | With `--smoke-test` and `--ae-comp`: show this image made 3D (repeat for more) |
 | `--smoke-profile` | With `--smoke-test` and `--ae-comp`: log how long selecting, scrubbing and keyframe drags take |
 | `--data-dir <dir>` | Keep camera rigs (`cameras.json`, `native/`) in that folder; also in `--no-ae-link` and smoke-test runs, which otherwise keep none |
 | `--smoke-layer <id>` | With `--smoke-test` and `--ae-comp`: make pending edits (never committed) to that AE layer and leave it selected |

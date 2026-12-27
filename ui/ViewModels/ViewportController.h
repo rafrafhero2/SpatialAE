@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CameraRigs.h"
+#include "RigPresets.h"
 #include "Gizmos/TransformGizmo.h"
 #include "Navigation/OrbitView.h"
 #include "Navigation/ViewProjection.h"
@@ -67,6 +68,12 @@ class ViewportController final : public QObject
     // with kind "free", "ae", "rig" or "path".
     Q_PROPERTY(QVariantList cameraChoices READ cameraChoices NOTIFY cameraChoicesChanged)
     Q_PROPERTY(CameraRigs *rigs READ rigs CONSTANT)
+    // Camera rigs saved as files, and opened from them (.spae).
+    Q_PROPERTY(RigPresets *rigPresets READ rigPresets CONSTANT)
+    // The comp's frame as the camera looked through shows it, and the framing
+    // guides in it, in viewport pixels: {visible, frame, action, title: rects,
+    // thirds: [x1, x2, y1, y2]}. Not visible in a free or orthographic view.
+    Q_PROPERTY(QVariantMap frameGuides READ frameGuides NOTIFY viewChanged)
     // After Effects' X, Y and Z as the view shows them, for the axis
     // indicator: [{label, x, y, depth}] (x right, y down, depth > 0 towards
     // the viewer; viewport::aeAxesOnScreen).
@@ -111,6 +118,8 @@ public:
     [[nodiscard]] QString cameraName() const;
     [[nodiscard]] QVariantList cameraChoices() const { return m_cameraChoices; }
     [[nodiscard]] CameraRigs *rigs() const { return m_rigs; }
+    [[nodiscard]] RigPresets *rigPresets() const { return m_rigPresets; }
+    [[nodiscard]] QVariantMap frameGuides() const;
     [[nodiscard]] QVariantList axes() const;
     [[nodiscard]] QVariantList labels() const;
     [[nodiscard]] QString tool() const;
@@ -284,6 +293,7 @@ private:
     std::optional<PathDrag> m_pathDrag;
     int m_pathDragCount = 0;
     CameraRigs *m_rigs = nullptr;
+    RigPresets *m_rigPresets = nullptr;
     bool m_initialized = false;
     bool m_orthoFromPreset = false; // orthographic because a preset asked for it
 

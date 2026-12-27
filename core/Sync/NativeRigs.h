@@ -90,6 +90,9 @@ struct NativeRigWrite
     QStringList *notes = nullptr; // approximations, in words
 };
 
+// The longest shake a commit bakes, in frames (a key per frame, per property).
+inline constexpr qint64 kMaxBakedFrames = 7200;
+
 // Makes the rig's layers from `rig` (values as they are, keys from its
 // animation), as one undo step. `targetWorld`: the rig's target now.
 QString createNativeRig(AeEditSession &session, const camera::CameraRig &rig, const math::Vec3 &targetWorld,
@@ -106,6 +109,10 @@ QString createNativeRig(AeEditSession &session, const camera::CameraRig &rig, co
 // uses becomes one null with that layer's keys and eases (rigLayerChain);
 // those of the lens values are summed on the camera, one key per frame when
 // more than one track is eased (said in `write.notes`).
+// The rig's shake (camera::CameraShake): the camera hangs under a Mount null and
+// its own Position and X/Y/Z Rotation hold the shake, one key per frame or
+// wiggle(); a camera with a Point of Interest (Path, Free looking at its
+// target) is baked whole, or gets wiggle() on top of its own keys.
 QString expandRigForCommit(AeEditSession &session, const camera::CameraRig &rig, const math::Vec3 &targetWorld,
                            const math::CompFrame &comp, const NativeRigWrite &write,
                            const camera::PathContext &pathContext, QString *outSummary = nullptr,

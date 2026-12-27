@@ -123,8 +123,11 @@ double rigPathTime(const CameraRig &rig, const PathKeys &keys, double seconds);
 // After Effects shows a two-node camera with the path's keys at that time
 // (or at its keyed progress); the others are rigPose() of rigAtTime().
 RigPose rigPoseAt(const CameraRig &rig, const math::Vec3 &targetWorld, double seconds, const PathContext &context);
+// rigPoseAt() with the rig's shake: what the viewport shows and After Effects
+// gets. The same pose, exactly, when the shake is off.
+RigPose rigShownPoseAt(const CameraRig &rig, const math::Vec3 &targetWorld, double seconds, const PathContext &context);
 // Keys for a two-node After Effects camera that follows the rig (any mode,
-// keyed values, a keyed path progress) from `first` to `last` (comp
+// keyed values, a keyed path progress, its shake) from `first` to `last` (comp
 // seconds): one linear key per frame of context.frameDuration (> 0) for
 // Position and Point of Interest, Zoom and Z Rotation where they change,
 // and Focus Distance and Aperture when depth of field is on. This turns

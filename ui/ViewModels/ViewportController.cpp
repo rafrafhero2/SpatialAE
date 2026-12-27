@@ -2,6 +2,7 @@
 
 #include "Camera/CameraRig.h"
 #include "Math/AeCoordinates.h"
+#include "Overlays/SafeGuides.h"
 #include "SceneViewModel.h"
 #include "Selection/ScenePicking.h"
 
@@ -57,6 +58,7 @@ ViewportController::ViewportController(SceneViewModel &scene, QObject *parent) :
     connect(&scene, &SceneViewModel::sceneChanged, this, &ViewportController::onSceneChanged);
 
     m_rigs = new CameraRigs(scene, this);
+    m_rigPresets = new RigPresets(scene, *m_rigs, this);
     connect(m_rigs, &CameraRigs::rigChanged, this, [this](const QString &id) {
         if (id == m_activeRig)
             applyRig();
@@ -115,6 +117,23 @@ double ViewportController::orthoMagnification() const
 {
     const double h = m_view.orthoHeight();
     return h > 0.0 ? m_height / h : 1.0;
+}
+
+QVariantMap ViewportController::frameGuides() const
+{
+    viewport::ScreenRect frame;
+    if (!m_view.orthographic() && (!m_lookingThrough.isEmpty() || !m_activeRig.isEmpty()))
+        frame = viewport::compFrameInView(m_scene.scene().settings().compFrame(), m_fitZoom,
+                                          m_view.pose().verticalFovDegrees, m_width, m_height);
+    const auto rect = [](const viewport::ScreenRect &r) { return QRectF(r.x, r.y, r.width, r.height); };
+    QVariantList thirds;
+    for (const double v : viewport::thirdsLines(frame))
+        thirds << v;
+    return {{QStringLiteral("visible"), frame.isValid()},
+            {QStringLiteral("frame"), rect(frame)},
+            {QStringLiteral("action"), rect(viewport::safeArea(frame, viewport::kActionSafe))},
+            {QStringLiteral("title"), rect(viewport::safeArea(frame, viewport::kTitleSafe))},
+            {QStringLiteral("thirds"), thirds}};
 }
 
 viewport::ViewProjection ViewportController::projection() const
@@ -476,7 +495,7 @@ void ViewportController::applyRig()
         emit viewChanged();
         return;
     }
-    const camera::RigPose p = m_rigs->pose(*r); // at the playhead
+    const camera::RigPose p = m_rigs->shownPose(*r); // at the playhead
     if (!p.position.isFinite() || !p.rotation.isFinite() || !(p.zoom > 0.0))
         return;
     double pivot = (p.target - p.position).length();
@@ -707,12 +726,12 @@ QVariantMap ViewportController::applyRigToAeCamera(const QString &rigId, qint64 
     // Copies: applying rebuilds the scene, which frees `cam`.
     const QString camName = cam->name;
     const QString rigName = rig->name;
-    const camera::RigPose pose = m_rigs->pose(*rig);
+    const camera::RigPose pose = m_rigs->shownPose(*rig);
     sync::AeCameraPose match;
     match.position = pose.position;
     match.rotation = pose.rotation;
     match.zoom = pose.zoom;
-    match.pointOfInterest = pose.aimed && (pose.target - pose.position).length() > 1e-6
+    match.pointOfInterest = pose.aimed && !rig->shake.enabled && (pose.target - pose.position).length() > 1e-6
                                 ? pose.target
                                 : pose.position + pose.rotation.rotate({0.0, 0.0, -1.0}) * pose.zoom;
     bool changed = false;

@@ -129,6 +129,10 @@ Notes on each row:
 | Read extrusion depth (`AEGP_LayerStream_EXTRUSION_DEPTH`) and footage paths (`AEGP_GetFootagePath`) | **Not tested** | Read only, for the Inspector badge and After Effects model layers. AEGP has no call for the comp's 3D renderer. |
 | Size of 3D model layers (Object Scale and Model Units in Model Settings) | **Unsupported** (no SDK call) | glTF is shown at AE's 512 px per unit, Object Scale taken as 1 ([coordinate-systems.md](coordinate-systems.md#3d-model-files)). Whether `AEGP_GetLayerMaskedBounds` reports a model's size is not tested; SpatialAe logs it beside its own. |
 | Create or commit 3D model layers | **Unsupported** | Models imported into SpatialAe stay there; Commit leaves them out. |
+| Many keys at once (`setKeys`: `AEGP_StartAddKeyframes`, one key per frame) | **Not tested** live | Used for baked camera shake; through a stand-in Bridge by `tst_rigcommit`. |
+| Write a `wiggle()` expression (`setWiggle`: `AEGP_SetExpression`) | **Not tested** live | Position and X/Y/Z Rotation of a committed camera with shake. The Bridge builds the text from two numbers; no other expression can be written. |
+| Extruded shape layer from an image (`createLayer` kind `extrusion`) | **Not tested** live | `AEGP_ExecuteScript` with a fixed script ([image-to-3d.md](image-to-3d.md)): the script text is unit-tested (`tst_imagetrace`) and the request goes through a stand-in Bridge (`tst_rigcommit`). The depth is read back through `AEGP_LayerStream_EXTRUSION_DEPTH`. |
+| Set a comp's renderer to Advanced 3D | **Not tested** live; scripting only | The SDK has no call for it. `comp.renderer` is set only if `comp.renderers` offers `ADBE Advanced 3D`, and it changes the comp for all of its layers. |
 | Reconnect across AE quit and restart | **Verified** | See below. |
 | `host_busy` when AE's main thread is busy | **Verified** (once) | Observed live while AE was opening a project after a restart: the read was answered `host_busy` after 4 s, and the next poll read the comp ([sync-live-ae26.3.txt](../tests/fixtures/ae-measurements/sync-live-ae26.3.txt)). |
 

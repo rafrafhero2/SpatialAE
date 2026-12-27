@@ -490,7 +490,7 @@ PathKeys bakeRigKeys(const CameraRig &rig, const Vec3 &targetWorld, const PathCo
     return bakePoseKeys(
         [&](double t) -> std::optional<BakeSample> {
             const CameraRig at = rigAtTime(rig, t);
-            return BakeSample{rigPoseAt(rig, targetWorld, t, context), at.focusDistance, at.aperture};
+            return BakeSample{rigShownPoseAt(rig, targetWorld, t, context), at.focusDistance, at.aperture};
         },
         rig.depthOfField, context, first, last);
 }
@@ -574,6 +574,11 @@ RigPose rigPoseAt(const CameraRig &rig, const Vec3 &targetWorld, double seconds,
         return pathPoseToSpatial(samplePath(keys, rigPathTime(rig, keys, seconds)), context.frame);
     }
     return rigPose(rigAtTime(rig, seconds), targetWorld);
+}
+
+RigPose rigShownPoseAt(const CameraRig &rig, const Vec3 &targetWorld, double seconds, const PathContext &context)
+{
+    return shakenPose(rigPoseAt(rig, targetWorld, seconds, context), rig.shake, seconds, context.frame);
 }
 
 } // namespace spatialae::camera

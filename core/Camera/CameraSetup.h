@@ -18,7 +18,10 @@
 //                 "roll", "zoom", "flyStep", "depthOfField",
 //                 "focusDistance", "aperture", "progress",
 //                 "path": { see cameraPathToJson() },  (Path rigs)
-//                 "animation": [ channels, as scene files ] } ],
+//                 "animation": [ channels, as scene files ],
+//                 "motionLayers": [ { "id", "param", "name", "enabled", "value" } ],
+//                 "shake": { "enabled", "frequency", "amplitude", "rotation",
+//                            "seed", "commit": "bake"|"wiggle" } } ],
 //     "bookmarks": [ { "id", "name", "position": [x, y, z],
 //                      "rotation": [w, x, y, z], "pivotDistance", "zoom",
 //                      "orthographic" } ] }
@@ -66,6 +69,8 @@ struct CameraSetup
 inline constexpr int kCameraSetupVersion = 3; // 3: motion layers
 
 QJsonObject cameraSetupToJson(const CameraSetup &setup);
+// One rig, as an entry of "rigs".
+QJsonObject cameraRigToJson(const CameraRig &rig);
 
 struct CameraSetupParse
 {

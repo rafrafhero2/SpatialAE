@@ -116,6 +116,8 @@ struct ModelPlacement
     math::Vec3 scale{1.0, 1.0, 1.0};
 };
 ModelPlacement modelPlacement(const scene::SceneData &scene, const scene::SceneObject &object);
+// The placement closest to a world matrix.
+ModelPlacement placementOf(const math::Mat4 &world);
 
 // The composition frame (the rectangle AE's default camera sees at z = 0)
 // and a ground grid through the comp centre, in SpatialAe world space. The grid's

@@ -12,6 +12,8 @@ PanelFrame {
     id: root
 
     required property SceneViewModel sceneModel
+    // Asks the window for the Save Rig Preset dialog.
+    signal savePreset(string rigId)
     required property AppSettings settings
     // Why the last edit was refused (UI state only).
     property string editError
@@ -152,7 +154,15 @@ PanelFrame {
                 sourceComponent: RigInspector {
                     width: content.width
                     sceneModel: root.sceneModel
+                    onSavePreset: rigId => root.savePreset(rigId)
                 }
+            }
+
+            // An image made 3D.
+            SolidInspector {
+                width: parent.width
+                visible: !root.showsRig && !!solid.available
+                sceneModel: root.sceneModel
             }
 
             // The last commit's result, and refused edits.

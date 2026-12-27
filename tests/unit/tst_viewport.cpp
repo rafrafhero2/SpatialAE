@@ -6,6 +6,7 @@
 #include "Gizmos/TransformGizmo.h"
 #include "Navigation/OrbitView.h"
 #include "Navigation/ViewProjection.h"
+#include "Overlays/SafeGuides.h"
 #include "Scene/SceneData.h"
 #include "Scene/SceneDrawing.h"
 #include "Selection/ScenePicking.h"
@@ -516,6 +517,65 @@ private slots:
         const auto uniform = beginGizmoDrag(GizmoTool::Scale, GizmoPart::Center, frame, view, o->x, o->y);
         const GizmoDelta u = gizmoDragDelta(*uniform, view, o->x + 60, o->y - 60);
         QVERIFY(near(u.scale, {2, 2, 2}, 1e-9));
+    }
+
+    // The guide frame is where the comp's corners are drawn, in viewports
+    // wider and narrower than the comp and with non-square pixels.
+    void compFrameInViewMatchesTheProjection()
+    {
+        const struct {
+            math::CompFrame comp;
+            double zoom, w, h;
+        } cases[] = {
+            {{1920, 1080, 1.0}, 2666.67, 1600, 900}, {{1920, 1080, 1.0}, 900, 700, 1000},
+            {{1080, 1920, 1.0}, 1500, 1600, 900},    {{720, 576, 1.0940}, 1100, 1431, 777},
+            {{4096, 1716, 1.0}, 5000, 333, 902},
+        };
+        for (const auto &c : cases) {
+            SceneSettings settings;
+            settings.width = c.comp.width;
+            settings.height = c.comp.height;
+            settings.pixelAspect = c.comp.pixelAspect;
+            const double fov = fitVerticalFovDegrees(settings, c.zoom, c.w / c.h);
+            const ScreenRect r = compFrameInView(c.comp, c.zoom, fov, c.w, c.h);
+            QVERIFY(r.isValid());
+            // Exact display aspect, centred, and wholly in the viewport.
+            QVERIFY(std::abs(r.width / r.height - c.comp.squareWidth() / c.comp.height) < 1e-9);
+            QVERIFY(std::abs(r.x + r.width / 2 - c.w / 2) < 1e-9);
+            QVERIFY(std::abs(r.y + r.height / 2 - c.h / 2) < 1e-9);
+            QVERIFY(r.x >= 0 && r.y >= 0);
+            // The comp's own corners, seen by that camera.
+            ViewPose pose;
+            pose.position = {0, 0, c.zoom};
+            pose.rotation = Quat::identity();
+            pose.verticalFovDegrees = fov;
+            const ViewProjection view(pose, false, 1.0, c.w, c.h);
+            const auto tl = view.project({-c.comp.squareWidth() / 2, c.comp.height / 2, 0});
+            const auto br = view.project({c.comp.squareWidth() / 2, -c.comp.height / 2, 0});
+            QVERIFY(tl && br);
+            QVERIFY(std::abs(tl->x - r.x) < 1e-6 && std::abs(tl->y - r.y) < 1e-6);
+            QVERIFY(std::abs(br->x - r.right()) < 1e-6 && std::abs(br->y - r.bottom()) < 1e-6);
+        }
+        QVERIFY(!compFrameInView({1920, 1080, 1}, 0, 40, 800, 600).isValid());
+        QVERIFY(!compFrameInView({0, 1080, 1}, 1000, 40, 800, 600).isValid());
+        QVERIFY(!compFrameInView({1920, 1080, 1}, 1000, 180, 800, 600).isValid());
+        QVERIFY(!compFrameInView({1920, 1080, 1}, 1000, 40, 0, 600).isValid());
+    }
+
+    void safeAreasAndThirds()
+    {
+        const ScreenRect f{100, 50, 900, 600};
+        const ScreenRect a = safeArea(f, kActionSafe), t = safeArea(f, kTitleSafe);
+        QVERIFY(std::abs(a.x - 145) < 1e-9 && std::abs(a.y - 80) < 1e-9);
+        QVERIFY(std::abs(a.width - 810) < 1e-9 && std::abs(a.height - 540) < 1e-9);
+        QVERIFY(std::abs(t.x - 190) < 1e-9 && std::abs(t.y - 110) < 1e-9);
+        QVERIFY(std::abs(t.width - 720) < 1e-9 && std::abs(t.height - 480) < 1e-9);
+        const auto lines = thirdsLines(f);
+        QCOMPARE(lines[0], 400.0);
+        QCOMPARE(lines[1], 700.0);
+        QCOMPARE(lines[2], 250.0);
+        QCOMPARE(lines[3], 450.0);
+        QVERIFY(!safeArea({}, 0.9).isValid());
     }
 
     void gizmoAngleHelpers()

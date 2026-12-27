@@ -132,6 +132,7 @@ void clampRig(CameraRig &rig)
     rig.focusDistance = std::clamp(finiteOr(rig.focusDistance, d.focusDistance), 1.0, kRigMaxDistance);
     rig.aperture = std::clamp(finiteOr(rig.aperture, d.aperture), 0.0, 1e5);
     rig.progress = std::clamp(finiteOr(rig.progress, 0.0), 0.0, 100.0);
+    clampShake(rig.shake);
     rig.inPoint = std::max(0.0, finiteOr(rig.inPoint, 0.0));
     if (!std::isfinite(rig.outPoint) || rig.outPoint < 0.0)
         rig.outPoint = -1.0;

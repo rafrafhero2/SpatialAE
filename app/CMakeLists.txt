@@ -25,6 +25,8 @@ qt_add_executable(spatialae WIN32
     Application/CrashHandler.h
     Application/FatalError.cpp
     Application/FatalError.h
+    Application/OpenFiles.cpp
+    Application/OpenFiles.h
     "${CMAKE_CURRENT_BINARY_DIR}/spatialae.rc"
 )
 
@@ -51,6 +53,7 @@ target_link_libraries(spatialae
         spatialae_uiplugin
         Qt6::Gui
         Qt6::GuiPrivate
+        Qt6::Network
         Qt6::Qml
         Qt6::Quick
         Qt6::QuickControls2

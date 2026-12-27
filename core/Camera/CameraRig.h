@@ -27,6 +27,10 @@
 //             (Camera/RigAnimation.h, rigPoseAt); the other values are kept,
 //             unused, for switching back.
 //
+// `shake` moves the camera a little on top of its pose, in every mode
+// (Camera/CameraShake.h). rigPose() and rigPoseAt() give the pose without it:
+// what editing and steering start from. rigShownPoseAt() is what is seen.
+//
 // Any number of a rig's values can be keyframed (`animation`, one channel
 // per value of Camera/RigAnimation.h): rigAtTime() gives the rig as it is at
 // a time. Keys use the same representation and interpolation rules as After
@@ -50,6 +54,7 @@
 
 #include "Animation/Animation.h"
 #include "Camera/CameraPath.h"
+#include "Camera/CameraShake.h"
 #include "Math/Quat.h"
 #include "Math/Vec3.h"
 #include "Scene/SceneData.h"
@@ -138,6 +143,7 @@ struct CameraRig
     CameraPath path; // Path mode (id and name follow the rig's)
     anim::AnimationContainer animation; // keyed values, by RigAnimation id
     QList<RigMotionLayer> motionLayers; // in the order they were added
+    CameraShake shake; // handheld motion on top of all of it (rigShownPoseAt)
 
     // Unified rig layer bar span in comp seconds (outPoint < 0 means comp duration).
     double inPoint = 0.0;

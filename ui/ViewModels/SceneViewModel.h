@@ -4,6 +4,7 @@
 #include "KeyframeEditor.h"
 #include "ViewportController.h"
 #include "ViewportAssets.h"
+#include "ImageSolids.h"
 #include "FocusTools.h"
 #include "Scene/SceneData.h"
 #include "Gizmos/TransformGizmo.h"
@@ -117,6 +118,8 @@ class SceneViewModel final : public QObject
     Q_PROPERTY(KeyframeEditor *keys READ keys CONSTANT)
     // Textured view: shading mode, layer snapshots, model files.
     Q_PROPERTY(ViewportAssets *assets READ assets CONSTANT)
+    // Images made into extruded 3D objects.
+    Q_PROPERTY(ImageSolids *solids READ solids CONSTANT)
     // Focus plane, click-to-focus, rack focus, viewport focus aids.
     Q_PROPERTY(FocusTools *focus READ focus CONSTANT)
     Q_PROPERTY(qint64 selectedId READ selectedId NOTIFY selectionChanged)
@@ -195,9 +198,17 @@ public:
     [[nodiscard]] ViewportController *view() const { return m_view.get(); }
     [[nodiscard]] KeyframeEditor *keys() const { return m_keys.get(); }
     [[nodiscard]] ViewportAssets *assets() const { return m_assets.get(); }
+    [[nodiscard]] ImageSolids *solids() const { return m_solids.get(); }
+    // For ImageSolids: the layer an object shows (at the playhead), changes to
+    // SpatialAe's own layers as one undo step (`nextId`: the id the next new
+    // one takes), and selecting layers by id.
+    [[nodiscard]] const sync::AeLayer *layerOfObject(qint64 objectId) const;
+    QString editOwnLayers(const std::function<QString(sync::AeEditSession &, qint64 &nextId)> &edit,
+                          const QString &mergeKey = {});
+    void selectLayers(const QList<qint64> &layerIds);
     [[nodiscard]] FocusTools *focus() const { return m_focus.get(); }
     // A layer's Opacity at the playhead, 0-1 (1 for objects without one).
-    [[nodiscard]] double layerOpacity(qint64 objectId) const;
+    [[nodiscard]] Q_INVOKABLE double layerOpacity(qint64 objectId) const;
     // Adds a SpatialAe layer that shows a local model file (.glb, .gltf, .obj,
     // .fbx) at the comp centre, as one undo step. It stays in SpatialAe: the
     // commit does not send it to After Effects. Returns why not, or "".
@@ -680,6 +691,7 @@ private:
     std::unique_ptr<ViewportController> m_view;
     std::unique_ptr<KeyframeEditor> m_keys;
     std::unique_ptr<ViewportAssets> m_assets;
+    std::unique_ptr<ImageSolids> m_solids;
     std::unique_ptr<FocusTools> m_focus;
     bool m_refreshTexturesAfterRead = false;
     // Puts the cached snapshots on the scene's layers (LayerData::texture).

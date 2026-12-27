@@ -79,63 +79,74 @@ int CameraSetup::bookmarkIndex(const QString &id) const
     return -1;
 }
 
+QJsonObject cameraRigToJson(const CameraRig &r)
+{
+    QJsonObject o{
+        {QStringLiteral("id"), r.id},
+        {QStringLiteral("name"), r.name},
+        {QStringLiteral("mode"), rigModeName(r.mode)},
+        {QStringLiteral("position"), vec(r.position)},
+        {QStringLiteral("pan"), r.pan},
+        {QStringLiteral("tilt"), r.tilt},
+        {QStringLiteral("lookAt"), r.lookAt},
+        {QStringLiteral("target"),
+         QJsonObject{{QStringLiteral("layerId"), r.target.layerId},
+                     {QStringLiteral("point"), vec(r.target.point)},
+                     {QStringLiteral("placed"), r.target.placed}}},
+        {QStringLiteral("azimuth"), r.azimuth},
+        {QStringLiteral("elevation"), r.elevation},
+        {QStringLiteral("distance"), r.distance},
+        {QStringLiteral("truck"), r.truck},
+        {QStringLiteral("pedestal"), r.pedestal},
+        {QStringLiteral("headPan"), r.headPan},
+        {QStringLiteral("headTilt"), r.headTilt},
+        {QStringLiteral("roll"), r.roll},
+        {QStringLiteral("zoom"), r.zoom},
+        {QStringLiteral("flyStep"), r.flyStep},
+        {QStringLiteral("depthOfField"), r.depthOfField},
+        {QStringLiteral("focusDistance"), r.focusDistance},
+        {QStringLiteral("aperture"), r.aperture},
+        {QStringLiteral("progress"), r.progress},
+        {QStringLiteral("inPoint"), r.inPoint},
+        {QStringLiteral("outPoint"), r.outPoint},
+    };
+    if (!r.path.points.isEmpty()) {
+        CameraPath p = r.path;
+        p.id = r.id;
+        p.name = r.name;
+        o.insert(QStringLiteral("path"), cameraPathToJson(p));
+    }
+    if (!r.animation.isEmpty())
+        o.insert(QStringLiteral("animation"), scene::SceneSerializer::animationToJson(r.animation));
+    if (!r.motionLayers.isEmpty()) {
+        QJsonArray layers;
+        for (const RigMotionLayer &l : r.motionLayers) {
+            QJsonArray value;
+            for (int d = 0; d < l.value.dimensions; ++d)
+                value.append(l.value.v[d]);
+            layers.append(QJsonObject{{QStringLiteral("id"), l.id},
+                                      {QStringLiteral("param"), l.param},
+                                      {QStringLiteral("name"), l.name},
+                                      {QStringLiteral("enabled"), l.enabled},
+                                      {QStringLiteral("value"), value}});
+        }
+        o.insert(QStringLiteral("motionLayers"), layers);
+    }
+    if (r.shake != CameraShake{})
+        o.insert(QStringLiteral("shake"), QJsonObject{{QStringLiteral("enabled"), r.shake.enabled},
+                                                      {QStringLiteral("frequency"), r.shake.frequency},
+                                                      {QStringLiteral("amplitude"), r.shake.amplitude},
+                                                      {QStringLiteral("rotation"), r.shake.rotation},
+                                                      {QStringLiteral("seed"), r.shake.seed},
+                                                      {QStringLiteral("commit"), shakeCommitName(r.shake.commit)}});
+    return o;
+}
+
 QJsonObject cameraSetupToJson(const CameraSetup &setup)
 {
     QJsonArray rigs;
-    for (const CameraRig &r : setup.rigs) {
-        QJsonObject o{
-            {QStringLiteral("id"), r.id},
-            {QStringLiteral("name"), r.name},
-            {QStringLiteral("mode"), rigModeName(r.mode)},
-            {QStringLiteral("position"), vec(r.position)},
-            {QStringLiteral("pan"), r.pan},
-            {QStringLiteral("tilt"), r.tilt},
-            {QStringLiteral("lookAt"), r.lookAt},
-            {QStringLiteral("target"),
-             QJsonObject{{QStringLiteral("layerId"), r.target.layerId},
-                         {QStringLiteral("point"), vec(r.target.point)},
-                         {QStringLiteral("placed"), r.target.placed}}},
-            {QStringLiteral("azimuth"), r.azimuth},
-            {QStringLiteral("elevation"), r.elevation},
-            {QStringLiteral("distance"), r.distance},
-            {QStringLiteral("truck"), r.truck},
-            {QStringLiteral("pedestal"), r.pedestal},
-            {QStringLiteral("headPan"), r.headPan},
-            {QStringLiteral("headTilt"), r.headTilt},
-            {QStringLiteral("roll"), r.roll},
-            {QStringLiteral("zoom"), r.zoom},
-            {QStringLiteral("flyStep"), r.flyStep},
-            {QStringLiteral("depthOfField"), r.depthOfField},
-            {QStringLiteral("focusDistance"), r.focusDistance},
-            {QStringLiteral("aperture"), r.aperture},
-            {QStringLiteral("progress"), r.progress},
-            {QStringLiteral("inPoint"), r.inPoint},
-            {QStringLiteral("outPoint"), r.outPoint},
-        };
-        if (!r.path.points.isEmpty()) {
-            CameraPath p = r.path;
-            p.id = r.id;
-            p.name = r.name;
-            o.insert(QStringLiteral("path"), cameraPathToJson(p));
-        }
-        if (!r.animation.isEmpty())
-            o.insert(QStringLiteral("animation"), scene::SceneSerializer::animationToJson(r.animation));
-        if (!r.motionLayers.isEmpty()) {
-            QJsonArray layers;
-            for (const RigMotionLayer &l : r.motionLayers) {
-                QJsonArray value;
-                for (int d = 0; d < l.value.dimensions; ++d)
-                    value.append(l.value.v[d]);
-                layers.append(QJsonObject{{QStringLiteral("id"), l.id},
-                                          {QStringLiteral("param"), l.param},
-                                          {QStringLiteral("name"), l.name},
-                                          {QStringLiteral("enabled"), l.enabled},
-                                          {QStringLiteral("value"), value}});
-            }
-            o.insert(QStringLiteral("motionLayers"), layers);
-        }
-        rigs.append(o);
-    }
+    for (const CameraRig &r : setup.rigs)
+        rigs.append(cameraRigToJson(r));
     QJsonArray bookmarks;
     for (const CameraBookmark &b : setup.bookmarks) {
         bookmarks.append(QJsonObject{
@@ -228,6 +239,15 @@ CameraSetupParse cameraSetupFromJson(const QJsonObject &json)
                 r.animation = *a;
             else
                 out.problems << QStringLiteral("rig %1: its keyframes could not be read (%2)").arg(label(o, i), problem);
+        }
+        const QJsonObject sh = o.value(QStringLiteral("shake")).toObject();
+        if (!sh.isEmpty()) {
+            r.shake.enabled = sh.value(QStringLiteral("enabled")).toBool(false);
+            r.shake.frequency = readNumber(sh, "frequency", d.shake.frequency);
+            r.shake.amplitude = readNumber(sh, "amplitude", d.shake.amplitude);
+            r.shake.rotation = readNumber(sh, "rotation", d.shake.rotation);
+            r.shake.seed = static_cast<int>(std::clamp(readNumber(sh, "seed", 0.0), 0.0, double(kShakeMaxSeed)));
+            shakeCommitFromName(sh.value(QStringLiteral("commit")).toString(), &r.shake.commit);
         }
         for (const QJsonValue &x : o.value(QStringLiteral("motionLayers")).toArray()) {
             const QJsonObject lo = x.toObject();

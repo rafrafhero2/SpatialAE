@@ -35,7 +35,11 @@ namespace spatialae::sync {
 // Tilt: a null that carries the camera's X rotation, only in the chain of a
 // rig with roll layers (roll is innermost: a null above the camera's tilt
 // would not turn about the view axis). Motion: one motion layer of the rig.
-enum class RigPart { Root, Pan, Azimuth, Elevation, Head, Tilt, Motion, Camera };
+// Mount: a null that has everything the camera would have (its tilt, roll and
+// distance), only in the chain of a rig with a shake: the camera is its child
+// and its own Position and X/Y/Z Rotation are the shake alone
+// (camera::shakeAt), so the rig's keys and the shake never mix.
+enum class RigPart { Root, Pan, Azimuth, Elevation, Head, Tilt, Motion, Mount, Camera };
 QString rigPartName(RigPart part); // "root", "pan", ...
 
 // The rig's own transform: the Root null's Rotation and Scale (its Position
@@ -84,6 +88,8 @@ struct RigChain
 //   head pan, (head) tilt     above the camera's tilt
 //   roll                      between the tilt (RigPart::Tilt) and the camera
 // Values only the camera layer has (isRigMotionOnCamera) are summed there.
+// A rig with a shake ends in Mount -> camera, the camera at rest (no shake);
+// not a Free rig that looks at its target: a two-node camera aims by itself.
 // Path rigs are not handled here (ok = false).
 RigChain rigLayerChain(const camera::CameraRig &rig, const math::Vec3 &targetWorld, const math::CompFrame &comp,
                        const RigRootTransform &root = {});

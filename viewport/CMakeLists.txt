@@ -16,6 +16,8 @@ add_library(spatialae_viewport STATIC
     Navigation/OrbitView.h
     Navigation/ViewProjection.cpp
     Navigation/ViewProjection.h
+    Overlays/SafeGuides.cpp
+    Overlays/SafeGuides.h
     Scene/SceneDrawing.cpp
     Scene/SceneDrawing.h
     Selection/ScenePicking.cpp

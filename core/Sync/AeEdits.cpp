@@ -862,6 +862,8 @@ QString AeEditSession::deleteLayers(const QList<qint64> &ids)
         it = gone.contains(it.key().layerId) ? next.values.erase(it) : std::next(it);
     for (auto it = next.keys.begin(); it != next.keys.end();)
         it = gone.contains(it.key().layerId) ? next.keys.erase(it) : std::next(it);
+    for (auto it = next.wiggles.begin(); it != next.wiggles.end();)
+        it = gone.contains(it.key().layerId) ? next.wiggles.erase(it) : std::next(it);
     commit(std::move(next));
     return {};
 }
@@ -896,6 +898,14 @@ AeEditSession AeEditSession::withNativeAsNew() const
             continue; // SpatialAe's own model layers stay in SpatialAe
         const bool camera = n.isCamera();
         AeLayer fresh = newLayer(camera ? AeNewLayerKind::Camera : AeNewLayerKind::Null, n.name, n.id, m_base.comp);
+        const std::optional<assets::ExtrusionSettings> solid = assets::extrusionFromTags(n.flags);
+        if (solid) {
+            // A shape layer, not a null: what it is stays with it for plan().
+            fresh.kind = AeLayerKind::Shape;
+            fresh.isNull = false;
+            fresh.flags.removeAll(QStringLiteral("null"));
+            fresh.flags << assets::extrusionTag(*solid);
+        }
         if (camera && !n.lookAtPointOfInterest) {
             fresh.lookAtPointOfInterest = false;
             fresh.flags.removeAll(QStringLiteral("lookAtPointOfInterest"));
@@ -928,6 +938,11 @@ AeEditSession AeEditSession::withNativeAsNew() const
                 props << AeEditProperty::AnchorPoint;
         } else {
             props << AeEditProperty::AnchorPoint << AeEditProperty::Scale << AeEditProperty::Opacity;
+        }
+        if (solid) { // expressions on the new layer drive these two
+            props.removeAll(AeEditProperty::AnchorPoint);
+            if (n.rotationY.keys == 0 && std::abs(n.rotationY.scalar()) < 1e-9)
+                props.removeAll(AeEditProperty::RotationY);
         }
         const auto copy = [&](const AeTarget &t, const QList<double> &value, const QList<AeKeyframe> &keys) {
             if (keys.isEmpty()) {
@@ -966,6 +981,9 @@ AeEditSession AeEditSession::withNativeAsNew() const
                 copy({n.id, p, -1}, prop.value, prop.keyframes);
             }
         }
+        for (auto it = m_state.wiggles.cbegin(); it != m_state.wiggles.cend(); ++it)
+            if (it.key().layerId == n.id)
+                next.wiggles.insert(it.key(), it.value());
     }
     out.m_state = std::move(next);
     return out;
@@ -1028,6 +1046,8 @@ AeEditSession::State AeEditSession::withoutNative() const
         it = native.contains(it.key().layerId) ? s.values.erase(it) : std::next(it);
     for (auto it = s.keys.begin(); it != s.keys.end();)
         it = native.contains(it.key().layerId) ? s.keys.erase(it) : std::next(it);
+    for (auto it = s.wiggles.begin(); it != s.wiggles.end();)
+        it = native.contains(it.key().layerId) ? s.wiggles.erase(it) : std::next(it);
     s.order.removeIf([&](qint64 id) { return native.contains(id); });
     s.native.clear();
     return s;
@@ -1399,6 +1419,107 @@ QString AeEditSession::setInterpolation(const AeTarget &t, AeTime time, const Ae
     m_conflicts.remove(t);
     return {};
 }
+
+QString AeEditSession::setLinearKeys(const AeTarget &t, const QList<std::pair<AeTime, QList<double>>> &keys)
+{
+    if (!isNewLayer(t.layerId))
+        return QStringLiteral("only a layer still to be created takes keys all at once");
+    if (keys.isEmpty())
+        return QStringLiteral("there are no keys to set");
+    if (QString why = whyNoKeyEdits(t); !why.isEmpty())
+        return why;
+    if (!keyframes(t).isEmpty())
+        return QStringLiteral("%1 already has keyframes").arg(targetLabel(t));
+    const bool spatial = t.dimension < 0 && (t.property == AeEditProperty::Position || t.property == AeEditProperty::AnchorPoint);
+    AeKeyInterpolation straight;
+    straight.temporalContinuous = false;
+    straight.temporalAutoBezier = false;
+    if (spatial) {
+        straight.inTangent = straight.outTangent = QList<double>(aeEditValueCount(t.property, -1), 0.0);
+        straight.spatialContinuous = false;
+    }
+    QMap<AeTime, AeKeyEdit> edits;
+    std::optional<AeTime> last;
+    for (const auto &[time, value] : keys) {
+        if (last && !(*last < time))
+            return QStringLiteral("the keys must be in time order");
+        last = time;
+        if (time.scale <= 0 || time.value < 0 || time.seconds() > m_base.comp.duration + 1e-9)
+            return QStringLiteral("%1 is outside the composition").arg(timeLabel(time));
+        if (const QString why = checkValue(t, value); !why.isEmpty())
+            return why;
+        AeKeyEdit e;
+        e.value = value;
+        e.interpolation = straight;
+        edits.insert(edits.cend(), time, e);
+    }
+    State next = stateToChange();
+    next.keys.insert(t, edits);
+    commit(std::move(next));
+    return {};
+}
+
+QString AeEditSession::setWiggle(const AeTarget &t, const AeWiggle &w)
+{
+    if (!isNewLayer(t.layerId))
+        return QStringLiteral("SpatialAe writes expressions only on layers it creates");
+    if (QString why = whyNotEditable(t); !why.isEmpty())
+        return why;
+    if (!std::isfinite(w.frequency) || !(w.frequency > 0.0) || w.frequency > 1000.0 || !std::isfinite(w.amplitude)
+        || w.amplitude < 0.0 || w.amplitude > kMaxCoordinate || w.seed < 0 || w.seed > 1'000'000)
+        return QStringLiteral("a wiggle needs a frequency above 0 and an amplitude of 0 or more");
+    State next = stateToChange();
+    next.wiggles.insert(t, w);
+    commit(std::move(next));
+    return {};
+}
+
+std::optional<AeWiggle> AeEditSession::wiggle(const AeTarget &t) const
+{
+    const auto it = m_state.wiggles.constFind(t);
+    return it == m_state.wiggles.cend() ? std::nullopt : std::optional<AeWiggle>(*it);
+}
+
+QString aeWiggleExpression(const AeWiggle &w)
+{
+    const QString call = QStringLiteral("wiggle(%1, %2)").arg(w.frequency, 0, 'g', 6).arg(w.amplitude, 0, 'g', 6);
+    return w.seed > 0 ? QStringLiteral("seedRandom(%1, true); %2").arg(w.seed).arg(call) : call;
+}
+
+namespace {
+
+// The keys of one target as a single setKeys op: straight, evenly spaced and
+// nothing else asked of them. Nothing when they are not.
+std::optional<QJsonObject> bulkKeysOp(const QMap<AeTime, AeKeyEdit> &edits)
+{
+    if (edits.size() < 4)
+        return std::nullopt;
+    const AeTime first = edits.firstKey();
+    const AeTime second = std::next(edits.cbegin()).key();
+    const qint64 step = second.value - first.value;
+    QJsonArray values;
+    qint64 at = first.value;
+    const auto zero = [](const QList<double> &v) {
+        return std::all_of(v.cbegin(), v.cend(), [](double x) { return x == 0.0; });
+    };
+    for (auto k = edits.cbegin(); k != edits.cend(); ++k, at += step) {
+        const AeKeyEdit &e = k.value();
+        if (k.key().scale != first.scale || k.key().value != at || e.remove || !e.value || !e.interpolation)
+            return std::nullopt;
+        const AeKeyInterpolation &i = *e.interpolation;
+        if (i.in != QLatin1String("linear") || i.out != QLatin1String("linear") || !i.inEase.isEmpty()
+            || !i.outEase.isEmpty() || !zero(i.inTangent) || !zero(i.outTangent) || i.temporalContinuous != false
+            || i.temporalAutoBezier != false || i.spatialContinuous.value_or(false))
+            return std::nullopt;
+        values.push_back(valueJson(*e.value));
+    }
+    return QJsonObject{{QStringLiteral("op"), QStringLiteral("setKeys")},
+                       {QStringLiteral("start"), timeJson(first)},
+                       {QStringLiteral("step"), timeJson(AeTime{step, first.scale})},
+                       {QStringLiteral("values"), values}};
+}
+
+} // namespace
 
 QString AeEditSession::setParent(qint64 layerId, qint64 parentId, AeParentMode mode)
 {
@@ -2079,12 +2200,44 @@ AeCompSnapshot AeEditSession::preview() const
     return snap;
 }
 
-AeCommitPlan AeEditSession::plan(const QString &label) const
+QJsonObject aeExtrusionShape(const assets::ImageTrace &trace, const assets::ExtrusionSettings &settings)
+{
+    const auto rounded = [](double v, double digits) { return std::round(v * digits) / digits; };
+    const auto group = [&](const QString &name, const QList<assets::TraceLoop> &loops, const math::Vec3 &color) {
+        QJsonArray paths;
+        for (const assets::TraceLoop &loop : loops) {
+            QJsonArray flat; // x, y, x, y, ...
+            for (const assets::TracePoint &p : loop) {
+                flat.append(rounded(p.x, 100.0));
+                flat.append(rounded(p.y, 100.0));
+            }
+            paths.append(flat);
+        }
+        return QJsonObject{{QStringLiteral("name"), name},
+                           {QStringLiteral("color"), QJsonArray{rounded(color.x, 1000.0), rounded(color.y, 1000.0),
+                                                                rounded(color.z, 1000.0)}},
+                           {QStringLiteral("paths"), paths}};
+    };
+    QJsonArray groups; // the first is on top
+    if (!trace.lines.isEmpty())
+        groups.append(group(QStringLiteral("Stroke / Outline"), trace.lines, trace.lineColor));
+    if (!trace.fill.isEmpty())
+        groups.append(group(QStringLiteral("Fill"), trace.fill, trace.fillColor));
+    QJsonObject out{{QStringLiteral("groups"), groups},
+                    {QStringLiteral("depth"), settings.depth},
+                    {QStringLiteral("bevel"), settings.bevel},
+                    {QStringLiteral("spin"), settings.spin}};
+    if (settings.stroke)
+        out.insert(QStringLiteral("strokeWidth"), settings.strokeWidth);
+    return out;
+}
+
+AeCommitPlan AeEditSession::plan(const QString &label, const AePlanOptions &options) const
 {
     if (!m_state.native.isEmpty()) {
         AeEditSession view(*this);
         view.m_state = withoutNative();
-        return view.plan(label);
+        return view.plan(label, options);
     }
     QJsonArray ops;
     auto target = [](QJsonObject &op, const AeTarget &t) {
@@ -2115,6 +2268,16 @@ AeCommitPlan AeEditSession::plan(const QString &label) const
             op.insert(QStringLiteral("twoNode"), false);
         if (l.position.separated)
             op.insert(QStringLiteral("separatePosition"), true);
+        if (const auto solid = assets::extrusionFromTags(l.flags)) {
+            op.insert(QStringLiteral("kind"), QStringLiteral("extrusion"));
+            QJsonObject shape = options.extrusions.value(l.id);
+            const AeTarget turn{l.id, AeEditProperty::RotationY, -1};
+            if (m_state.values.contains(turn) || m_state.keys.contains(turn))
+                shape.insert(QStringLiteral("ownRotationY"), true);
+            op.insert(QStringLiteral("shape"), shape);
+            if (solid->sourceLayer > 0 && baseLayer(solid->sourceLayer) && !m_state.deleted.contains(solid->sourceLayer))
+                op.insert(QStringLiteral("aboveLayer"), static_cast<double>(solid->sourceLayer));
+        }
         if (l.newSpan) {
             const auto time = [](const AeTime &t) {
                 return QJsonArray{static_cast<double>(t.value), static_cast<double>(t.scale)};
@@ -2178,8 +2341,22 @@ AeCommitPlan AeEditSession::plan(const QString &label) const
         ops.push_back(op);
     }
     // 3. Keyframes: deletions, then values, then interpolation (the key must exist).
+    QMap<AeTarget, bool> bulk; // sent whole, in one op each
+    if (options.bulkKeys) {
+        for (auto it = m_state.keys.cbegin(); it != m_state.keys.cend(); ++it) {
+            if (!isNewLayer(it.key().layerId))
+                continue;
+            if (std::optional<QJsonObject> op = bulkKeysOp(it.value())) {
+                target(*op, it.key());
+                ops.push_back(*op);
+                bulk.insert(it.key(), true);
+            }
+        }
+    }
     for (int pass = 0; pass < 3; ++pass)
         for (auto it = m_state.keys.cbegin(); it != m_state.keys.cend(); ++it) {
+            if (bulk.contains(it.key()))
+                continue;
             const QList<AeKeyframe> base = baseKeyframes(it.key());
             for (auto k = it.value().cbegin(); k != it.value().cend(); ++k) {
                 const AeKeyEdit &e = k.value();
@@ -2229,6 +2406,16 @@ AeCommitPlan AeEditSession::plan(const QString &label) const
                 ops.push_back(op);
             }
         }
+
+    // 3a. Expressions, after the values and keys they work on.
+    for (auto it = m_state.wiggles.cbegin(); it != m_state.wiggles.cend(); ++it) {
+        QJsonObject op{{QStringLiteral("op"), QStringLiteral("setWiggle")},
+                       {QStringLiteral("frequency"), it->frequency},
+                       {QStringLiteral("amplitude"), it->amplitude},
+                       {QStringLiteral("seed"), it->seed}};
+        target(op, it.key());
+        ops.push_back(op);
+    }
 
     // 3b. Deleted layers. Children that stay were unparented before; of those
     // deleted, children go before their parents (the Bridge refuses to delete
@@ -2337,15 +2524,27 @@ AeVerification AeEditSession::verify(const AeCompSnapshot &afterRead, const QHas
         ++v.checked;
         const AeLayer *l = findLayer(after, it.key().layerId);
         const AeProperty *p = l ? &aeLayerProperty(*l, it.key().property) : nullptr;
-        if (!p || keyCountOf(*p, it.key().dimension) != 0 ||
-            !sameValues(valueOf(*p, it.key().property, it.key().dimension), it.value(), wraps(it.key().property)))
+        // Under a wiggle the read's value moves: AE also gives the one below it.
+        // So does the spin of an image made 3D.
+        const bool below = p && !p->preExpressionValue.isEmpty() &&
+                           (m_state.wiggles.contains(it.key()) || (isNewLayer(it.key().layerId) && p->hasExpression));
+        const QList<double> held = below
+                                       ? p->preExpressionValue.mid(0, aeEditValueCount(it.key().property, it.key().dimension))
+                                   : p ? valueOf(*p, it.key().property, it.key().dimension)
+                                       : QList<double>{};
+        if (!p || keyCountOf(*p, it.key().dimension) != 0 || !sameValues(held, it.value(), wraps(it.key().property)))
             v.notApplied << QStringLiteral("%1 value").arg(targetLabel(it.key()));
     }
     for (auto it = m_state.keys.cbegin(); it != m_state.keys.cend(); ++it) {
         const AeLayer *l = findLayer(after, it.key().layerId);
         const QList<AeKeyframe> keys =
             l ? keyframesOf(aeLayerProperty(*l, it.key().property), it.key().dimension) : QList<AeKeyframe>{};
+        const bool truncated = l && aeLayerProperty(*l, it.key().property).keyframesTruncated && !keys.isEmpty();
         for (auto k = it.value().cbegin(); k != it.value().cend(); ++k) {
+            if (truncated && keys.last().t < k.key()) {
+                ++v.unlisted;
+                continue;
+            }
             ++v.checked;
             const AeKeyframe *key = keyAt(keys, k.key());
             const AeKeyEdit &e = k.value();
@@ -2362,6 +2561,13 @@ AeVerification AeEditSession::verify(const AeCompSnapshot &afterRead, const QHas
         }
     }
 
+    for (auto it = m_state.wiggles.cbegin(); it != m_state.wiggles.cend(); ++it) {
+        ++v.checked;
+        const AeLayer *l = findLayer(after, it.key().layerId);
+        const AeProperty *p = l ? &aeLayerProperty(*l, it.key().property) : nullptr;
+        if (!p || !p->hasExpression || !p->expressionEnabled || !p->expression.contains(QLatin1String("wiggle(")))
+            v.notApplied << QStringLiteral("%1 wiggle() expression").arg(targetLabel(it.key()));
+    }
     for (const AeLayer &l : m_state.created) {
         ++v.checked;
         const AeLayer *a = findLayer(after, l.id);
@@ -2370,6 +2576,11 @@ AeVerification AeEditSession::verify(const AeCompSnapshot &afterRead, const QHas
         else if (l.newSpan && (std::abs(a->inPoint - l.inPoint) > 1e-4 || std::abs(a->duration - l.duration) > 1e-4))
             v.notApplied << QStringLiteral("new layer \"%1\" (in and out points; an older SpatialAe Bridge cannot trim)")
                                 .arg(l.name);
+        else if (const auto solid = assets::extrusionFromTags(l.flags);
+                 solid && (!a->is3D || (a->extrusionDepth.present &&
+                                        std::abs(a->extrusionDepth.scalar() - solid->depth) > 0.01)))
+            v.notApplied << QStringLiteral("new layer \"%1\" (%2)")
+                                .arg(l.name, a->is3D ? QStringLiteral("extrusion depth") : QStringLiteral("3D switch"));
         else if ((l.isCamera() && a->lookAtPointOfInterest != l.lookAtPointOfInterest) ||
                  a->position.separated != l.position.separated)
             v.notApplied << QStringLiteral("new layer \"%1\" (%2)")

@@ -248,10 +248,13 @@ the step in AE's Edit > Undo menu. `ops`: 1–2000 operations (500 before Bridge
 | `deleteKey` | `layerId`, `property`, `dimension`?, `time` | `AEGP_DeleteKeyframe`; the key must exist (or be added earlier in the request) |
 | `setInterpolation` | `layerId`, `property`, `dimension`?, `time`, `in`, `out`, `inEase`?, `outEase`?, `continuous`?, `autoBezier`?, `inTangent`?, `outTangent`?, `spatialContinuous`?, `spatialAutoBezier`? | `AEGP_SetKeyframeInterpolation`, temporal ease, flags; on spatial streams (not separated) spatial auto-Bezier off, then `AEGP_SetKeyframeSpatialTangents` (tangents relative to the key, one number per dimension, given together; read back with `AEGP_GetNewKeyframeSpatialTangents`) |
 | `createLayer` | `tempId` (negative, once per request), `kind` (`camera` or `null`), `name`, `twoNode`? (cameras; default true), `separatePosition`? (default false; not with a two-node camera), `inPoint`? and `duration`? (given together, exact comp times; default: the whole comp) | `AEGP_CreateCameraInComp` at the comp's centre, made two-node or one-node (`AEGP_LayerFlag_LOOK_AT_POI`), or `AEGP_CreateNullInComp`, made 3D; then, with `separatePosition`, `AEGP_SetDimensionsSeparated` on Position; with `inPoint` and `duration`, `AEGP_SetLayerInPointAndDuration` (read back; not tested in After Effects yet; an older Bridge leaves the layer untrimmed, which the verifying read reports). Later ops name the layer by `tempId` (`layerId`, `parentId`); they are checked once it exists, inside the same undo group, and have no `expect`. Not with `setOrder` |
+| `createLayer`, `kind` `extrusion` | `tempId`, `name`, `aboveLayer`?, `shape`: `groups` (1–2 of `name`, `color` `[r, g, b]`, `paths`: flat `[x, y, …]` lists; at most 400 paths and 12,000 points), `depth`, `bevel`, `spin`, `strokeWidth`?, `ownRotationY`? | A 3D shape layer made by a fixed script through `AEGP_ExecuteScript`, right above `aboveLayer`; sets the comp's renderer to Advanced 3D or fails ([image-to-3d.md](image-to-3d.md)). Read back: the 3D switch and the extrusion depth. Not tested in After Effects yet. Needs `extrusion` in `server.edits` |
+| `setKeys` | `layerId`, `property`, `dimension`?, `start`, `step` (exact times), `values` (at most 20,000) | a layer of this request only: one linear key every `step`, added in one batch. Needs `setKeys` in `server.edits` |
+| `setWiggle` | `layerId`, `property`, `frequency`, `amplitude` | a layer of this request only: the expression `wiggle(frequency, amplitude)`. Needs `setWiggle` in `server.edits` |
 | `deleteLayer` | `layerId` (a layer the comp had before the request), `expect`? (`name`: its own name) | `AEGP_DeleteLayer`. Refused when another layer is still parented to it (after the request's earlier `setParent` ops) or it is locked. Read back: the layer is gone |
 | `setParent` | `layerId`, `parentId` (0 = none) | `AEGP_SetLayerParent`: the layer keeps its values (measured: it moves with the new parent) |
 | `setName` | `layerId`, `name` | `AEGP_SetLayerName` (UTF-16). 1–1023 UTF-16 units, not blank, no control characters; invalid UTF-8 is refused |
-| `setSwitch` | `layerId`, `switch` (`video` or `locked`), `on` | `AEGP_SetLayerFlag` with `AEGP_LayerFlag_VIDEO_ACTIVE` or `AEGP_LayerFlag_LOCKED` |
+| `setSwitch` | `layerId`, `switch` (`video` or `locked`), `value` | `AEGP_SetLayerFlag` with `AEGP_LayerFlag_VIDEO_ACTIVE` or `AEGP_LayerFlag_LOCKED` |
 | `setOrder` | `order`: every layer id of the comp, top to bottom | `AEGP_ReorderLayer` (0-based index), only for unlocked layers; at most one per request |
 
 `property` is one of:
@@ -342,7 +345,10 @@ compares it with the request and with everything it did not change
    - that `client.name` is `"SpatialAe"`.
 4. The server answers with:
    - `protocol` and `protocolVersion`;
-   - `server: {name: "SpatialAe AEGP Bridge", version, pid}`;
+   - `server: {name: "SpatialAe AEGP Bridge", version, pid, edits}`; `edits`
+     lists the ops and layer kinds added after the first version (`setKeys`,
+     `setWiggle`, `extrusion`). SpatialAe does without one that is not listed,
+     or refuses the commit with a message;
    - `host: {application, version, aegpApiVersion}`;
    - `timing`.
 5. The client checks that `server.pid` is the pipe server's pid and that

@@ -7,6 +7,8 @@ namespace spatialae::app {
 
 struct CommandLineOptions
 {
+    // Files to open (absolute paths): a double-clicked .spae.
+    QStringList files;
     // Enable spatialae.* debug logging.
     bool verbose = false;
     // Mirror log output to stderr.
@@ -47,6 +49,9 @@ struct CommandLineOptions
     // With smokeTest and a composition: show the textured view, with these
     // model files imported side by side.
     QStringList smokeModels;
+    // With smokeTest and a composition: these images made 3D, side by side
+    // (with smokeModels in the textured view, else in the default one).
+    QStringList smokeImages;
     // With smokeTest and a composition: log how long common interactions
     // block the UI thread.
     bool smokeProfile = false;

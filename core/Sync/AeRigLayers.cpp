@@ -19,6 +19,7 @@ QString rigPartName(RigPart part)
     case RigPart::Head: return QStringLiteral("head");
     case RigPart::Tilt: return QStringLiteral("tilt");
     case RigPart::Motion: return QStringLiteral("motion");
+    case RigPart::Mount: return QStringLiteral("mount");
     case RigPart::Camera: return QStringLiteral("camera");
     }
     return {};
@@ -214,6 +215,15 @@ RigChain rigLayerChain(const camera::CameraRig &rig, const Vec3 &targetWorld, co
     }
     case RigMode::Path:
         return chain;
+    }
+    if (rig.shake.enabled && !layers.last().twoNode) {
+        RigChainLayer &cam = layers.last();
+        RigChainLayer mount = null(RigPart::Mount);
+        mount.values = cam.values;
+        mount.separatePosition = cam.separatePosition;
+        cam.values = {};
+        cam.separatePosition = false;
+        layers.insert(layers.size() - 1, mount);
     }
     chain.ok = true;
     return chain;

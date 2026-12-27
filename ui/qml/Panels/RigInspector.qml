@@ -71,6 +71,10 @@ Column {
     // What the last action did or why it was refused (UI state only).
     property string note
     property bool noteIsWarning: false
+    readonly property var shake: rig.shake || ({})
+    property bool shakeOpen: false
+    // Asks the window for the Save Rig Preset dialog.
+    signal savePreset(string rigId)
 
     function refresh() {
         if (root.rigId.length === 0) {
@@ -103,6 +107,7 @@ Column {
             root.report(root.rigs.setRigValue(root.rigId, field, value))
         }
     }
+    function setShake(field, value) { root.report(root.rigs.setShakeValue(root.rigId, field, value)) }
     // Path values by name, point values as "p.<name>".
     function setPath(field, value) {
         if (field.startsWith("p."))
@@ -1432,6 +1437,219 @@ Column {
         unit: qsTr("px")
         step: 0.5
         minimum: 0
+    }
+
+    // --- Handheld / Shake: motion on top of the rig's own (camera::CameraShake) -------
+    component ShakeRow: Row {
+        id: shakeRow
+        property string label
+        property string field
+        property string unit
+        property int decimals: 1
+        property real step: 0.1
+        property real minimum: 0
+        property real maximum: Infinity
+        property real sliderMax: 1 // the usual range; the number takes more
+        property string toolTip
+        readonly property real value: root.shake[field] !== undefined ? root.shake[field] : NaN
+        x: root.keyWidth
+        spacing: Theme.spacingXxs
+        height: 24
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            width: root.labelWidth
+            text: shakeRow.label
+            elide: Text.ElideRight
+            color: Theme.textSecondary
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fontSizeSm
+            HoverHandler { id: labelHover }
+            ToolTip.visible: labelHover.hovered && shakeRow.toolTip.length > 0
+            ToolTip.delay: 600
+            ToolTip.text: shakeRow.toolTip
+        }
+        StyledSlider {
+            objectName: "shakeSlider_" + shakeRow.field
+            anchors.verticalCenter: parent.verticalCenter
+            width: root.width - root.keyWidth - root.labelWidth - 62 - 22 - Theme.spacingXxs * 4
+            from: shakeRow.minimum
+            to: shakeRow.sliderMax
+            value: isNaN(shakeRow.value) ? 0 : Math.min(to, shakeRow.value)
+            onMoved: root.setShake(shakeRow.field, value)
+        }
+        NumberField {
+            property real startValue: 0
+            anchors.verticalCenter: parent.verticalCenter
+            width: 62
+            value: shakeRow.value
+            decimals: shakeRow.decimals
+            step: shakeRow.step
+            minimum: shakeRow.minimum
+            maximum: shakeRow.maximum
+            onCommitted: v => root.setShake(shakeRow.field, v)
+            onScrubStarted: startValue = value
+            onScrubbed: d => root.setShake(shakeRow.field, startValue + d)
+            onScrubFinished: d => root.setShake(shakeRow.field, startValue + d)
+            onScrubCanceled: root.setShake(shakeRow.field, startValue)
+        }
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            width: 22
+            text: shakeRow.unit
+            color: Theme.textDisabled
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fontSizeXs
+        }
+    }
+    SectionTitle {
+        visible: !!root.shake.available
+        text: qsTr("Handheld / Shake")
+    }
+    Item {
+        id: shakeHeader
+        visible: !!root.shake.available
+        width: root.width
+        height: 24
+        Icon {
+            anchors.verticalCenter: parent.verticalCenter
+            name: "chevronRight"
+            rotation: root.shakeOpen ? 90 : 0
+            size: 12
+            color: Theme.textSecondary
+        }
+        Text {
+            x: root.keyWidth
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.shake.enabled ? qsTr("On top of the rig's own motion") : qsTr("Off")
+            color: Theme.textSecondary
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fontSizeSm
+        }
+        MouseArea {
+            objectName: "shakeHeaderArea"
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.shakeOpen = !root.shakeOpen
+        }
+        StyledSwitch {
+            id: shakeSwitch
+            objectName: "shakeSwitch"
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            checked: !!root.shake.enabled
+            onToggled: {
+                root.setShake("enabled", checked)
+                if (checked)
+                    root.shakeOpen = true
+            }
+            ToolTip.visible: hovered
+            ToolTip.delay: 600
+            ToolTip.text: qsTr("Adds a handheld motion on top of the rig. Its keyframes are not touched: "
+                               + "switched off, the rig moves exactly as before.")
+        }
+    }
+    Column {
+        objectName: "shakeSection"
+        visible: !!root.shake.available && root.shakeOpen
+        width: root.width
+        spacing: root.spacing
+        opacity: root.shake.enabled ? 1 : 0.6
+        ShakeRow {
+            label: qsTr("Frequency")
+            field: "frequency"
+            unit: qsTr("Hz")
+            decimals: 2
+            step: 0.05
+            minimum: 0.05
+            maximum: 30
+            sliderMax: 8
+            toolTip: qsTr("How fast it moves: about how many times a second it changes direction")
+        }
+        ShakeRow {
+            label: qsTr("Amplitude")
+            field: "amplitude"
+            unit: qsTr("px")
+            step: 0.5
+            maximum: 10000
+            sliderMax: 100
+            toolTip: qsTr("How far the camera moves from its place, at most, on each axis")
+        }
+        ShakeRow {
+            label: qsTr("Rotation")
+            field: "rotation"
+            unit: "\u00b0"
+            decimals: 2
+            step: 0.05
+            maximum: 180
+            sliderMax: 5
+            toolTip: qsTr("How far the camera turns, at most, on each axis")
+        }
+        Row {
+            x: root.keyWidth
+            height: 24
+            spacing: Theme.spacingXxs
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: root.labelWidth
+                text: qsTr("Seed")
+                color: Theme.textSecondary
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSizeSm
+            }
+            NumberField {
+                property real startValue: 0
+                anchors.verticalCenter: parent.verticalCenter
+                width: 62
+                value: root.shake.seed !== undefined ? root.shake.seed : NaN
+                decimals: 0
+                step: 1
+                minimum: 0
+                maximum: 99999
+                onCommitted: v => root.setShake("seed", v)
+                onScrubStarted: startValue = value
+                onScrubbed: d => root.setShake("seed", startValue + d)
+                onScrubFinished: d => root.setShake("seed", startValue + d)
+                onScrubCanceled: root.setShake("seed", startValue)
+            }
+            ToolbarButton {
+                objectName: "shakeRoll"
+                anchors.verticalCenter: parent.verticalCenter
+                iconName: "refresh"
+                text: qsTr("Roll")
+                toolTipText: qsTr("Another take: the same shake with other random numbers")
+                onClicked: root.setShake("seed", 1 + Math.floor(Math.random() * 99998))
+            }
+        }
+        ChoiceRow {
+            objectName: "shakeCommit"
+            label: qsTr("Commit as")
+            choices: [{ value: "bake", label: qsTr("Bake Keyframes") }, { value: "wiggle", label: qsTr("AE wiggle() Expression") }]
+            current: root.shake.commit || "bake"
+            toolTip: qsTr("What After Effects gets")
+            onChosen: v => root.setShake("commit", v)
+        }
+        Hint {
+            text: root.shake.commit === "wiggle"
+                  ? qsTr("After Effects moves the camera with its own random numbers: the same speed and size as here, not the same frames.")
+                  : qsTr("One keyframe per frame on the camera After Effects gets: exactly what you see here. The rig in SpatialAe keeps its own keys.")
+        }
+    }
+
+    // --- Preset: this rig as a file, to keep and to share --------------------------------
+    SectionTitle {
+        visible: !!root.shake.available
+        text: qsTr("Preset")
+    }
+    StyledButton {
+        objectName: "saveRigPreset"
+        visible: !!root.shake.available
+        x: root.keyWidth
+        text: qsTr("Save Rig Preset\u2026")
+        onClicked: root.savePreset(root.rigId)
+        ToolTip.visible: hovered
+        ToolTip.delay: 600
+        ToolTip.text: qsTr("Saves the rig with its keyframes, eases, motion layers and shake as a .spae file. "
+                           + "Drop it on the viewport or the Timeline to use it in another comp.")
     }
 
     // --- After Effects ---------------------------------------------------------------

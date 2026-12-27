@@ -47,6 +47,12 @@ class AppSettings final : public QObject
     // Textured view: the comp's After Effects lights light the models when it
     // has any (true, default), or always the studio light.
     Q_PROPERTY(bool useAeLights READ useAeLights WRITE setUseAeLights NOTIFY changed)
+    // Framing guides over a camera view (SafeGuides.qml); never in AE.
+    Q_PROPERTY(bool guideThirds READ guideThirds WRITE setGuideThirds NOTIFY changed)
+    Q_PROPERTY(bool guideSafeAreas READ guideSafeAreas WRITE setGuideSafeAreas NOTIFY changed)
+    Q_PROPERTY(bool guideCenter READ guideCenter WRITE setGuideCenter NOTIFY changed)
+    // Who saved camera rig presets are by (the last one typed).
+    Q_PROPERTY(QString presetAuthor READ presetAuthor WRITE setPresetAuthor NOTIFY changed)
     Q_PROPERTY(bool showParentLinks READ showParentLinks WRITE setShowParentLinks NOTIFY changed)
     Q_PROPERTY(bool localAxes READ localAxes WRITE setLocalAxes NOTIFY changed)
     // Gizmo snapping (Ctrl while dragging): px, degrees, percent.
@@ -78,6 +84,14 @@ public:
     void setShow2DLayers(bool on);
     [[nodiscard]] bool useAeLights() const { return m_useAeLights; }
     void setUseAeLights(bool on);
+    [[nodiscard]] bool guideThirds() const { return m_guideThirds; }
+    void setGuideThirds(bool on);
+    [[nodiscard]] bool guideSafeAreas() const { return m_guideSafeAreas; }
+    void setGuideSafeAreas(bool on);
+    [[nodiscard]] bool guideCenter() const { return m_guideCenter; }
+    void setGuideCenter(bool on);
+    [[nodiscard]] QString presetAuthor() const { return m_presetAuthor; }
+    void setPresetAuthor(const QString &name);
     [[nodiscard]] bool showParentLinks() const { return m_showParentLinks; }
     void setShowParentLinks(bool on);
     [[nodiscard]] bool localAxes() const { return m_localAxes; }
@@ -117,6 +131,10 @@ private:
     bool m_texturedView = false;
     bool m_show2DLayers = true;
     bool m_useAeLights = true;
+    bool m_guideThirds = false;
+    QString m_presetAuthor;
+    bool m_guideSafeAreas = false;
+    bool m_guideCenter = false;
     bool m_showParentLinks = true;
     bool m_localAxes = false;
     double m_snapMove = 10.0;

@@ -127,7 +127,7 @@ std::optional<FocusTools::Target> FocusTools::findTarget() const
         t.name = rig->name;
         t.lookedThrough = m_scene.view()->activeRig() == id;
         t.depthOfField = rig->depthOfField;
-        t.pose = rigs.pose(*stored);
+        t.pose = rigs.shownPose(*stored);
         // Rigs have no Blur Level: a commit leaves After Effects' own, 100 %
         // for a new camera.
         t.lens = {t.pose.zoom, rig->focusDistance, rig->aperture, 100.0};

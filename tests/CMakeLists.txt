@@ -94,6 +94,11 @@ target_compile_definitions(spatialae_bench PRIVATE
 spatialae_add_unit_test(tst_feedback unit/tst_feedback.cpp)
 target_link_libraries(tst_feedback PRIVATE spatialae_ui Qt6::Network)
 # Updates: a stand-in for GitHub Releases on this computer.
+spatialae_add_unit_test(tst_openfiles unit/tst_openfiles.cpp
+    "${PROJECT_SOURCE_DIR}/app/Application/OpenFiles.cpp" "${PROJECT_SOURCE_DIR}/app/Application/OpenFiles.h"
+    "${PROJECT_SOURCE_DIR}/app/Application/CommandLine.cpp")
+target_link_libraries(tst_openfiles PRIVATE Qt6::Network)
+target_include_directories(tst_openfiles PRIVATE "${PROJECT_SOURCE_DIR}/app")
 spatialae_add_unit_test(tst_updater unit/tst_updater.cpp)
 target_link_libraries(tst_updater PRIVATE spatialae_ui Qt6::Network)
 
@@ -123,6 +128,14 @@ set_tests_properties(tst_shortcuts tst_shortcutsui tst_shortcutsapp PROPERTIES T
 
 # Viewport logic (drawing data, picking, navigation camera) without a GPU.
 spatialae_add_unit_test(tst_camerarig unit/tst_camerarig.cpp)
+spatialae_add_unit_test(tst_camerashake unit/tst_camerashake.cpp)
+spatialae_add_unit_test(tst_rigpreset unit/tst_rigpreset.cpp)
+# An image as an extruded solid, and the Bridge's script that makes it a
+# shape layer (built and read here without After Effects).
+spatialae_add_unit_test(tst_imagetrace unit/tst_imagetrace.cpp
+    "${PROJECT_SOURCE_DIR}/plugins/after-effects/src/ShapeScript.cpp")
+target_link_libraries(tst_imagetrace PRIVATE spatialae::pipe)
+target_include_directories(tst_imagetrace PRIVATE "${PROJECT_SOURCE_DIR}/plugins/after-effects/src")
 spatialae_add_unit_test(tst_camerapath unit/tst_camerapath.cpp)
 spatialae_add_unit_test(tst_riganimation unit/tst_riganimation.cpp)
 spatialae_add_unit_test(tst_keyediting unit/tst_keyediting.cpp)
@@ -224,12 +237,25 @@ set_tests_properties(app_smoke_test_ae_lights PROPERTIES
     LABELS "smoke"
     PASS_REGULAR_EXPRESSION "models=1 failed=0 boxesShown=0 aeLights=2 spot=1 point=1.*Smoke test PASSED")
 
+# Images made 3D in the real renderer; a file that is no image is refused.
+add_test(NAME app_smoke_test_images
+    COMMAND spatialae --smoke-test --log-stderr
+            --log-dir "${CMAKE_CURRENT_BINARY_DIR}/smoke-logs"
+            --ae-comp "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ae-comps/live-ae26.3-camera-null.json"
+            --smoke-image "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/images/outlined.png"
+            --smoke-image "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/images/outlined.png"
+            --smoke-image "${_models}/box.obj")
+set_tests_properties(app_smoke_test_images PROPERTIES
+    TIMEOUT 60
+    LABELS "smoke"
+    PASS_REGULAR_EXPRESSION "Smoke test images: solids=2 refused=1 drawn=true.*Smoke test PASSED")
+
 # The applications start from their own folder, as by a double-click: with
 # Qt's bin folder on PATH a DLL missing from the deployment goes unnoticed.
 if(SPATIALAE_DEPLOY_ON_BUILD)
     set(_clean_path "PATH=set:$ENV{SystemRoot}\\System32")
     set_tests_properties(app_smoke_test app_smoke_test_ae_comp app_smoke_test_ae_edits app_smoke_test_textured
-                         app_smoke_test_ae_lights
+                         app_smoke_test_ae_lights app_smoke_test_images
         PROPERTIES ENVIRONMENT_MODIFICATION "${_clean_path}")
 endif()
 

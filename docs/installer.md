@@ -13,6 +13,7 @@ uninstalls SpatialAe. It is made by `scripts/package.ps1`; its code is in
 | The panel | `C:\Program Files (x86)\Common Files\Adobe\CEP\extensions\com.spatialae.cep` |
 | Start menu entry | for all users |
 | Install path, executable, version | `HKLM\Software\SpatialAe` |
+| `.spae` files: SpatialAe's icon, opened by SpatialAe | `HKLM\Software\Classes\.spae` and `SpatialAe.RigPreset`; uninstalling removes them, `.spae` only if it is still SpatialAe's |
 | Entry in *Settings > Apps* | `HKLM\...\Uninstall\SpatialAe` |
 | `PlayerDebugMode = 1` | `HKCU\Software\Adobe\CSXS.11` to `CSXS.16` |
 

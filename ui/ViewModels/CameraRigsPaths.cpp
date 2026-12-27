@@ -783,7 +783,7 @@ void CameraRigs::drawPaths()
         }
         // The camera at the playhead (not for the path looked through).
         if (rig.id != m_hiddenRig && !keys.position.isEmpty())
-            viewport::drawCameraRig(m_drawing, pose(rig), frame, true, 0.12, viewport::kPathColor,
+            viewport::drawCameraRig(m_drawing, shownPose(rig), frame, true, 0.12, viewport::kPathColor,
                                     viewport::kPathTargetColor);
     }
 }

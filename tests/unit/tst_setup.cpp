@@ -123,6 +123,11 @@ void testInstall(const fs::path &root)
     CHECK(value(L"Software\\SpatialAe", L"Executable") == (app / "SpatialAe.exe").wstring());
     const std::wstring entry = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SpatialAe";
     CHECK(value(entry, L"DisplayName") == L"SpatialAe");
+    // .spae files: the icon, and what opens them.
+    const std::wstring exe = L"\"" + (app / "SpatialAe.exe").wstring() + L"\"";
+    CHECK(value(L"Software\\Classes\\.spae", nullptr) == L"SpatialAe.RigPreset");
+    CHECK(value(L"Software\\Classes\\SpatialAe.RigPreset\\DefaultIcon", nullptr) == exe + L",0");
+    CHECK(value(L"Software\\Classes\\SpatialAe.RigPreset\\shell\\open\\command", nullptr) == exe + L" \"%1\"");
     CHECK(value(entry, L"UninstallString") == L"\"" + (app / "Uninstall SpatialAe.exe").wstring() + L"\" /uninstall");
     allowUnsignedPanel(layout);
     for (const wchar_t *csxs : {L"11", L"12", L"13"})
@@ -160,6 +165,8 @@ void testInstall(const fs::path &root)
     CHECK(!fs::exists(ae26 / "Plug-ins" / "SpatialAe") && get(ae26 / "Plug-ins" / "Other" / "other.aex") == "other");
     CHECK(get(ae25 / "Plug-ins" / "SpatialAe" / "mine.txt") == "the user's");
     CHECK(!fs::exists(ae25 / "Plug-ins" / "SpatialAe" / "SpatialAe_Bridge.aex"));
+    CHECK(value(L"Software\\Classes\\.spae", nullptr).empty());
+    CHECK(value(L"Software\\Classes\\SpatialAe.RigPreset\\DefaultIcon", nullptr).empty());
     CHECK(value(entry, L"DisplayName").empty() && value(L"Software\\SpatialAe", L"Executable").empty());
     CHECK(uninstall(layout, kQuiet).ok); // again: nothing to do
 

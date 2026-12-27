@@ -28,9 +28,13 @@ qt_add_library(spatialae_core STATIC
     Camera/CameraRig.cpp
     Camera/CameraRig.h
     Camera/CameraSetup.cpp
+    Camera/CameraShake.cpp
+    Camera/CameraShake.h
     Camera/Focus.cpp
     Camera/Focus.h
     Camera/RigAnimation.cpp
+    Camera/RigPreset.cpp
+    Camera/RigPreset.h
     Camera/RigAnimation.h
     Camera/CameraSetup.h
     Animation/Animation.cpp
@@ -78,6 +82,12 @@ qt_add_library(spatialae_core STATIC
     Sync/NativeStore.h
     Scene/SceneLighting.cpp
     Scene/SceneLighting.h
+    Assets/ImageExtrusion.cpp
+    Assets/ImageExtrusion.h
+    Assets/ImageTrace.cpp
+    Assets/ImageTrace.h
+    Assets/ImageTraces.cpp
+    Assets/ImageTraces.h
     Assets/ModelAssets.cpp
     Assets/ModelAssets.h
     Assets/ModelScale.cpp

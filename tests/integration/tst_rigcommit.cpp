@@ -14,7 +14,9 @@
 #include "Sync/NativeRigs.h"
 #include "Sync/NativeStore.h"
 #include "ViewModels/CameraRigs.h"
+#include "ViewModels/ImageSolids.h"
 #include "ViewModels/KeyframeEditor.h"
+#include "ViewModels/RigPresets.h"
 #include "ViewModels/SceneViewModel.h"
 #include "ViewModels/ViewportController.h"
 
@@ -22,6 +24,7 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QTemporaryDir>
+#include <QtGui/QImage>
 #include <QtTest/QtTest>
 
 #include <condition_variable>
@@ -54,7 +57,8 @@ QJsonObject keyRecord(const QJsonArray &t, const QJsonValue &v)
 class FakeAe
 {
 public:
-    FakeAe()
+    // edits: the ops this Bridge says it has besides the first ones.
+    explicit FakeAe(const QStringList &edits = {"setKeys", "setWiggle"})
     {
         QFile file(QString::fromUtf8(SPATIALAE_AE_COMPS_DIR) + QStringLiteral("/live-ae26.3-read-test-hd.json"));
         if (!file.open(QIODevice::ReadOnly))
@@ -88,6 +92,10 @@ public:
         server.set("name", ipc::kServerName);
         server.set("version", "test");
         server.set("pid", static_cast<std::int64_t>(QCoreApplication::applicationPid()));
+        ipc::Json::Array list;
+        for (const QString &e : edits)
+            list.emplace_back(e.toStdString());
+        server.set("edits", ipc::Json(std::move(list)));
         c.session.serverInfo = server;
         ipc::Json host(ipc::Json::Object{});
         host.set("application", "Stand-in");
@@ -137,6 +145,35 @@ public:
                 return l;
         return {};
     }
+    // An image layer, on top; its number. The null's record, with a file.
+    qint64 addImage(const QString &file, QSize size, const QJsonArray &position)
+    {
+        std::lock_guard lock(m_data);
+        QJsonObject l = m_null;
+        const qint64 id = m_nextId++;
+        l.insert("id", id);
+        l.insert("name", QFileInfo(file).fileName());
+        l.insert("parentId", 0);
+        l.insert("flags", QJsonArray{"videoActive"});
+        l.insert("source", QJsonObject{{"id", 900}, {"kind", "footage"}, {"name", QFileInfo(file).fileName()}, {"path", file},
+                                       {"missing", false}, {"width", size.width()}, {"height", size.height()}});
+        QJsonObject t = l.value("transform").toObject();
+        const auto put = [&](const char *p, const QJsonValue &v) {
+            QJsonObject o = t.value(p).toObject();
+            o.insert("value", v);
+            t.insert(p, o);
+        };
+        put("position", position);
+        put("anchorPoint", QJsonArray{size.width() / 2.0, size.height() / 2.0, 0});
+        put("scale", QJsonArray{50, 50, 100});
+        for (const char *p : {"rotationX", "rotationY", "rotationZ"})
+            put(p, 0);
+        l.insert("transform", t);
+        m_layers.prepend(l);
+        reindex();
+        return id;
+    }
+    QJsonObject lastShape; // of the last new shape layer
     std::atomic<int> transactions{0};
     std::wstring pipeName;
 
@@ -202,6 +239,33 @@ private:
                     o.insert("dimensions", dims);
                     t.insert("position", o);
                 }
+                if (op.value("kind").toString() == "extrusion") {
+                    // As the Bridge's script leaves it: driven by its sliders.
+                    lastShape = op.value("shape").toObject();
+                    l.remove("source");
+                    l.insert("flags", QJsonArray{"videoActive", "is3D"});
+                    const auto drive = [&](QJsonObject o, const QJsonValue &value, const char *expression) {
+                        o.insert("value", value);
+                        o.insert("preExpressionValue", o.value("value"));
+                        o.insert("expression", QJsonObject{{"text", expression}, {"enabled", true}});
+                        return o;
+                    };
+                    const double depth = lastShape.value("depth").toDouble();
+                    l.insert("geometry", QJsonObject{{"extrusionDepth", drive(t.value("rotationX").toObject(), depth,
+                                                                              "Math.max(1, effect(\"Extrusion Depth\")(\"Slider\"));")}});
+                    t.insert("anchorPoint", drive(t.value("anchorPoint").toObject(), QJsonArray{0, 0, depth / 2},
+                                                  "[0, 0, Math.max(1, effect(\"Extrusion Depth\")(\"Slider\")) / 2];"));
+                    t.insert("rotationY", drive(t.value("rotationY").toObject(), 0,
+                                                lastShape.value("ownRotationY").toBool()
+                                                    ? "value + time * effect(\"Spin Speed (deg/sec)\")(\"Slider\");"
+                                                    : "time * effect(\"Spin Speed (deg/sec)\")(\"Slider\");"));
+                    l.insert("transform", t);
+                    qsizetype at = 0;
+                    while (at < m_layers.size() && m_layers[at].value("id").toInteger() != op.value("aboveLayer").toInteger())
+                        ++at;
+                    m_layers.insert(at < m_layers.size() ? at : 0, l);
+                    continue;
+                }
                 l.insert("transform", t);
                 if (camera && op.value("twoNode").toBool(true))
                     l.insert("flags", QJsonArray{"videoActive", "is3D", "lookAtPointOfInterest"});
@@ -226,6 +290,15 @@ private:
                 m_layers.removeIf([&](const QJsonObject &o) { return o.value("id").toInteger() == id; });
             } else if (name == "setParent") {
                 l->insert("parentId", real(op.value("parentId")));
+            } else if (name == "setSwitch") {
+                const QString flag = op.value("switch").toString() == "video" ? "videoActive" : "locked";
+                QJsonArray flags;
+                for (const QJsonValue &f : l->value("flags").toArray())
+                    if (f.toString() != flag)
+                        flags << f;
+                if (op.value("value").toBool())
+                    flags << flag;
+                l->insert("flags", flags);
             } else if (name == "setName") {
                 l->insert("name", op.value("name"));
             } else {
@@ -235,8 +308,38 @@ private:
                 const QJsonObject whole = props.value(property).toObject();
                 const int dimension = op.value("dimension").toInt(-1);
                 QJsonObject p = dimension < 0 ? whole : whole.value("dimensions").toArray()[dimension].toObject();
-                if (name == "setValue") {
+                if (const QJsonObject e = p.value("expression").toObject();
+                    e.value("enabled").toBool() && !e.value("text").toString().startsWith("value + "))
+                    return {{"error", property + QStringLiteral(": it is driven by an enabled expression")}};
+                if (name == "setWiggle") {
+                    p.insert("expression",
+                             QJsonObject{{"text", QStringLiteral("wiggle(%1, %2)").arg(op.value("frequency").toDouble())
+                                                      .arg(op.value("amplitude").toDouble())},
+                                         {"enabled", true}});
+                    p.insert("preExpressionValue", p.value("value"));
+                } else if (name == "setKeys") {
+                    const QJsonArray start = op.value("start").toArray(), step = op.value("step").toArray();
+                    const QJsonArray values = op.value("values").toArray();
+                    const bool spatial = property == "position" || property == "anchorPoint";
+                    QJsonArray keys;
+                    for (qsizetype i = 0; i < values.size(); ++i) {
+                        QJsonObject k = keyRecord({start[0].toInteger() + i * step[0].toInteger(), start[1]}, values[i]);
+                        if (spatial)
+                            for (const char *f : {"inTangent", "outTangent"})
+                                k.insert(QLatin1String(f), QJsonArray{0, 0, 0});
+                        keys << k;
+                    }
+                    p.insert("keys", keys.size());
+                    p.insert("varying", true);
+                    p.insert("value", values.first());
+                    while (keys.size() > 1000) // as many as a read lists
+                        keys.removeLast();
+                    p.insert("keyframes", keys);
+                    p.insert("keyframesTruncated", values.size() > 1000);
+                } else if (name == "setValue") {
                     p.insert("value", op.value("value"));
+                    if (p.contains("preExpressionValue"))
+                        p.insert("preExpressionValue", op.value("value"));
                 } else {
                     QJsonArray keys = p.value("keyframes").toArray();
                     const QJsonArray time = op.value("time").toArray();
@@ -337,8 +440,8 @@ struct Session
     ae::AeRouter router;
     SceneViewModel model;
 
-    Session()
-        : link({.pipeName = ae.pipeName, .requireAfterEffects = false, .clientVersion = "test"}), router(&link, nullptr),
+    explicit Session(const QStringList &edits = {"setKeys", "setWiggle"})
+        : ae(edits), link({.pipeName = ae.pipeName, .requireAfterEffects = false, .clientVersion = "test"}), router(&link, nullptr),
           model(&router)
     {
         model.setNativeStore(dir.filePath(QStringLiteral("native")));
@@ -375,6 +478,329 @@ class TestRigCommit : public QObject
 
 private slots:
     void init() { QLoggingCategory::setFilterRules(QStringLiteral("spatialae.*.info=false\nspatialae.*.debug=false")); }
+
+    void shakeIsCommittedAndTheRigStaysClean()
+    {
+        Session s;
+        QVERIFY(s.read());
+        const QString id = s.model.view()->newRig(QStringLiteral("orbit"));
+        QCOMPARE(s.rigs().renameRig(id, QStringLiteral("Hand")), QString());
+        s.model.setTime(0.0);
+        QCOMPARE(s.rigs().setRigAnimated(id, QStringLiteral("azimuth"), true), QString());
+        s.model.setTime(3.0);
+        QCOMPARE(s.rigs().setRigValue(id, QStringLiteral("azimuth"), 90.0), QString());
+        const auto keys = s.rigs().rigKeys(id, QStringLiteral("azimuth"));
+        const auto clean = s.rigs().shownPose(*s.rigs().find(id));
+
+        // What is seen moves; the rig and its keys do not.
+        QCOMPARE(s.rigs().setShakeValue(id, QStringLiteral("enabled"), true), QString());
+        for (const double v : {5.0, 10.0, 20.0}) // a slider dragged: one undo step
+            QCOMPARE(s.rigs().setShakeValue(id, QStringLiteral("amplitude"), v), QString());
+        QVERIFY((s.rigs().shownPose(*s.rigs().find(id)).position - clean.position).length() > 0.0);
+        QCOMPARE(s.rigs().pose(*s.rigs().find(id)).position, clean.position);
+        QCOMPARE(s.rigs().rigKeys(id, QStringLiteral("azimuth")), keys);
+        s.model.undoEdit();
+        QCOMPARE(s.rigs().find(id)->shake.amplitude, camera::CameraShake{}.amplitude);
+        s.model.redoEdit();
+        QCOMPARE(s.rigs().find(id)->shake.amplitude, 20.0);
+
+        QVERIFY(s.commit());
+        QVERIFY(s.committed(id));
+        const QJsonObject cam = s.ae.layerNamed(QStringLiteral("Hand"));
+        const QJsonObject t = cam.value("transform").toObject();
+        QVERIFY(t.value("position").toObject().value("keys").toInt() > 100);
+        QVERIFY(t.value("rotationX").toObject().value("keys").toInt() > 100);
+        QCOMPARE(s.ae.layerNamed(QStringLiteral("Hand Azimuth")).value("transform").toObject().value("rotationY").toObject()
+                     .value("keyframes").toArray().size(), 2);
+        QCOMPARE(s.rigs().rigKeys(id, QStringLiteral("azimuth")), keys);
+
+        // As wiggle(): a change to commit again; it replaces the baked layers.
+        QCOMPARE(s.rigs().setShakeValue(id, QStringLiteral("commit"), QStringLiteral("wiggle")), QString());
+        QVERIFY(!s.committed(id));
+        QVERIFY(s.commit());
+        const QJsonObject again = s.ae.layerNamed(QStringLiteral("Hand")).value("transform").toObject();
+        QVERIFY(again.value("position").toObject().value("expression").toObject().value("text").toString().startsWith(QStringLiteral("wiggle(")));
+        QCOMPARE(again.value("position").toObject().value("keys").toInt(), 0);
+        QCOMPARE(s.ae.names().count(QStringLiteral("Hand")), 1);
+
+        // Off: exactly the motion from before.
+        QCOMPARE(s.rigs().setShakeValue(id, QStringLiteral("enabled"), false), QString());
+        QCOMPARE(s.rigs().shownPose(*s.rigs().find(id)).position, clean.position);
+        QCOMPARE(s.rigs().shownPose(*s.rigs().find(id)).rotation, clean.rotation);
+        QVERIFY(!s.rigs().setShakeValue(id, QStringLiteral("frequency"), QStringLiteral("fast")).isEmpty());
+    }
+
+    // Yellow in a dark border, on a clear ground.
+    static QString drawing(const QTemporaryDir &dir, const QString &name = QStringLiteral("logo.png"))
+    {
+        QImage image(200, 100, QImage::Format_RGBA8888);
+        image.fill(Qt::transparent);
+        for (int y = 10; y < 90; ++y)
+            for (int x = 10; x < 190; ++x)
+                image.setPixelColor(x, y, x < 20 || x >= 180 || y < 20 || y >= 80 ? QColor(20, 20, 30) : QColor(250, 200, 40));
+        const QString path = QDir::toNativeSeparators(dir.filePath(name));
+        return image.save(path) ? path : QString();
+    }
+
+    void imageMade3D()
+    {
+        Session s({"setKeys", "setWiggle", "extrusion"});
+        const QString file = drawing(s.dir);
+        const qint64 image = s.ae.addImage(file, {200, 100}, {700, 300, 0});
+        QVERIFY(s.read());
+        ui::ImageSolids &solids = *s.model.solids();
+        const auto objectOf = [&](qint64 layer) { return static_cast<qint64>(s.model.objectForLayer(layer).value); };
+        s.model.selectLayers({41}); // a camera
+        QVERIFY(!solids.canConvert());
+        QVERIFY(!solids.convertSelection().isEmpty());
+        s.model.selectLayers({image});
+        QVERIFY(solids.canConvert());
+
+        QCOMPARE(solids.convertSelection(), QString());
+        QCOMPARE(solids.count(), 1);
+        const qint64 solid = s.model.selectedId();
+        QCOMPARE(s.model.layerOfObject(solid)->name, QStringLiteral("logo_3D"));
+        QVERIFY(!s.model.layerOfObject(objectOf(image))->videoActive);
+        QVariantMap v = solids.settings(solid);
+        QCOMPARE(v.value("depth").toDouble(), 30.0);
+        QVERIFY(v.value("hasLines").toBool() && v.value("editable").toBool());
+        QCOMPARE(v.value("problem").toString(), QString());
+        const auto first = solids.shown(solid);
+        QVERIFY(first.solid && !first.solid->fill.isEmpty() && !first.solid->lines.isEmpty() && first.solid->stroke.isEmpty());
+        QVERIFY(!solids.canConvert()); // it is 3D already
+
+        // One undo step, and back.
+        s.model.undoEdit();
+        QCOMPARE(solids.count(), 0);
+        QVERIFY(s.model.layerOfObject(objectOf(image))->videoActive);
+        s.model.redoEdit();
+        QCOMPARE(solids.count(), 1);
+
+        // A drag: only the solid is made again; one undo step at its end.
+        s.model.selectLayers({s.model.layerOfObject(solid)->id});
+        QSignalSpy scene(&s.model, &SceneViewModel::sceneChanged);
+        for (const double d : {40.0, 50.0, 60.0})
+            QCOMPARE(solids.setValue(s.model.selectedId(), QStringLiteral("depth"), d, true), QString());
+        QCOMPARE(scene.count(), 0);
+        QCOMPARE(solids.shown(s.model.selectedId()).depth, 60.0);
+        QCOMPARE(solids.setValue(s.model.selectedId(), QStringLiteral("depth"), 60.0), QString());
+        QCOMPARE(solids.settings(s.model.selectedId()).value("depth").toDouble(), 60.0);
+        s.model.undoEdit();
+        QCOMPARE(solids.settings(s.model.selectedId()).value("depth").toDouble(), 30.0);
+        s.model.redoEdit();
+        QCOMPARE(solids.setValue(s.model.selectedId(), QStringLiteral("depth"), 9999.0), QString());
+        QCOMPARE(solids.settings(s.model.selectedId()).value("depth").toDouble(), 150.0); // the range's end
+        s.model.undoEdit();
+        QVERIFY(!solids.setValue(s.model.selectedId(), QStringLiteral("depth"), QStringLiteral("deep")).isEmpty());
+        QVERIFY(!solids.setValue(s.model.selectedId(), QStringLiteral("colour"), 1).isEmpty());
+
+        // The spin turns what is drawn, never the layer.
+        QCOMPARE(solids.setValue(s.model.selectedId(), QStringLiteral("spin"), 45.0), QString());
+        const scene::ObjectId id = s.model.objectForLayer(s.model.layerOfObject(s.model.selectedId())->id);
+        s.model.setTime(0.0);
+        QVERIFY(!solids.spunWorld(id));
+        const auto still = s.model.scene().worldMatrix(id);
+        s.model.setTime(2.0);
+        const auto turned = solids.spunWorld(id);
+        QVERIFY(turned && still);
+        const math::Vec3 x = turned->mapDirection({1, 0, 0});
+        QVERIFY2(std::abs(x.x) < 1e-6 && std::abs(std::abs(x.z) - 0.5) < 1e-6, qPrintable(QStringLiteral("%1 %2 %3, time %4").arg(x.x).arg(x.y).arg(x.z).arg(s.model.time()))); // a quarter turn, scaled by 50 %
+        QVERIFY((s.model.scene().worldMatrix(id)->mapPoint({5, 5, 5}) - still->mapPoint({5, 5, 5})).length() < 1e-9);
+        s.model.setTime(0.0);
+
+        QVERIFY(s.model.editSummary().join(QLatin1Char(' ')).contains(QStringLiteral("Advanced 3D")));
+        QVERIFY(s.commit());
+        const QStringList names = s.ae.names();
+        QCOMPARE(names.indexOf(QStringLiteral("logo_3D")) + 1, names.indexOf(QStringLiteral("logo.png"))); // right above it
+        QVERIFY(!s.ae.layerNamed(QStringLiteral("logo.png")).value("flags").toArray().contains("videoActive"));
+        const QJsonObject made = s.ae.layerNamed(QStringLiteral("logo_3D"));
+        const QJsonObject t = made.value("transform").toObject();
+        QCOMPARE(t.value("position").toObject().value("value").toArray(), (QJsonArray{700, 300, 0}));
+        QCOMPARE(t.value("scale").toObject().value("value").toArray(), (QJsonArray{50, 50, 50}));
+        QVERIFY(t.value("rotationY").toObject().value("expression").toObject().value("text").toString().startsWith("time *"));
+        QCOMPARE(s.ae.lastShape.value("depth").toDouble(), 60.0);
+        QCOMPARE(s.ae.lastShape.value("spin").toDouble(), 45.0);
+        QCOMPARE(s.ae.lastShape.value("groups").toArray().size(), 2);
+
+        // Now it is After Effects' layer: still drawn, no longer edited here.
+        QCOMPARE(solids.count(), 1);
+        const qint64 now = objectOf(made.value("id").toInteger());
+        v = solids.settings(now);
+        QVERIFY(v.value("available").toBool() && !v.value("editable").toBool());
+        QCOMPARE(v.value("depth").toDouble(), 60.0);
+        QVERIFY(!solids.setValue(now, QStringLiteral("depth"), 20.0).isEmpty());
+        QVERIFY(!s.model.canCommit()); // nothing left over
+    }
+
+    void imageMade3DKeepsItsTurn()
+    {
+        // A 3D image turned around Y, a parent, and half see-through: Y
+        // Rotation has the spin's expression, and still takes its own value.
+        Session s({"setKeys", "setWiggle", "extrusion"});
+        const QString file = drawing(s.dir);
+        const qint64 image = s.ae.addImage(file, {200, 100}, {700, 300, 40});
+        QList<QJsonObject> layers = s.ae.layers();
+        QJsonObject t = layers[0].value("transform").toObject();
+        for (const auto &[p, v] : {std::pair<const char *, QJsonValue>{"rotationY", 30.0}, {"rotationX", 10.0},
+                                   {"anchorPoint", QJsonArray{0, 0, 0}}, {"opacity", 50.0}}) {
+            QJsonObject o = t.value(QLatin1String(p)).toObject();
+            o.insert("value", v);
+            t.insert(QLatin1String(p), o);
+        }
+        layers[0].insert("transform", t);
+        layers[0].insert("flags", QJsonArray{"videoActive", "is3D"});
+        layers[0].insert("parentId", 32);
+        s.ae.setLayers(layers);
+        QVERIFY(s.read());
+        // Where the image's middle is, and the solid's.
+        const auto middle = [&](qint64 layer, const math::Vec3 &p) {
+            return s.model.scene().worldMatrix(s.model.objectForLayer(layer))->mapPoint(p);
+        };
+        const sync::AeLayer *from = s.model.layerOfObject(static_cast<qint64>(s.model.objectForLayer(image).value));
+        QVERIFY(from && from->is3D);
+        s.model.selectLayers({image});
+        QCOMPARE(s.model.solids()->convertSelection(), QString());
+        const qint64 solid = s.model.layerOfObject(s.model.selectedId())->id;
+        const math::Vec3 a = middle(image, {100, -50, 0}), b = middle(solid, {0, 0, 0}); // SpatialAe's Y is up
+        QVERIFY2((a - b).length() < 1e-6, qPrintable(QStringLiteral("%1 %2 %3 / %4 %5 %6").arg(a.x).arg(a.y).arg(a.z).arg(b.x).arg(b.y).arg(b.z)));
+        QVERIFY(s.commit());
+        QVERIFY(s.ae.lastShape.value("ownRotationY").toBool());
+        const QJsonObject made = s.ae.layerNamed(QStringLiteral("logo_3D"));
+        QCOMPARE(made.value("parentId").toInt(), 32);
+        QCOMPARE(made.value("transform").toObject().value("rotationY").toObject().value("value").toDouble(), 30.0);
+        QCOMPARE(made.value("transform").toObject().value("opacity").toObject().value("value").toDouble(), 50.0);
+        QVERIFY((middle(made.value("id").toInteger(), {0, 0, 0}) - b).length() < 20.0); // AE's origin: its back or front face
+    }
+
+    void imageMade3DIsDeletedOrRefused()
+    {
+        Session s; // a Bridge from before
+        const QString file = drawing(s.dir);
+        const qint64 image = s.ae.addImage(file, {200, 100}, {700, 300, 0});
+        QVERIFY(s.read());
+        ui::ImageSolids &solids = *s.model.solids();
+        const auto shown = [&] {
+            return s.model.layerOfObject(static_cast<qint64>(s.model.objectForLayer(image).value))->videoActive;
+        };
+        s.model.selectLayers({image});
+        QCOMPARE(solids.convertSelection(), QString());
+        const int before = s.ae.transactions;
+        s.model.commitEdits();
+        QVERIFY(!s.model.commitReportOk());
+        QVERIFY2(s.model.commitReport().join(QLatin1Char(' ')).contains(QStringLiteral("Bridge")),
+                 qPrintable(s.model.commitReport().join(QLatin1Char(' '))));
+        QCOMPARE(s.ae.transactions.load(), before);
+        QCOMPARE(solids.count(), 1); // kept
+
+        // Deleted: the image is seen again, in the same undo step.
+        QVERIFY(!shown());
+        s.model.deleteSelected();
+        QCOMPARE(solids.count(), 0);
+        QVERIFY(shown());
+        s.model.undoEdit();
+        QCOMPARE(solids.count(), 1);
+        QVERIFY(!shown());
+        s.model.undoEdit();
+
+        // A file from the disk, and ones that are not images.
+        const QString broken = s.dir.filePath(QStringLiteral("broken.png"));
+        { QFile f(broken); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("not a picture"); }
+        QVERIFY(!solids.importImages({QUrl::fromLocalFile(broken)}).isEmpty());
+        QVERIFY(!solids.importImages({QUrl::fromLocalFile(s.dir.filePath(QStringLiteral("gone.png")))}).isEmpty());
+        QCOMPARE(solids.count(), 0);
+        QCOMPARE(solids.importImages({QUrl::fromLocalFile(file)}), QString());
+        QCOMPARE(solids.count(), 1);
+        QVERIFY(shown()); // nothing was hidden for it
+        QVERIFY(solids.shown(s.model.selectedId()).solid != nullptr);
+        QVERIFY(QFile::remove(file)); // said, not hidden, and never committed half
+        QVERIFY(solids.settings(s.model.selectedId()).value("problem").toString().contains(QStringLiteral("missing")));
+        s.model.commitEdits();
+        QVERIFY(!s.model.commitReportOk());
+        QCOMPARE(s.ae.transactions.load(), before);
+    }
+
+    void rigPresets()
+    {
+        Session s;
+        QVERIFY(s.read());
+        ui::RigPresets &presets = *s.model.view()->rigPresets();
+        presets.setFolder(s.dir.filePath(QStringLiteral("library")));
+        const QString id = s.model.view()->newRig(QStringLiteral("orbit"));
+        QCOMPARE(s.rigs().renameRig(id, QStringLiteral("Swing: 1/2?")), QString()); // not a file name
+        s.model.setTime(1.0);
+        QCOMPARE(s.rigs().setRigAnimated(id, QStringLiteral("azimuth"), true), QString());
+        s.model.setTime(2.0);
+        QCOMPARE(s.rigs().setRigValue(id, QStringLiteral("azimuth"), 800.0), QString());
+        const QString layer = s.rigs().addMotionLayer(id, QStringLiteral("elevation"));
+        QCOMPARE(s.rigs().setTrackValue(id, layer, 0, 12.0), QString());
+        QCOMPARE(s.rigs().setShakeValue(id, QStringLiteral("enabled"), true), QString());
+
+        const QVariantMap saved = presets.save(id, presets.libraryFile(QStringLiteral("Swing: 1/2?")),
+                                               QStringLiteral("Swing: 1/2?"), QStringLiteral("Someone"));
+        QVERIFY2(saved.value("ok").toBool(), qPrintable(saved.value("message").toString()));
+        QCOMPARE(presets.presets().size(), 1);
+        const QVariantMap listed = presets.presets().first().toMap();
+        QCOMPARE(listed.value("name").toString(), QStringLiteral("Swing: 1/2?"));
+        QCOMPARE(listed.value("author").toString(), QStringLiteral("Someone"));
+        QCOMPARE(listed.value("duration").toDouble(), 1.0);
+        QCOMPARE(listed.value("aspect").toString(), QStringLiteral("16:9"));
+        // The next of the same name does not replace it.
+        QVERIFY(presets.libraryFile(QStringLiteral("Swing: 1/2?")) != listed.value("file").toUrl());
+
+        // At the playhead, as one undo step.
+        s.model.setTime(3.0);
+        const qsizetype rigs = s.rigs().setup().rigs.size();
+        const QVariantMap loaded = presets.load(listed.value("file").toUrl(), true);
+        QVERIFY2(loaded.value("ok").toBool(), qPrintable(loaded.value("message").toString()));
+        const QString copy = loaded.value("rigId").toString();
+        QVERIFY(copy != id && !copy.isEmpty());
+        QCOMPARE(s.rigs().selectedRig(), copy);
+        const auto from = s.rigs().rigKeys(id, QStringLiteral("azimuth")), to = s.rigs().rigKeys(copy, QStringLiteral("azimuth"));
+        QCOMPARE(to.size(), 2);
+        QCOMPARE(to[0].time, 3.0);
+        QCOMPARE(to[1].time, 4.0);
+        QCOMPARE(to[1].value, from[1].value); // 800 degrees, not 80
+        QCOMPARE(s.rigs().find(copy)->motionLayers.size(), 1);
+        QCOMPARE(s.rigs().find(copy)->shake, s.rigs().find(id)->shake);
+        s.model.undoEdit();
+        QCOMPARE(s.rigs().setup().rigs.size(), rigs);
+        s.model.redoEdit();
+        QCOMPARE(s.rigs().setup().rigs.size(), rigs + 1);
+        // From the comp's start.
+        const QString early = presets.load(listed.value("file").toUrl(), false).value("rigId").toString();
+        QCOMPARE(s.rigs().rigKeys(early, QStringLiteral("azimuth")).first().time, 0.0);
+
+        // A damaged file is listed with what is wrong, and adds nothing.
+        const QString bad = s.dir.filePath(QStringLiteral("library/broken.spae"));
+        QFile file(bad);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("{\"format\": \"spatialae.rig-preset\", \"version\": 1, \"rig\": {\"mode\": 12");
+        file.close();
+        presets.refresh();
+        QCOMPARE(presets.presets().size(), 2);
+        const qsizetype before = s.rigs().setup().rigs.size();
+        QVERIFY(!presets.load(QUrl::fromLocalFile(bad), true).value("ok").toBool());
+        QVERIFY(!presets.load(QUrl::fromLocalFile(s.dir.filePath("none.spae")), true).value("ok").toBool());
+        QCOMPARE(s.rigs().setup().rigs.size(), before);
+    }
+
+    void shakeWithAnOlderBridge()
+    {
+        Session s{QStringList{}};
+        QVERIFY(s.read());
+        const QString id = s.model.view()->newRig(QStringLiteral("orbit"));
+        QCOMPARE(s.rigs().setShakeValue(id, QStringLiteral("enabled"), true), QString());
+        QCOMPARE(s.rigs().setShakeValue(id, QStringLiteral("commit"), QStringLiteral("wiggle")), QString());
+        s.model.commitEdits(); // refused before anything is sent, and said why
+        QVERIFY(!s.model.committing());
+        QVERIFY(!s.model.commitReportOk());
+        QVERIFY(s.model.commitReport().join(u' ').contains(QStringLiteral("too old")));
+        QCOMPARE(s.ae.transactions.load(), 0);
+        // A short bake still goes, one op per key.
+        QCOMPARE(s.rigs().setShakeValue(id, QStringLiteral("commit"), QStringLiteral("bake")), QString());
+        s.rigs().setRigSpan(id, 0.0, 1.0);
+        QVERIFY(s.commit());
+    }
 
     void commitReplaceUndoAndDelete()
     {

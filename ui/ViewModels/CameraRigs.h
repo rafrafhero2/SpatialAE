@@ -90,6 +90,10 @@ public:
     // zoom). Kept within range; a keyed value is keyed at the playhead.
     // Returns why not, or empty.
     Q_INVOKABLE QString setRigValue(const QString &id, const QString &field, const QVariant &value);
+    // The rig's handheld shake (camera::CameraShake): "enabled", "frequency",
+    // "amplitude", "rotation", "seed" or "commit" ("bake", "wiggle"). Changes
+    // nothing else of the rig.
+    Q_INVOKABLE QString setShakeValue(const QString &id, const QString &field, const QVariant &value);
     // --- Motion layers: more tracks stacked on a value (camera::RigMotionLayer).
     // A track is a value's id ("azimuth") or a layer of it ("azimuth#m1"); the
     // key functions below take either.
@@ -252,11 +256,18 @@ public:
     // A new rig of `mode` at a pose; returns its id.
     QString addRig(camera::RigMode mode, const math::Vec3 &position, const math::Quat &rotation,
                    double pivotDistance, double zoom);
+    // Adds a whole rig (a preset), with a new id and a name of its own, as one
+    // undo step; returns its id.
+    QString insertRig(camera::CameraRig rig);
     QString addBookmark(const camera::CameraBookmark &bookmark); // gives it an id and a name when empty
     bool replaceBookmark(const camera::CameraBookmark &bookmark); // same id
     [[nodiscard]] const camera::CameraBookmark *bookmark(const QString &id) const;
     [[nodiscard]] math::Vec3 targetPoint(const camera::CameraRig &rig) const;
+    // Where the rig is at the playhead, without its shake: what steering, mode
+    // changes and presets start from.
     [[nodiscard]] camera::RigPose pose(const camera::CameraRig &rig) const;
+    // The same with its shake: what is seen through it and drawn.
+    [[nodiscard]] camera::RigPose shownPose(const camera::CameraRig &rig) const;
     [[nodiscard]] const camera::CameraPath *findPath(const QString &id) const { return m_setup.path(id); }
     // Adds a Path rig with the path (named after it, or "Path n"); returns
     // its id.

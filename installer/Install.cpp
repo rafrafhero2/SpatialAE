@@ -23,6 +23,10 @@ namespace {
 
 constexpr wchar_t kUninstallKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SpatialAe";
 constexpr wchar_t kAppKey[] = L"Software\\SpatialAe";
+// A camera rig preset (.spae): its icon, and SpatialAe opens it.
+constexpr wchar_t kFileKey[] = L"Software\\Classes\\.spae";
+constexpr wchar_t kFileType[] = L"SpatialAe.RigPreset";
+constexpr wchar_t kFileTypeKey[] = L"Software\\Classes\\SpatialAe.RigPreset";
 constexpr wchar_t kPlugin[] = L"SpatialAe_Bridge.aex";
 constexpr wchar_t kUninstaller[] = L"Uninstall SpatialAe.exe";
 
@@ -263,9 +267,30 @@ std::wstring list(const std::vector<AfterEffects> &hosts)
     return out;
 }
 
+void registerFileType(const Layout &layout)
+{
+    const std::wstring exe = L"\"" + layout.executable().wstring() + L"\"";
+    const std::wstring type = layout.keyPrefix + kFileTypeKey;
+    Key(layout.machine, type, true).set(nullptr, std::wstring(L"SpatialAe Camera Rig"));
+    Key(layout.machine, type + L"\\DefaultIcon", true).set(nullptr, exe + L",0");
+    Key(layout.machine, type + L"\\shell\\open\\command", true).set(nullptr, exe + L" \"%1\"");
+    Key(layout.machine, layout.keyPrefix + kFileKey, true).set(nullptr, std::wstring(kFileType));
+}
+
+// Explorer shows changed icons at once.
+void fileTypesChanged(const Layout &layout)
+{
+    if (layout.keyPrefix.empty())
+        SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+}
+
 void deleteKeys(const Layout &layout)
 {
-    for (const wchar_t *key : {kUninstallKey, kAppKey}) {
+    std::vector<const wchar_t *> keys{kUninstallKey, kAppKey, kFileTypeKey};
+    // Another program may have taken .spae since.
+    if (Key(layout.machine, layout.keyPrefix + kFileKey, false).get(nullptr) == kFileType)
+        keys.push_back(kFileKey);
+    for (const wchar_t *key : keys) {
         HKEY parent = nullptr;
         const std::wstring path = layout.keyPrefix + key;
         const std::size_t slash = path.rfind(L'\\');
@@ -444,11 +469,13 @@ Result install(const Layout &layout, const std::vector<ArchiveFile> &files, cons
             entry.set(L"NoModify", 1);
             entry.set(L"NoRepair", 1);
         }
+        registerFileType(layout);
         createShortcut(layout);
         app.keep();
         panel.keep();
         for (const auto &p : plugins)
             p->keep();
+        fileTypesChanged(layout);
 
         progress(100, L"Done");
         log(L"Installed SpatialAe " + version + L" in " + layout.app().wstring() + L" for: " +
@@ -482,6 +509,7 @@ Result uninstall(const Layout &layout, const Progress &progress)
         removeOurs(layout.startMenu / L"SpatialAe.lnk");
         removeOurs(layout.app());
         deleteKeys(layout);
+        fileTypesChanged(layout);
         progress(100, L"Done");
         log(L"Uninstalled SpatialAe.");
         return {true, L"Your camera rigs, shortcuts and settings were kept."};

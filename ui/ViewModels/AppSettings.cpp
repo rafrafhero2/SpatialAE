@@ -48,6 +48,10 @@ void AppSettings::load()
     m_showLabels = flag("viewport/showLabels", true);
     m_show2DLayers = flag("viewport/show2DLayers", true);
     m_useAeLights = flag("viewport/useAeLights", true);
+    m_guideThirds = flag("viewport/guideThirds", false);
+    m_guideSafeAreas = flag("viewport/guideSafeAreas", false);
+    m_guideCenter = flag("viewport/guideCenter", false);
+    m_presetAuthor = s.value(QLatin1String("presets/author")).toString().left(120);
     m_texturedView = flag("viewport/textured", false);
     m_showParentLinks = flag("viewport/showParentLinks", true);
     m_localAxes = flag("viewport/localAxes", false);
@@ -80,7 +84,11 @@ void AppSettings::setOffsetNulls(bool on) { assign(m_offsetNulls, on, "animation
 void AppSettings::setShowGrid(bool on) { assign(m_showGrid, on, "viewport/showGrid"); }
 void AppSettings::setShow2DLayers(bool on) { assign(m_show2DLayers, on, "viewport/show2DLayers"); }
 void AppSettings::setUseAeLights(bool on) { assign(m_useAeLights, on, "viewport/useAeLights"); }
+void AppSettings::setGuideThirds(bool on) { assign(m_guideThirds, on, "viewport/guideThirds"); }
+void AppSettings::setGuideSafeAreas(bool on) { assign(m_guideSafeAreas, on, "viewport/guideSafeAreas"); }
+void AppSettings::setGuideCenter(bool on) { assign(m_guideCenter, on, "viewport/guideCenter"); }
 void AppSettings::setShowLabels(bool on) { assign(m_showLabels, on, "viewport/showLabels"); }
+void AppSettings::setPresetAuthor(const QString &name) { assign(m_presetAuthor, name.left(120), "presets/author"); }
 void AppSettings::setTexturedView(bool on) { assign(m_texturedView, on, "viewport/textured"); }
 void AppSettings::setShowParentLinks(bool on) { assign(m_showParentLinks, on, "viewport/showParentLinks"); }
 void AppSettings::setLocalAxes(bool on) { assign(m_localAxes, on, "viewport/localAxes"); }
@@ -109,6 +117,12 @@ void AppSettings::resetAll()
     setShowGrid(true);
     setShowLabels(true);
     setTexturedView(false);
+    setShow2DLayers(true);
+    setUseAeLights(true);
+    setGuideThirds(false);
+    setGuideSafeAreas(false);
+    setGuideCenter(false);
+    setPresetAuthor({});
     setShowParentLinks(true);
     setLocalAxes(false);
     setSnapMove(10.0);

@@ -42,6 +42,11 @@ PanelFrame {
     signal newRig(string mode)
     // Asks the viewport for a new rig with a motion path from an animation preset.
     signal newPath(string preset)
+    // Asks the window for the preset dialogs, and to open dropped files.
+    signal savePreset(string rigId)
+    signal browsePresets()
+    signal convertTo3D()
+    signal filesDropped(var files)
 
     function report(error) {
         root.editError = error
@@ -587,6 +592,7 @@ PanelFrame {
                             onObjectRemoved: (index, object) => presetRigMenu.removeItem(object)
                         }
                     }
+                    StyledMenuItem { text: qsTr("New Rig from Saved Preset\u2026"); onTriggered: root.browsePresets() }
                 }
             }
         }
@@ -779,6 +785,11 @@ PanelFrame {
             onTriggered: root.renamingRigId = root.currentRigId
         }
         StyledMenuItem {
+            text: qsTr("Save Rig Preset\u2026")
+            enabled: root.currentRigId.length > 0 && root.sceneModel.view.rigPresets.canSave(root.currentRigId)
+            onTriggered: root.savePreset(root.currentRigId)
+        }
+        StyledMenuItem {
             text: qsTr("Duplicate")
             onTriggered: {
                 const id = root.rigs.duplicateRig(root.currentRigId)
@@ -805,6 +816,11 @@ PanelFrame {
             text: root.sceneModel.selectionVisible ? qsTr("Hide (Video off)") : qsTr("Show (Video on)")
             onTriggered: root.report(root.sceneModel.setLayerSwitch(root.sceneModel.selectedIds, "video",
                                                                     !root.sceneModel.selectionVisible))
+        }
+        StyledMenuItem {
+            text: qsTr("Convert to 3D")
+            enabled: root.sceneModel.solids.canConvert
+            onTriggered: root.convertTo3D()
         }
         StyledMenuItem {
             text: root.sceneModel.selectionLocked ? qsTr("Unlock") : qsTr("Lock")
@@ -891,5 +907,11 @@ PanelFrame {
         iconName: "layer"
         title: qsTr("No scene")
         message: qsTr("The layers, cameras and lights of the After Effects comp appear here.")
+    }
+    FileDrop {
+        objectName: "sceneDrop"
+        anchors.fill: parent
+        enabled: root.sceneModel.hasScene
+        onFilesDropped: files => root.filesDropped(files)
     }
 }

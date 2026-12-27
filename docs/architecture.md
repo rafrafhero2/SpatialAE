@@ -240,6 +240,15 @@ keep separate histories; each step carries a number from
 the newest step. A rig value dragged in the Inspector, or a rig steered in
 the viewport, is one step while it keeps changing.
 
+**Shake and presets** are described in [rig-presets.md](rig-presets.md), images made
+3D in [image-to-3d.md](image-to-3d.md).
+
+**Framing guides** (rule of thirds, action and title safe at 90 % and 80 %, centre
+cross) are drawn by `SafeGuides.qml` over the viewport from rects of
+`viewport/Overlays/SafeGuides`, only while a camera is looked through. They are
+plain QML items: switching one never touches the scene, and nothing of them
+reaches After Effects. Their switches are kept with the other settings.
+
 ## QML module layout
 
 QML files are organised in folders on disk (`Panels/`, `Components/`,

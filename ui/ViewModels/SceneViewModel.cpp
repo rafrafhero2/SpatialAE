@@ -176,6 +176,8 @@ SceneViewModel::SceneViewModel(ae::AeRouter *router, StatusSink status, QObject 
     m_view = std::make_unique<ViewportController>(*this);
     m_keys = std::make_unique<KeyframeEditor>(*this, *m_view->rigs());
     m_assets = std::make_unique<ViewportAssets>(*this, router);
+    m_solids = std::make_unique<ImageSolids>(*this);
+    connect(this, &SceneViewModel::selectionChanged, m_solids.get(), &ImageSolids::selectionChanged);
     m_focus = std::make_unique<FocusTools>(*this);
     connect(m_assets.get(), &ViewportAssets::texturesChanged, this, [this] {
         if (!m_hasScene)
@@ -736,6 +738,7 @@ bool SceneViewModel::showPreview(bool keepView, const QList<qint64> &reselectLay
     m_compFrame = viewport::drawCompFrame(m_scene.settings());
     m_grid = viewport::drawGrid(m_scene.settings());
     m_assets->sceneShown();
+    m_solids->sceneShown();
     rebuildDrawing();
     qCInfo(lcScene, "showing comp \"%s\" (%lld): %d layers, %d edits pending, %d matrices checked, %d differ",
            qUtf8Printable(m_scene.settings().name), static_cast<long long>(m_scene.settings().hostCompId),
@@ -1823,7 +1826,46 @@ void SceneViewModel::commitEdits()
     }
     m_commitExpandedNative = expanded.nativeLayers();
     m_commitView = expanded.withNativeAsNew();
-    const sync::AeCommitPlan plan = m_commitView->plan(m_commitLabel);
+    const ae::AeLink *writeLink = m_router ? m_router->linkFor(QString::fromLatin1(ipc::method::kApplyEdits)) : nullptr;
+    const auto bridgeTakes = [&](const char *op) { return writeLink && writeLink->supportsEdit(QLatin1String(op)); };
+    if (m_commitView->hasWiggles() && !bridgeTakes("setWiggle")) {
+        setCommitReport({QStringLiteral("Not committed: the SpatialAe Bridge in After Effects is too old to write "
+                                        "wiggle() expressions. Install the current Bridge, or set the shake to Bake "
+                                        "Keyframes.")},
+                        false);
+        return;
+    }
+    sync::AePlanOptions options{.bulkKeys = bridgeTakes("setKeys"), .extrusions = {}};
+    if (const QString why = m_solids->commitShapes(expanded, &options.extrusions); !why.isEmpty()) {
+        setCommitReport({QStringLiteral("Not committed: %1.").arg(why)}, false);
+        return;
+    }
+    if (!options.extrusions.isEmpty() && !bridgeTakes("extrusion")) {
+        setCommitReport({QStringLiteral("Not committed: an image made 3D becomes a shape layer, which needs the current "
+                                        "SpatialAe Bridge in After Effects. Install it, or delete the 3D image to "
+                                        "commit the rest.")},
+                        false);
+        return;
+    }
+    const sync::AeCommitPlan plan = m_commitView->plan(m_commitLabel, options);
+    // The Bridge takes messages of up to 1 MB.
+    if (!options.extrusions.isEmpty() && QJsonDocument(plan.params).toJson(QJsonDocument::Compact).size() > 900'000) {
+        setCommitReport({QStringLiteral("Not committed: the shapes of the 3D images are too large for one commit. "
+                                        "Raise Simplify, or commit them one at a time.")},
+                        false);
+        return;
+    }
+    if (plan.opCount > sync::kAeMaxOps) {
+        setCommitReport({QStringLiteral("Not committed: this is %1 changes, and one commit can send %2.%3")
+                             .arg(plan.opCount)
+                             .arg(sync::kAeMaxOps)
+                             .arg(bridgeTakes("setKeys") ? QString()
+                                                         : QStringLiteral(" The current SpatialAe Bridge sends baked "
+                                                                          "keyframes together: install it, or commit "
+                                                                          "the shake as wiggle()."))},
+                        false);
+        return;
+    }
     m_commitResult = {};
     m_commitUncertain = false;
     if (!m_writer->apply(plan.params)) {
@@ -1904,10 +1946,14 @@ QStringList SceneViewModel::editSummary() const
 {
     QStringList out = m_edits.describe();
     QStringList rigs;
+    QStringList solids;
     for (const sync::AeLayer &l : m_edits.nativeLayers())
-        if (assets::modelPathFromTags(l.flags).isEmpty()) // model layers are never sent
+        if (assets::extrusionFromTags(l.flags))
+            solids << QStringLiteral("new 3D shape layer \"%1\" (the comp's renderer becomes Advanced 3D)").arg(l.name);
+        else if (assets::modelPathFromTags(l.flags).isEmpty()) // model layers are never sent
             rigs << QStringLiteral("new %1 \"%2\"").arg(l.isCamera() ? QStringLiteral("camera") : QStringLiteral("3D null"),
                                                      l.name);
+    out << solids;
     if (!rigs.isEmpty())
         out << QStringLiteral("camera rig layers to create (with their values and keys):") << rigs;
     if (m_view && m_view->rigs()) {
@@ -2367,6 +2413,8 @@ viewport::DrawOptions SceneViewModel::drawOptions() const
         options.textured = m_assets->texturedObjects();
         options.shownModels = m_assets->shownModels();
     }
+    if (m_solids)
+        options.shownModels += m_solids->shownObjects();
     return options;
 }
 
@@ -2410,6 +2458,25 @@ void SceneViewModel::refreshAll()
     readActiveComp();
     if (!reading())
         m_refreshTexturesAfterRead = false;
+}
+
+const AeLayer *SceneViewModel::layerOfObject(qint64 objectId) const
+{
+    return objectId > 0 ? layerFor(ObjectId{static_cast<quint64>(objectId)}) : nullptr;
+}
+
+QString SceneViewModel::editOwnLayers(const std::function<QString(sync::AeEditSession &, qint64 &)> &edit,
+                                      const QString &mergeKey)
+{
+    return editNative([&](sync::AeEditSession &s, sync::NativeRigWrite &w) { return edit(s, *w.nextId); }, mergeKey);
+}
+
+void SceneViewModel::selectLayers(const QList<qint64> &layerIds)
+{
+    int mode = Replace;
+    for (const qint64 layer : layerIds)
+        if (const ObjectId id = m_objectForLayer.value(layer); id.isValid())
+            selectObject(static_cast<qint64>(id.value), std::exchange(mode, Toggle));
 }
 
 QString SceneViewModel::importModel(const QUrl &file)
@@ -2688,17 +2755,21 @@ void SceneViewModel::rebuildInspector()
     layer << switchRow(*l, objectId, sync::AeLayerSwitch::Locked);
     if (!cameraOrLight)
         layer << row(QStringLiteral("3D layer"), l->is3D ? QStringLiteral("Yes") : QStringLiteral("No"));
+    // An image made 3D is held as a null until it is committed: not said here.
+    const auto solid = l->isNative() ? assets::extrusionFromTags(l->flags) : std::nullopt;
     QStringList flagBadges;
     for (const char *f : {"null", "adjustment", "guide", "shy", "solo", "autoOrientAlongPath", "lookAtCamera",
                           "timeRemapping", "motionBlur", "environment"}) {
-        if (l->flags.contains(QLatin1String(f)))
+        if (l->flags.contains(QLatin1String(f)) && !(solid && QLatin1String(f) == QLatin1String("null")))
             flagBadges << QString::fromLatin1(f);
     }
     if (!flagBadges.isEmpty())
         layer << row(QStringLiteral("Switches"), QString(), flagBadges);
     layer << row(QStringLiteral("In / out"), QStringLiteral("%1 \u2192 %2")
                                                  .arg(timecode(l->inPoint, fps), timecode(l->inPoint + l->duration, fps)));
-    if (l->source) {
+    if (solid) {
+        layer << row(QStringLiteral("Source"), solid->image, {QStringLiteral("image")});
+    } else if (l->source) {
         QString src = l->source->name;
         if (l->source->width > 0)
             src += QStringLiteral(" (%1 \u00d7 %2)").arg(l->source->width).arg(l->source->height);
@@ -3840,7 +3911,17 @@ QString SceneViewModel::deleteSelected()
     }
     QList<qint64> deleted;
     const QString why = editNative(
-        [&](sync::AeEditSession &s, sync::NativeRigWrite &) { return sync::deleteLayersWithRigs(s, layers, &deleted); },
+        [&](sync::AeEditSession &s, sync::NativeRigWrite &) {
+            QList<QStringList> solids; // images made 3D: their image comes back
+            for (const AeLayer &l : s.nativeLayers())
+                if (layers.contains(l.id) && assets::extrusionFromTags(l.flags))
+                    solids << l.flags;
+            const QString why = sync::deleteLayersWithRigs(s, layers, &deleted);
+            if (why.isEmpty())
+                for (const QStringList &flags : std::as_const(solids))
+                    m_solids->restoreSource(s, flags);
+            return why;
+        },
         QString());
     if (!why.isEmpty())
         return tr("Not deleted: %1").arg(why);

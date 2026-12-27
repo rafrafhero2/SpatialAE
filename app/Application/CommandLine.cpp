@@ -1,6 +1,8 @@
 #include "Application/CommandLine.h"
 
 #include <QtCore/QCommandLineParser>
+#include <QtCore/QDir>
+#include <QtCore/QFileInfo>
 
 #include <qt_windows.h>
 // shellapi.h must come after windows.h.
@@ -60,6 +62,10 @@ struct ParserOptions
                                   QStringLiteral("With --smoke-test and --ae-comp: show the textured view with this model "
                                                  "file (repeat for more)."),
                                   QStringLiteral("file")};
+    QCommandLineOption smokeImage{QStringList{QStringLiteral("smoke-image")},
+                                  QStringLiteral("With --smoke-test and --ae-comp: show this image made 3D "
+                                                 "(repeat for more)."),
+                                  QStringLiteral("file")};
     QCommandLineOption smokeProfile{QStringList{QStringLiteral("smoke-profile")},
                                     QStringLiteral("With --smoke-test and --ae-comp: log how long selecting, scrubbing and "
                                                    "keyframe drags take in this window.")};
@@ -70,8 +76,9 @@ void configure(QCommandLineParser &parser, const ParserOptions &o)
     parser.setApplicationDescription(
         QStringLiteral("SpatialAe - native 3D editor for After Effects workflows"));
     parser.addOptions({o.verbose, o.logStderr, o.smokeTest, o.logDir, o.noAeLink, o.aeLinkTest, o.aeLinkSoak,
-                       o.aeWriteTest, o.aeCepTest, o.aeComp, o.saveAeComp, o.smokeScreenshot, o.smokeLayer, o.smokeModel, o.smokeProfile,
+                       o.aeWriteTest, o.aeCepTest, o.aeComp, o.saveAeComp, o.smokeScreenshot, o.smokeLayer, o.smokeModel, o.smokeImage, o.smokeProfile,
                        o.dataDir, o.checkForUpdates});
+    parser.addPositionalArgument(QStringLiteral("files"), QStringLiteral("Camera rig presets (.spae) to open."), QStringLiteral("[files...]"));
 }
 
 } // namespace
@@ -96,6 +103,8 @@ CommandLineResult parseCommandLine(const QStringList &arguments)
     }
     result.helpRequested = parser.isSet(help);
     result.versionRequested = parser.isSet(version);
+    for (const QString &file : parser.positionalArguments())
+        result.options.files << QFileInfo(QDir::fromNativeSeparators(file)).absoluteFilePath();
     result.options.verbose = parser.isSet(o.verbose);
     result.options.logToStderr = parser.isSet(o.logStderr);
     result.options.smokeTest = parser.isSet(o.smokeTest);
@@ -110,6 +119,7 @@ CommandLineResult parseCommandLine(const QStringList &arguments)
     result.options.dataDirectory = parser.value(o.dataDir);
     result.options.smokeScreenshot = parser.value(o.smokeScreenshot);
     result.options.smokeModels = parser.values(o.smokeModel);
+    result.options.smokeImages = parser.values(o.smokeImage);
     result.options.smokeProfile = parser.isSet(o.smokeProfile);
     if (parser.isSet(o.smokeLayer)) {
         bool ok = false;

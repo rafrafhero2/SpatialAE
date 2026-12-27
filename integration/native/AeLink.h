@@ -68,6 +68,9 @@ public:
     // Connected, and the peer listed `method` in its hello (peers that list
     // nothing answer the version 1 methods).
     [[nodiscard]] bool supports(const QString &method) const;
+    // Connected, and the peer listed `op` in its hello as an ae.applyEdits op
+    // it has besides the first ones (docs/ipc-protocol.md, "edits").
+    [[nodiscard]] bool supportsEdit(const QString &op) const;
 
     using ResponseHandler = std::function<void(const ipc::Message &response, qint64 roundTripMs)>;
 

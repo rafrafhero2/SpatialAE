@@ -57,6 +57,8 @@ QtObject {
     // Focus aids (viewport only): plane (viewport::kFocusColor), peaking, and
     // the blur map in front of and behind the sharp range.
     readonly property color focusPlane: "#fa5c9e"
+    readonly property color guideLine: "#a6ffffff"  // framing guides over the camera view
+    readonly property color guideFrame: "#59ffffff" // the comp frame they belong to
     readonly property color focusPeaking: "#ff3d8b"
     readonly property color blurInFront: "#3f7bff"
     readonly property color blurBehind: "#ff9a2e"

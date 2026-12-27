@@ -28,6 +28,8 @@ class AeRouter;
 
 namespace spatialae::app {
 
+class OpenFiles;
+
 // Owns the process lifetime: logging, crash handling, the Qt application
 // object, the error reporter, view models and the QML engine.
 //
@@ -52,6 +54,8 @@ private:
     bool loadUserInterface();
     bool loadAeCompFile(const QString &path);
     int runSmokeTest();
+    void openFiles(const QStringList &files);
+    void smokeTestImageSolids(QQuickWindow *window);
     void smokeTestTexturedView(QQuickWindow *window);
     void profileInteractions(QQuickWindow *window);
 
@@ -69,6 +73,7 @@ private:
     std::unique_ptr<ui::AppSettings> m_settings;
     std::unique_ptr<ui::ShortcutRegistry> m_shortcuts;
     std::unique_ptr<QQmlApplicationEngine> m_engine;
+    std::unique_ptr<OpenFiles> m_openFiles;
     QJsonObject m_profileComp; // --smoke-profile: the comp read again to time a sync
     int m_qmlWarningCount = 0;
 };

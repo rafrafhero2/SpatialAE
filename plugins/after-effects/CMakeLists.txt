@@ -55,6 +55,7 @@ spatialae_add_aegp(spatialae_aegp_bridge SpatialAe_Bridge src/Bridge.cpp resourc
 target_sources(spatialae_aegp_bridge PRIVATE
     src/BridgeCommon.cpp src/BridgeCommon.h src/CompReader.cpp src/CompReader.h
     src/EditWriter.cpp src/EditWriter.h src/Streams.cpp src/Streams.h
-    src/LayerSnapshot.cpp src/LayerSnapshot.h src/PngWriter.cpp src/PngWriter.h)
+    src/LayerSnapshot.cpp src/LayerSnapshot.h src/PngWriter.cpp src/PngWriter.h
+    src/ShapeScript.cpp src/ShapeScript.h)
 target_include_directories(spatialae_aegp_bridge PRIVATE "${PROJECT_BINARY_DIR}/generated")
 target_link_libraries(spatialae_aegp_bridge PRIVATE spatialae::pipe version)

@@ -66,6 +66,9 @@ private slots:
             s.setParentKeepsPosition(false);
             s.setShowGrid(false); // no change, no signal
             QCOMPARE(changed.size(), 4);
+            QCOMPARE(s.guideThirds() || s.guideSafeAreas() || s.guideCenter(), false);
+            s.setGuideThirds(true);
+            s.setGuideCenter(true);
             QCOMPARE(s.snapMove(), AppSettings::kSnapMoveMin);
             QCOMPARE(s.snapScale(), 10.0);
         }
@@ -74,7 +77,11 @@ private slots:
             QCOMPARE(s.snapRotate(), 5.0);
             QCOMPARE(s.showGrid(), false);
             QCOMPARE(s.parentKeepsPosition(), false);
+            QCOMPARE(s.guideThirds(), true); // remembered between sessions
+            QCOMPARE(s.guideSafeAreas(), false);
+            QCOMPARE(s.guideCenter(), true);
             s.resetAll();
+            QCOMPARE(s.guideThirds(), false);
         }
         {
             QSettings raw(path, QSettings::IniFormat);
